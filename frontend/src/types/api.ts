@@ -329,6 +329,8 @@ export interface MoneyValue {
 export type FieldValue = string | number | boolean | null | MoneyValue | string[] | Record<string, string>;
 
 export interface ActionView {
+  /** Routine action (archive, pause, …): not shown as a "next step". */
+  quiet?: boolean;
   name: string;
   label: string;
   reasonRequired: boolean;
@@ -353,10 +355,20 @@ export interface RecordView {
   timeline?: { at: string; event: string; actor: string; note?: string }[];
 }
 
+/** A server-side "create" form (TEST fixtures); the server re-validates every value. */
+export interface CreateFormView {
+  label: string;
+  source: string;
+  allowed: boolean;
+  blockedReason?: string;
+  fields: { key: string; label: string; type: "text" | "money" | "number" | "select" | "date"; required: boolean; options?: string[]; hint?: string }[];
+}
+
 export interface ScreenList {
   screen: { id: string; title: string };
   summary: { label: string; value: string }[];
   statuses: string[];
+  create?: CreateFormView;
   total: number;
   items: RecordView[];
 }
