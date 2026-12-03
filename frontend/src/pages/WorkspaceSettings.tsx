@@ -70,6 +70,9 @@ export function WorkspaceSettings() {
       <Card title="Security"><div className="stack"><p className="row"><ShieldCheck size={19} />Access is enforced by your workspace membership.</p><p className="subtle" style={{ fontSize: 11 }}>Contact your access administrator to change your role. Password changes are available from the signed-out login page.</p><button className="btn" onClick={signOut}><LogOut size={15} />Sign out</button></div></Card>
       <Card title="Appearance"><p className="row"><Settings size={19} />Zoiko Pay · Navy and green</p><p className="subtle" style={{ fontSize: 11, marginTop: 12 }}>The workspace follows the approved Command Center design.</p><Link to="/" className="dash-card-link" style={{ marginTop: 16 }}>Back to Dashboard</Link></Card>
       <SettingsCard title="Personal Details" section="personal" saved={prefs.data?.personal} onSaved={prefs.refetch} note="Your sign-in email and password are managed by Zoiko iD." fields={[
+        { key: 'preferredName', label: 'Preferred name', hint: `Shown in the console. Your sign-in name stays ${me.displayName}.` },
+        { key: 'language', label: 'Language', type: 'select', options: ['English (UK)', 'English (US)', 'Français', 'Deutsch', 'Español'] },
+        { key: 'timeZone', label: 'Time zone', type: 'select', options: ['Europe/London', 'Europe/Paris', 'America/New_York', 'Asia/Kolkata', 'UTC'] },
         { key: 'backupEmail', label: 'Backup email', type: 'email' },
         { key: 'phone', label: 'Contact phone', type: 'tel' },
         { key: 'trustedLocation', label: 'Trusted location', hint: 'Sign-ins from elsewhere would ask for an extra check once multi-factor sign-in exists.' },
