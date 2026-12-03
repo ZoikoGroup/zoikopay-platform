@@ -69,6 +69,8 @@ export interface Payment {
   customerEmailMasked: string;
   risk: { score: number; outcome: string } | null;
   connector: string;
+  /** What it was for (TEST simulations), e.g. "Invoice ALDE-N001"; null for seeded fixtures. */
+  description?: string | null;
 }
 
 export interface EvidenceEvent {
@@ -83,6 +85,10 @@ export interface EvidenceEvent {
 
 export interface PaymentDetail extends Payment {
   timeline: EvidenceEvent[];
+  /** Estimated TEST fee and net amount; null when nothing was captured. */
+  fee?: { feeMinor: string; netMinor: string; rule: string } | null;
+  /** Console records this payment came from (checkout session, invoice, link, customer). */
+  links?: { label: string; screenId: string; recordId: string }[];
 }
 
 export interface Page<T> {
@@ -353,6 +359,8 @@ export interface RecordView {
   updatedAt: string;
   actions: ActionView[];
   timeline?: { at: string; event: string; actor: string; note?: string }[];
+  /** A one-time value (a new TEST secret key), only in the create/action response; never returned again. */
+  revealOnce?: string;
 }
 
 /** A server-side "create" form (TEST fixtures); the server re-validates every value. */

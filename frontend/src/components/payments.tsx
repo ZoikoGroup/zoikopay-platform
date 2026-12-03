@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, ShieldAlert, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Search, ShieldAlert, Undo2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useApi } from "../hooks/useApi";
 import { useDebounced } from "../hooks/ui";
 import { useSession } from "../hooks/useSession";
+import { areaForScreen } from "../navigation/navConfig";
 import { api, type PaymentQuery } from "../services/api";
 import { formatDateTime, formatDateTimeFull, humanize, shortId } from "../services/format";
 import { INTENT_STATUSES, type EvidenceEvent, type Payment } from "../types/api";
@@ -48,13 +49,43 @@ function SortHeader({ label, active, order, onClick, align }: { label: string; a
   );
 }
 
+type View = NonNullable<PaymentQuery["view"]>;
+
+/** CSV of payments as the caller sees them (emails masked, restricted fields left empty). Amounts in minor units, exact. */
+function downloadPaymentsCsv(rows: Payment[]) {
+  const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const head = ["id", "created_at", "description", "customer_email_masked", "merchant", "method", "amount_minor", "currency", "status", "environment"];
+  const lines = rows.map((p) => [p.id, p.createdAt, p.description ?? "", p.customerEmailMasked, p.merchantName,
+    p.method ? `${p.method.brand} ${p.method.last4}` : "", p.amountMinor, p.currency, p.status, p.environment].map((v) => cell(String(v))).join(","));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }));
+  a.download = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 /**
- * Payments table with search, status filter, sorting and pagination. Scope
- * (merchant, legal entity) comes from the header selection; the server applies
- * the caller's real scope regardless.
+ * Stripe's Transactions quick filters. Refunded and Disputed need the Refunds &
+ * Disputes area, Blocked needs risk read; hidden chips are also refused by the server.
+ */
+const VIEWS: { id: View; label: string; needs?: "area.refunds_disputes" | "risk.read" }[] = [
+  { id: "all", label: "All" },
+  { id: "succeeded", label: "Succeeded" },
+  { id: "refunded", label: "Refunded", needs: "area.refunds_disputes" },
+  { id: "disputed", label: "Disputed", needs: "area.refunds_disputes" },
+  { id: "failed", label: "Failed" },
+  { id: "uncaptured", label: "Uncaptured" },
+  { id: "blocked", label: "Blocked", needs: "risk.read" },
+];
+
+/**
+ * Payments table with quick filters, search, status filter, sorting and
+ * pagination. Scope (merchant, legal entity) comes from the header selection;
+ * the server applies the caller's real scope regardless.
  */
 export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boolean; onOpen: (id: string) => void; selectedId?: string }) {
-  const { selection } = useSession();
+  const { selection, can } = useSession();
+  const [view, setView] = useState<View>("all");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string>("");
   const [sort, setSort] = useState<"createdAt" | "amount">("createdAt");
@@ -67,6 +98,7 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
 
   const query: PaymentQuery = {
     q: dq || undefined,
+    view: view === "all" ? undefined : view,
     status: status ? [status] : undefined,
     merchantId: selection.merchantId || undefined,
     legalEntityId: selection.legalEntityId || undefined,
@@ -77,6 +109,26 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
   };
   const key = JSON.stringify(query);
   const res = useApi((s) => api.payments(query, s), key);
+
+  const [exporting, setExporting] = useState(false);
+  /** Exports every payment matching the current filters (not only this page), in pages of 100, up to 5,000 rows. */
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      const rows: Payment[] = [];
+      for (let p = 1; p <= 50; p++) {
+        const r = await api.payments({ ...query, page: p, pageSize: 100 });
+        rows.push(...r.data.items);
+        if (rows.length >= r.data.total || !r.data.items.length) break;
+      }
+      downloadPaymentsCsv(rows);
+      showToast(`Exported ${rows.length} payments (TEST)`);
+    } catch {
+      showToast("Export failed. Try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const toggleSort = (k: "createdAt" | "amount") => {
     if (sort === k) setOrder(order === "asc" ? "desc" : "asc");
@@ -89,6 +141,15 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
 
   return (
     <div>
+      {!compact && (
+        <div className="filters" style={{ paddingBottom: 0 }}>
+          <div className="segmented" role="group" aria-label="Quick filter">
+            {VIEWS.filter((v) => !v.needs || can(v.needs)).map((v) => (
+              <button key={v.id} aria-pressed={view === v.id} onClick={() => { setView(v.id); setStatus(""); setPage(1); }}>{v.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="filters" role="search" aria-label="Filter payments">
         <div className="search">
           <Search size={14} className="lead" aria-hidden="true" />
@@ -108,6 +169,11 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
         <div style={{ marginLeft: "auto" }} className="row">
           <SourceBadge source={res.meta?.source} />
           <StaleIndicator stale={res.stale} loadedAt={res.loadedAt} onRefresh={res.refetch} />
+          {!compact && (
+            <button className="btn btn-sm" disabled={exporting || !res.data?.total} onClick={() => { void exportAll(); }}>
+              <Download size={13} aria-hidden="true" /> {exporting ? "Exporting…" : "Export CSV"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -126,6 +192,8 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
                 <tr>
                   <SortHeader label="Date & time" active={sort === "createdAt"} order={order} onClick={() => toggleSort("createdAt")} />
                   <th>Transaction ID</th>
+                  {!compact && <th>Description</th>}
+                  {!compact && <th>Customer</th>}
                   <th>Merchant</th>
                   <th>Method</th>
                   <SortHeader label="Amount" active={sort === "amount"} order={order} onClick={() => toggleSort("amount")} align="right" />
@@ -154,6 +222,8 @@ function PaymentRow({ p, compact, selected, onOpen }: { p: Payment; compact?: bo
     <tr className="clickable" aria-selected={selected} onClick={onOpen}>
       <td className="num">{formatDateTime(p.createdAt)}</td>
       <td><span className="mono" title={p.id}>{shortId(p.id, compact ? 8 : 12)}</span></td>
+      {!compact && <td>{p.description ?? <span className="subtle">—</span>}</td>}
+      {!compact && <td><span className="mono">{p.customerEmailMasked}</span></td>}
       <td>{p.merchantName}</td>
       <td>{p.method ? <span>{p.method.brand.toUpperCase()} <span className="mono subtle">•• {p.method.last4}</span></span> : <span className="subtle" title="Not available for your role">Restricted</span>}</td>
       <td className="right"><Money minor={p.amountMinor} currency={p.currency} /></td>
@@ -257,10 +327,29 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
               <dt>Payment method</dt><dd>{p.method ? `${p.method.brand.toUpperCase()} •• ${p.method.last4}` : <span className="subtle">Restricted for your role</span>}</dd>
               <dt>Customer</dt><dd className="mono">{p.customerEmailMasked} <span className="subtle">(masked)</span></dd>
               {p.risk && (<><dt>Risk</dt><dd><StatusBadge status={p.risk.outcome} label={`${humanize(p.risk.outcome)} · score ${p.risk.score}`} /></dd></>)}
+              {p.description && (<><dt>Description</dt><dd>{p.description}</dd></>)}
+              {p.fee && (<>
+                <dt>Fee</dt><dd><Money minor={p.fee.feeMinor} currency={p.currency} /> <span className="subtle">({p.fee.rule})</span></dd>
+                <dt>Net</dt><dd><Money minor={p.fee.netMinor} currency={p.currency} /></dd>
+              </>)}
               <dt>Created</dt><dd className="num">{formatDateTimeFull(p.createdAt)}</dd>
               <dt>Last updated</dt><dd className="num">{formatDateTimeFull(p.updatedAt)}</dd>
             </dl>
           </section>
+
+          {!!p.links?.length && (
+            <section className="stack" style={{ gap: 8 }} aria-label="Related records">
+              <h3>Related</h3>
+              <ul className="stack" style={{ gap: 4, listStyle: "none", padding: 0, margin: 0 }}>
+                {p.links.map((l) => {
+                  const area = areaForScreen(l.screenId);
+                  return <li key={l.screenId + l.recordId}>{area
+                    ? <Link to={`${area.path}?screen=${encodeURIComponent(l.screenId)}&record=${encodeURIComponent(l.recordId)}`} onClick={onClose}>{l.label} <span className="mono subtle">{l.recordId}</span></Link>
+                    : <span>{l.label} <span className="mono subtle">{l.recordId}</span></span>}</li>;
+                })}
+              </ul>
+            </section>
+          )}
 
           {p.status === "SUCCEEDED" && can("area.refunds_disputes") && (
             <div className="row" style={{ flexWrap: "wrap" }}>

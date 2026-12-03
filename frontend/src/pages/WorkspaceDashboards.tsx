@@ -6,6 +6,7 @@ import { ActivityChart } from '../components/charts';
 import { FieldDisplay, ScreenView } from '../components/ScreenView';
 import { ParityScreen } from '../components/ModuleView';
 import { PaymentDrawer, PaymentsTable } from '../components/payments';
+import { AllActivity } from '../components/AllActivity';
 import { SandboxIntent } from '../components/SandboxIntent';
 import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../components/States';
 import { StatusBadge } from '../components/StatusBadge';
@@ -127,7 +128,7 @@ export function PaymentsWorkspace({ reports = false }: { reports?: boolean }) {
   const icons = [Layers3, CheckCircle2, Activity, ShieldCheck, Clock3];
   const setView = (value: string) => setParams((current) => { current.set('view', value);current.delete('screen');return current; });
   const terminal = ['SUCCEEDED', 'FAILED', 'PROCESSING', 'REQUIRES_CAPTURE'];
-  const tabs = [{ id: 'overview', label: 'Overview', icon: Layers3 }, { id: 'transactions', label: 'Transactions', icon: CreditCard }, ...(can('area.refunds_disputes') ? [{ id: 'refunds', label: 'Refunds & Disputes', icon: RefreshCw }] : []), ...(can('area.finance') && !reports ? [{ id: 'topups', label: 'Top-ups', icon: Wallet }, { id: 'fees', label: 'Collected Fees', icon: Layers3 }, { id: 'transfers', label: 'Transfers', icon: ArrowRight }] : []), { id: 'performance', label: 'Performance', icon: BarChart3 }];
+  const tabs = [{ id: 'overview', label: 'Overview', icon: Layers3 }, { id: 'transactions', label: 'Transactions', icon: CreditCard }, ...(can('area.refunds_disputes') ? [{ id: 'refunds', label: 'Refunds & Disputes', icon: RefreshCw }] : []), ...(can('area.payouts') && !reports ? [{ id: 'payouts', label: 'Payouts', icon: ArrowRight }] : []), ...(can('area.finance') && !reports ? [{ id: 'topups', label: 'Top-ups', icon: Wallet }, { id: 'fees', label: 'Collected Fees', icon: Layers3 }, { id: 'transfers', label: 'Transfers', icon: ArrowRight }] : []), ...(!reports ? [{ id: '3ds', label: 'Standalone 3DS', icon: ShieldCheck }, { id: 'activity', label: 'All activity', icon: Activity }] : []), { id: 'performance', label: 'Performance', icon: BarChart3 }];
   // Stripe's Transactions tabs with no backend yet: demo values (screens/parity.ts).
   const moneyTab = ({ topups: 'ZP-STR-010', fees: 'ZP-STR-012', transfers: 'ZP-STR-011' } as Record<string, string>)[view];
   // Old links (/payments?view=links|recurring) now open the Customers & Billing screens.
@@ -137,7 +138,7 @@ export function PaymentsWorkspace({ reports = false }: { reports?: boolean }) {
     <Heading title={reports ? 'Reports & Analytics' : 'Payments – Payment Explorer'} description={reports ? 'Inspect scoped payment metrics and export the information your role permits.' : 'Search, monitor, and manage payment transactions across channels and payment methods.'}><ExportMetrics kpis={kpis.data?.kpis ?? []} /></Heading>
     <SandboxNote />
     <Tabs items={tabs} active={view} onChange={setView} />
-    {moneyTab && can('area.finance') ? <ParityScreen id={moneyTab} /> : view === 'refunds' && can('area.refunds_disputes') ? <ScreenView screenId="ZP-BRW-008" /> : <>
+    {moneyTab && can('area.finance') ? <ParityScreen id={moneyTab} /> : view === 'refunds' && can('area.refunds_disputes') ? <ScreenView screenId="ZP-BRW-008" /> : view === 'payouts' && can('area.payouts') ? <ScreenView screenId="ZP-BRW-010" /> : view === '3ds' && !reports ? <ParityScreen id="ZP-STR-019" /> : view === 'activity' && !reports ? <Card title="All activity" flush><AllActivity onOpenPayment={setPayment} /></Card> : <>
       {kpis.error && <div className="dash-error"><ErrorState error={kpis.error} onRetry={kpis.refetch} /></div>}
       <Metrics items={Array.from({ length: 5 }, (_, i) => ({ label: metrics[i]?.label ?? ['Total Payment Volume', 'Successful Transactions', 'Success Rate', 'Fraud Rate', 'Pending Approvals'][i] ?? 'Metric', value: kpiValue(metrics[i]), hint: metrics[i]?.restricted ? 'Not included in your role' : 'Selected currency · ' + period.toUpperCase(), icon: icons[i] ?? Layers3, tone: ['green', 'blue', 'green', 'red', 'amber'][i] }))} />
       {view === 'transactions' ? <Card title="All Transactions" flush>{can('payments.read') ? <PaymentsTable onOpen={setPayment} selectedId={selectedPayment} /> : <NoPermission />}</Card> : <div className="dash-layout"><div className="dash-left">

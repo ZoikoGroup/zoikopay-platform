@@ -15,6 +15,8 @@ export interface OverviewParams {
 
 export interface PaymentQuery {
   q?: string;
+  /** Stripe's Transactions quick filter; the server checks Refunded/Disputed/Blocked permissions. */
+  view?: "all" | "succeeded" | "refunded" | "disputed" | "failed" | "uncaptured" | "blocked";
   status?: string[];
   merchantId?: string;
   legalEntityId?: string;

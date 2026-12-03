@@ -86,6 +86,10 @@ export interface Payment extends ScopedResource {
   risk: { score: number; outcome: "pass" | "review" | "blocked" };
   connector: string;
   timeline: EvidenceEvent[];
+  /** What the payment was for, e.g. "Invoice ALDE-N001" (TEST simulations only). */
+  description?: string;
+  /** Console records this payment came from or belongs to (checkout session, invoice, link, customer). */
+  links?: { label: string; screenId: string; recordId: string }[];
 }
 
 export interface PayoutGate {

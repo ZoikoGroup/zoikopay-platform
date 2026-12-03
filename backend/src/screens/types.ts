@@ -53,6 +53,29 @@ export interface ActionRule {
   effect?: (fields: ScreenRecord["fields"]) => ScreenRecord["fields"];
   /** A routine action (archive, pause, …): never a notification or a "next step" prompt. */
   quiet?: boolean;
+  /**
+   * Records this action adds to other screens, e.g. a webhook test adding an
+   * Events entry. `seq` numbers new ids per target screen. TEST records only.
+   */
+  emits?: (r: ScreenRecord, c: { at: string; actor: string; seq: (screenId: string) => number }) => { screenId: string; record: ScreenRecord }[];
+  /**
+   * TEST only: a simulated customer payment this action records in Transactions
+   * (checkout completed, invoice paid by card, payment link paid). The new
+   * payment id is written back as `paymentId`; a named customer's totals update.
+   */
+  pays?: (r: ScreenRecord) => TestPaymentSpec | null;
+  /** TEST only: an evidence entry this action adds to an existing payment's timeline (e.g. refund approved). */
+  notesPayment?: (r: ScreenRecord) => { paymentId: string; type: string; note: string } | null;
+}
+
+/** What a simulated TEST payment is for. No provider is called and no money moves. */
+export interface TestPaymentSpec {
+  amount: Money;
+  /** Customer name, to update that customer's payments and total spent. */
+  customer?: string;
+  email?: string;
+  /** Where it came from, e.g. "checkout session cs_…". */
+  source: string;
 }
 
 /** One input on a "create" form. Validated on the server; the UI only renders it. */

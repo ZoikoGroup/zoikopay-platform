@@ -4,16 +4,16 @@
  * customers, standalone 3DS, identity checks, business profiles, climate
  * contributions and company formation, for the TEST environment.
  *
- * DEVELOPMENT FIXTURES ONLY (ADR 0003). The console never creates or changes a
- * payment (backend/src/database/dataSource.ts: "it does not create payments"):
- * a completed checkout session or a simulated card tap is recorded on its own
- * screen only and does not appear as a payment in Transactions.
+ * DEVELOPMENT FIXTURES ONLY (ADR 0003). A simulated checkout payment (Payment or
+ * Subscription mode) adds a fictional SUCCEEDED TEST payment to Transactions
+ * (see dataSource.ts recordTestPayment). Setup mode saves a card only, so it
+ * adds none; a simulated card tap is recorded on its own screen only.
  */
 import { MERCHANTS } from "../database/fixtures.js";
 import type { Persona } from "../authorization/permissions.js";
 import type { Merchant } from "../types/domain.js";
 import { DAY, HOUR, count, iso, money, people, rng, scope } from "./fixtureKit.js";
-import type { ActionRule, CreateRule, ScreenDef, ScreenRecord } from "./types.js";
+import type { ActionRule, CreateRule, Money, ScreenDef, ScreenRecord } from "./types.js";
 
 const AREA = "area.payment_operations" as const;
 const MAKERS: Persona[] = ["MOPS", "MFIN", "POR"];
@@ -48,7 +48,10 @@ const checkout: ScreenDef = {
   ]),
   summary: (rows) => [{ label: "Open", value: count(rows, "OPEN") }, { label: "Completed", value: count(rows, "COMPLETE") }, { label: "Expired", value: count(rows, "EXPIRED") }],
   actions: {
-    simulate_payment: routine("Simulate customer payment", ["OPEN"], "COMPLETE", { effect: (f) => ({ ...f, notice: `Completed with a test card. ${NOT_A_PAYMENT}` }) }),
+    simulate_payment: routine("Simulate customer payment", ["OPEN"], "COMPLETE", {
+      source: "Completes the session with a test card and adds a TEST payment to Transactions (Setup mode: none). No money moves.",
+      effect: (f) => ({ ...f, notice: f.mode === "Setup" ? `Card saved with a test card. ${NOT_A_PAYMENT}` : "Completed with a test card. A TEST payment was added to Transactions; no money moves." }),
+      pays: (r) => (r.fields.mode === "Setup" ? null : { amount: r.fields.amount as Money, source: `checkout session ${r.id}` }) }),
     expire: routine("Expire session", ["OPEN"], "EXPIRED"),
   },
   create: make("Create checkout session", "cs", "OPEN", [

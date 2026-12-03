@@ -1,11 +1,13 @@
+import { randomBytes } from "node:crypto";
 import { hasPermission, inScope } from "../authorization/policy.js";
 import type { Principal } from "../authorization/principal.js";
 import { MERCHANTS, type FixtureDataset } from "../database/fixtures.js";
 import { auditActor, type CallContext, type Services } from "../services/context.js";
+import type { Payment } from "../types/domain.js";
 import { AppError, errors } from "../types/errors.js";
-import { toMinor } from "./fixtureKit.js";
+import { country, money, toMinor } from "./fixtureKit.js";
 import { SCREEN_DEFS } from "./registry.js";
-import type { ActionRule, CreateRule, ScreenDef, ScreenRecord } from "./types.js";
+import type { ActionRule, CreateRule, Money, ScreenDef, ScreenRecord, TestPaymentSpec } from "./types.js";
 
 /** A fresh password re-entry is valid for this long. */
 export const STEP_UP_WINDOW_SECONDS = 5 * 60;
@@ -41,6 +43,17 @@ export interface RecordView {
   updatedAt: string;
   actions: ActionView[];
   timeline?: ScreenRecord["timeline"];
+  /** A one-time value (a new TEST secret key) in this response only; never stored. */
+  revealOnce?: string;
+}
+
+/** Removes a one-time value from the record's fields so it is never stored, and returns it. */
+function takeOnce(r: ScreenRecord): string | undefined {
+  const value = r.fields.revealOnce;
+  if (typeof value !== "string") return undefined;
+  const { revealOnce: _drop, ...rest } = r.fields;
+  r.fields = rest;
+  return value;
 }
 
 /**
@@ -198,9 +211,10 @@ export class ScreenStore {
       timeline: [{ at, event: built.event, actor: p.displayName }],
       updatedAt: at,
     };
+    const once = takeOnce(r);
     this.records.set(id, [r, ...(this.records.get(id) ?? [])]);
     s.audit.append({ ...auditActor(ctx), action: `screen.${id}.create`, outcome: "SUCCEEDED", resource: { type: id, id: r.id }, detail: { status: r.status } });
-    return this.view(s, ctx, d, r, true);
+    return { ...this.view(s, ctx, d, r, true), ...(once ? { revealOnce: once } : {}) };
   }
 
   get(s: Services, ctx: CallContext, id: string, recordId: string): RecordView {
@@ -235,13 +249,94 @@ export class ScreenStore {
     const at = new Date(s.now()).toISOString();
     if (rule.to) r.status = rule.to;
     if (rule.effect) r.fields = rule.effect(r.fields);
+    const once = takeOnce(r);
     if (action === "simulate") r.fields = { ...r.fields, simulation: `Deterministic: 1,000 sample intents → mockpsp 100%, 0 unroutable (run ${at})` };
     r.version += 1;
     r.updatedAt = at;
     r.timeline = [...r.timeline, { at, event: rule.label, actor: ctx.principal.displayName, ...(input.reason ? { note: input.reason.trim() } : {}) }];
+    const spec = rule.pays?.(r);
+    if (spec) {
+      const paid = this.recordTestPayment(s, id, r, spec, at);
+      r.fields = { ...r.fields, paymentId: paid.id };
+      r.timeline = [...r.timeline, { at, event: `TEST payment ${paid.id} added to Transactions`, actor: "console simulation" }];
+    }
+    const note = rule.notesPayment?.(r);
+    if (note) this.notePayment(s, note, at);
+    const seq = (screenId: string) => { const n = (this.created.get(screenId) ?? 0) + 1; this.created.set(screenId, n); return n; };
+    const emitted = rule.emits?.(r, { at, actor: ctx.principal.displayName, seq }) ?? [];
+    for (const e of emitted) this.records.set(e.screenId, [e.record, ...(this.records.get(e.screenId) ?? [])]);
     s.audit.append({ ...auditActor(ctx), action: audit, outcome: "SUCCEEDED", resource: { type: id, id: recordId },
-      detail: { to: r.status, version: input.version, stepUp: rule.stepUp } });
-    return this.view(s, ctx, d, r, true);
+      detail: { to: r.status, version: input.version, stepUp: rule.stepUp, ...(emitted.length ? { emitted: emitted.map((e) => `${e.screenId}:${e.record.id}`).join(",") } : {}) } });
+    return { ...this.view(s, ctx, d, r, true), ...(once ? { revealOnce: once } : {}) };
+  }
+
+  /**
+   * TEST only: adds a fictional SUCCEEDED payment for a simulated customer
+   * payment, so Transactions (and Customers) reflect it. No provider is called
+   * and no money moves; the record and the payment are in memory only.
+   */
+  private recordTestPayment(s: Services, screenId: string, r: ScreenRecord, spec: TestPaymentSpec, at: string): Payment {
+    const merchant = MERCHANTS.find((m) => m.id === r.merchantId);
+    if (!merchant || r.environment !== "TEST") throw errors.liveUnavailable();
+    const ms = Date.parse(at);
+    const id = `pi_${ms.toString(16).padStart(12, "0")}7${randomBytes(10).toString("hex").slice(0, 19)}`;
+    const note = `Simulated in the console from ${spec.source}. TEST only: no provider call, no money moves.`;
+    const payment: Payment = {
+      id, tenantId: merchant.tenantId, merchantId: merchant.id, legalEntityId: merchant.legalEntityId, environment: "TEST",
+      amountMinor: spec.amount.minor, currency: spec.amount.currency, status: "SUCCEEDED", attemptStatus: "SUCCEEDED",
+      createdAt: at, updatedAt: at, method: { type: "card", brand: "visa", last4: "4242" },
+      customerEmail: spec.email && spec.email.includes("@") ? spec.email : "customer@example.test",
+      risk: { score: 5, outcome: "pass" }, connector: "mockpsp",
+      timeline: [
+        { at, type: "intent.created", status: "REQUIRES_PAYMENT_METHOD", source: "console", provenance: "internal_record" },
+        { at, type: "provider.captured", status: "SUCCEEDED", source: "mockpsp", provenance: "internal_record", note },
+      ],
+      description: spec.source.charAt(0).toUpperCase() + spec.source.slice(1),
+      links: [{ label: spec.source.charAt(0).toUpperCase() + spec.source.slice(1), screenId, recordId: r.id }],
+    };
+    const customerId = spec.customer ? this.creditCustomer(merchant.id, spec.customer, spec.amount, at) : undefined;
+    if (customerId) payment.links = [...(payment.links ?? []), { label: `Customer ${spec.customer ?? ""}`.trim(), screenId: "ZP-COM-001", recordId: customerId }];
+    s.data.recordTestPayment?.(payment);
+    // The screens read their own copy of the fixtures (e.g. refund checks): keep it in step.
+    if (!this.base.payments.some((p) => p.id === id)) this.base.payments.unshift(payment);
+    return payment;
+  }
+
+  /** Adds one payment to a named customer's count and total spent; creates the customer if new. Returns the customer id. */
+  private creditCustomer(merchantId: string, name: string, amount: Money, at: string): string | undefined {
+    const rows = this.records.get("ZP-COM-001") ?? [];
+    const key = name.trim().toLowerCase();
+    let c = rows.find((x) => x.merchantId === merchantId && String(x.fields.name).trim().toLowerCase() === key);
+    const merchant = MERCHANTS.find((m) => m.id === merchantId);
+    if (!merchant) return undefined;
+    if (!c) {
+      const seq = (this.created.get("ZP-COM-001") ?? 0) + 1;
+      this.created.set("ZP-COM-001", seq);
+      c = {
+        id: `cus_${merchantId.slice(4)}_n${seq}`, status: "ACTIVE", version: 1, tenantId: merchant.tenantId, merchantId, legalEntityId: merchant.legalEntityId, environment: "TEST",
+        fields: { name: name.trim(), email: "—", merchant: merchant.displayName, country: country(merchant.legalEntityId), currency: amount.currency,
+          payments: 0, totalSpent: money(0, amount.currency), created: at.slice(0, 10), note: "—" },
+        timeline: [{ at, event: "Customer created from a payment", actor: "console simulation" }], updatedAt: at,
+      };
+      this.records.set("ZP-COM-001", [c, ...rows]);
+    }
+    const total = c.fields.totalSpent as Money | undefined;
+    // Totals are kept per currency: a payment in another currency counts but is not added to the total.
+    const sameCurrency = !total || total.currency === amount.currency;
+    c.fields = { ...c.fields, payments: Number(c.fields.payments ?? 0) + 1,
+      ...(sameCurrency ? { totalSpent: money(BigInt(total?.minor ?? "0") + BigInt(amount.minor), amount.currency) } : {}) };
+    c.version += 1;
+    c.updatedAt = at;
+    c.timeline = [...c.timeline, { at, event: `Payment of ${amount.minor} ${amount.currency} (minor units) recorded`, actor: "console simulation" }];
+    return c.id;
+  }
+
+  /** TEST only: adds an evidence entry to an existing payment's timeline (Transactions detail). */
+  private notePayment(s: Services, n: { paymentId: string; type: string; note: string }, at: string): void {
+    const p = s.data.payments("TEST").find((x) => x.id === n.paymentId);
+    if (!p) return;
+    p.timeline = [...p.timeline, { at, type: n.type, status: p.status, source: "console", provenance: "internal_record", note: n.note }];
+    p.updatedAt = at;
   }
 
   /** Records the caller may act on now: the basis for notifications. */

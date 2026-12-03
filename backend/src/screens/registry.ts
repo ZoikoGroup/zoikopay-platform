@@ -241,6 +241,19 @@ const refunds: ScreenDef = {
         const avail = r.fields.availableToRefund as Money;
         return r.fields.caseType === "REFUND" && BigInt(amt.minor) > BigInt(avail.minor) ? "Refund amount exceeds the evidenced remaining refundable amount." : null;
       },
+      // TEST: an approved refund counts as refunded on the payment (Transactions "Refunded" view and its timeline).
+      effect: (f) => {
+        if (f.caseType !== "REFUND") return f;
+        const amt = f.amount as Money;
+        const refunded = f.refunded as Money;
+        const avail = f.availableToRefund as Money;
+        return { ...f, refunded: money(BigInt(refunded.minor) + BigInt(amt.minor), amt.currency), availableToRefund: money(BigInt(avail.minor) - BigInt(amt.minor), amt.currency) };
+      },
+      notesPayment: (r) => (r.fields.paymentId ? {
+        paymentId: String(r.fields.paymentId),
+        type: r.fields.caseType === "VOID" ? "void.approved" : "refund.approved",
+        note: `${r.fields.caseType === "VOID" ? "Void" : "Refund"} ${r.id} approved (${(r.fields.amount as Money).minor} ${(r.fields.amount as Money).currency} minor units). TEST only: no provider call.`,
+      } : null),
       source: "ZP-BRW-008: step-up / dual control; amount ≤ remaining refundable" },
     reject: { label: "Reject", from: ["REQUESTED"], to: "REJECTED", deciders: ["POR"], separation: true, reasonRequired: true, stepUp: false, source: "ZP-BRW-008 review panel" },
   },
@@ -470,7 +483,18 @@ const developerHub: ScreenDef = {
   actions: {
     send_test: { label: "Send test event", from: ["ACTIVE", "FAILING"], to: "ACTIVE", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: false, quiet: true,
       guard: (r) => (r.fields.kind === "Webhook endpoint" ? null : "Only webhook endpoints receive test events."),
-      source: "Test event (TEST fixture): recorded as delivered; nothing is sent over the internet." },
+      source: "Test event (TEST fixture): recorded as delivered; nothing is sent over the internet.",
+      // Adds the delivery to Developers → Events (ZP-STR-032), like Stripe's "Send test webhook".
+      emits: (r, { at, actor, seq }) => [{
+        screenId: "ZP-STR-032",
+        record: {
+          id: `evt_test_${r.id.slice(4)}_${seq("ZP-STR-032")}`, status: "DELIVERED", version: 1,
+          tenantId: r.tenantId, merchantId: r.merchantId, legalEntityId: r.legalEntityId, environment: "TEST",
+          fields: { merchant: r.fields.merchant ?? "", type: "payment_intent.succeeded", resource: "pi_test_webhook (sample)", delivered: "200 OK (TEST, not sent)", endpoint: r.fields.value ?? "" },
+          timeline: [{ at, event: `Test event recorded for ${String(r.fields.value ?? "endpoint")}; nothing sent over the internet`, actor }],
+          updatedAt: at,
+        },
+      }] },
     disable: { label: "Disable endpoint", from: ["ACTIVE", "FAILING"], to: "DISABLED", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: false, quiet: true,
       guard: (r) => (r.fields.kind === "Webhook endpoint" ? null : "Only webhook endpoints can be disabled here."), source: "Developer Hub (TEST fixture)" },
     enable: { label: "Enable endpoint", from: ["DISABLED"], to: "ACTIVE", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: false, quiet: true,
@@ -587,20 +611,26 @@ const customersOf = (m: Merchant, i: number) => Array.from({ length: 4 }, (_, k)
 
 const customers: ScreenDef = {
   id: "ZP-COM-001", title: "Customers", area: "area.payment_operations", scoped: true,
-  generate: ({ now }) => MERCHANTS.flatMap((m, i) => customersOf(m, i).map((c) => {
-    const r = rng(12_000 + i * 10 + c.k);
-    const payments = 1 + Math.floor(r() * 12);
-    const status = (i + c.k) % 7 === 3 ? "DELINQUENT" : "ACTIVE";
-    const created = now - (5 + c.k * 9 + i) * DAY;
-    return {
-      id: c.id, status, version: 1, ...scope(m),
-      fields: { name: c.name, email: c.email, merchant: m.displayName, country: country(m.legalEntityId), currency: m.currencies[0]!,
-        payments, totalSpent: money(payments * Math.round(1_000 + r() * 9_000), m.currencies[0]!), created: iso(created).slice(0, 10),
-        note: status === "DELINQUENT" ? "Has an overdue invoice" : "—" },
-      timeline: [{ at: iso(created), event: "Customer created", actor: "checkout" }],
-      updatedAt: iso(created + 2 * DAY),
-    };
-  })),
+  generate: ({ now, base }) => MERCHANTS.flatMap((m, i) => {
+    const cur = m.currencies[0]!;
+    const succeeded = base.payments.filter((p) => p.merchantId === m.id && p.currency === cur && p.status === "SUCCEEDED");
+    return customersOf(m, i).map((c) => {
+      const r = rng(12_000 + i * 10 + c.k);
+      // This customer's share of the merchant's TEST payments: count and total are the real sum of those payments.
+      const mine = succeeded.filter((_, idx) => idx % 4 === c.k).slice(0, 1 + Math.floor(r() * 12));
+      const total = mine.reduce((t, p) => t + BigInt(p.amountMinor), 0n);
+      const status = (i + c.k) % 7 === 3 ? "DELINQUENT" : "ACTIVE";
+      const created = now - (5 + c.k * 9 + i) * DAY;
+      return {
+        id: c.id, status, version: 1, ...scope(m),
+        fields: { name: c.name, email: c.email, merchant: m.displayName, country: country(m.legalEntityId), currency: cur,
+          payments: mine.length, totalSpent: money(total, cur), created: iso(created).slice(0, 10),
+          note: status === "DELINQUENT" ? "Has an overdue invoice" : "—" },
+        timeline: [{ at: iso(created), event: "Customer created", actor: "checkout" }],
+        updatedAt: iso(created + 2 * DAY),
+      };
+    });
+  }),
   summary: (rows) => [
     { label: "Customers", value: String(rows.length) },
     { label: "Active", value: count(rows, "ACTIVE") },
@@ -686,6 +716,14 @@ const paymentLinks: ScreenDef = {
   actions: {
     deactivate: routine("Deactivate link", ["ACTIVE"], "DEACTIVATED"),
     activate: routine("Activate link", ["DEACTIVATED"], "ACTIVE"),
+    simulate_payment: routine("Simulate customer payment", ["ACTIVE"], "ACTIVE", {
+      source: "A test customer pays through this link: adds a TEST payment to Transactions. No money moves.",
+      effect: (f) => {
+        const price = f.price as Money;
+        const collected = f.collected as Money;
+        return { ...f, payments: Number(f.payments ?? 0) + 1, collected: money(BigInt(collected.minor) + BigInt(price.minor), price.currency) };
+      },
+      pays: (r) => ({ amount: r.fields.price as Money, source: `payment link ${r.id}` }) }),
   },
   create: {
     label: "Create payment link", deciders: COMMERCE, source: "Payment links (TEST fixture): the link is not reachable from the internet.",
@@ -777,6 +815,10 @@ const invoices: ScreenDef = {
   ],
   actions: {
     finalize: routine("Finalise and send", ["DRAFT"], "OPEN"),
+    pay_by_card: routine("Simulate card payment", ["OPEN"], "PAID", {
+      source: "The customer pays the invoice with a test card: adds a TEST payment to Transactions and to the customer's total. No money moves.",
+      effect: (f) => ({ ...f, amountPaid: f.amountDue ?? null }),
+      pays: (r) => ({ amount: r.fields.amountDue as Money, customer: String(r.fields.customer ?? ""), email: String(r.fields.email ?? ""), source: `invoice ${String(r.fields.number)}` }) }),
     mark_paid: routine("Mark as paid", ["OPEN"], "PAID", { reasonRequired: true, source: "Records a payment received outside the platform (TEST fixture)",
       effect: (f) => ({ ...f, amountPaid: f.amountDue ?? null }) }),
     void: routine("Void invoice", ["OPEN"], "VOID", { reasonRequired: true }),

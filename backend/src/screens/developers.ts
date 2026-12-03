@@ -4,8 +4,10 @@
  *
  * DEVELOPMENT FIXTURES ONLY (ADR 0003). Events and logs are derived from the
  * TEST payment fixtures; nothing is delivered to a real endpoint. Keys are
- * fictional and always shown masked: a secret is never returned in full.
+ * fictional and always shown masked: a new or rolled secret is returned in
+ * full once (the create/roll response) and never stored or returned again.
  */
+import { randomBytes } from "node:crypto";
 import { MERCHANTS } from "../database/fixtures.js";
 import type { Persona } from "../authorization/permissions.js";
 import type { Merchant } from "../types/domain.js";
@@ -19,6 +21,8 @@ const routine = (label: string, from: string[], to: string, extra: Partial<Actio
   ({ label, from, to, deciders: DEVS, separation: false, reasonRequired: false, stepUp: false, quiet: true, source: "Developer workbench (TEST fixture)", ...extra });
 /** A masked token: prefix, dots, last four. Never the full secret. */
 const masked = (prefix: string, seed: string) => `${prefix}••••${seed.replace(/[^a-z0-9]/gi, "").slice(-4).padStart(4, "0")}`;
+/** A new fictional TEST key. The store returns it once in the response (`revealOnce`) and keeps only the masked token. */
+const newTestKey = (prefix: string) => prefix + randomBytes(18).toString("base64url").replace(/[-_]/g, "x").slice(0, 24);
 
 const EVENT_BY_STATUS: Record<string, string> = {
   SUCCEEDED: "payment_intent.succeeded", FAILED: "payment_intent.payment_failed", CANCELED: "payment_intent.canceled",
@@ -74,7 +78,11 @@ const apiKeys: ScreenDef = {
   actions: {
     roll: routine("Roll key", ["ACTIVE"], "ACTIVE", { stepUp: true, quiet: true, source: "Rolling a key stops the old one at once; password re-entry. TEST fixture.",
       guard: (r) => (String(r.fields.name) === "Publishable key" ? "Publishable keys are rolled together with their secret key." : null),
-      effect: (f) => ({ ...f, token: masked(String(f.token).split("••••")[0] ?? "sk_test_", String(Date.now())), lastUsed: "—" }) }),
+      effect: (f) => {
+        const prefix = String(f.token).split("••••")[0] || "sk_test_";
+        const full = newTestKey(prefix);
+        return { ...f, token: masked(prefix, full), lastUsed: "—", revealOnce: full };
+      } }),
     revoke: routine("Revoke", ["ACTIVE"], "REVOKED", { reasonRequired: true,
       guard: (r) => (String(r.fields.name) === "Restricted key" || String(r.fields.token).startsWith("rk_") ? null : "Only restricted keys can be revoked here.") }),
   },
@@ -84,10 +92,13 @@ const apiKeys: ScreenDef = {
       { key: "name", label: "Key name", type: "text", required: true },
       { key: "permissions", label: "Permissions", type: "select", required: true, options: ["Charges: read", "Customers: write", "All resources: read"] },
     ],
-    build: ({ values, merchant, now, seq }) => ({
-      id: `rk_${short(merchant)}_n${seq}`, status: "ACTIVE", requested: false, event: `Restricted key created (${values.permissions ?? ""})`,
-      fields: { merchant: merchant.displayName, name: values.name ?? "", token: masked("rk_test_", `${now}${seq}`), lastUsed: "—" },
-    }),
+    build: ({ values, merchant, seq }) => {
+      const full = newTestKey("rk_test_");
+      return {
+        id: `rk_${short(merchant)}_n${seq}`, status: "ACTIVE", requested: false, event: `Restricted key created (${values.permissions ?? ""}; secret shown once)`,
+        fields: { merchant: merchant.displayName, name: values.name ?? "", token: masked("rk_test_", full), lastUsed: "—", revealOnce: full },
+      };
+    },
   },
 };
 
