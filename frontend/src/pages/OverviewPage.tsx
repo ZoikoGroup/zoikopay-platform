@@ -5,6 +5,7 @@ import { Card } from '../components/Card';
 import { FieldDisplay } from '../components/ScreenView';
 import { PaymentDrawer } from '../components/payments';
 import { TodayVsYesterday } from '../components/DemoExtras';
+import { TestWalkthrough } from '../components/TestWalkthrough';
 import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../components/States';
 import { showToast } from '../components/LocalDrafts';
 import { StatusBadge } from '../components/StatusBadge';
@@ -188,6 +189,7 @@ export function OverviewPage() {
       <Figure label="Balance (Test)" value={!canSettlements ? '—' : closedBalance !== undefined ? formatMoney(closedBalance, selection.currency) : '—'} hint={!canSettlements ? 'Balance source is not connected' : incoming !== undefined ? 'Incoming ' + formatMoney(incoming, selection.currency) + ' · TEST statements' : 'Closed TEST statement batches'} icon={Wallet} />
     </div>
     {params.get('view') === 'activity' && <Card className="cc-feed" title="Activity Feed" actions={<button className="btn btn-sm" onClick={() => setParams({})}>Back to Dashboard</button>}>{recent.error ? <ErrorState error={recent.error} /> : <ul className="dash-list">{recent.data?.map((item) => <li key={item.id}><span><strong>{item.title}</strong><small>{formatRelative(item.at)}</small></span>{item.resource.type === 'payment' && can('payments.read') && <button className="btn btn-sm" onClick={() => setOpenedPayment(item.resource.id)}>Inspect</button>}</li>)}</ul>}</Card>}
+    {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
     {show('today') && <TodayVsYesterday />}
     {(show('keys') && can('area.developers')) || show('tips') ? <div className="cc-side-cards">{show('keys') && can('area.developers') && <ApiKeysCard rows={devHub.data?.items} error={!!devHub.error} />}{show('tips') && <Recommendations />}</div> : null}
     <div className="cc-grid">

@@ -48,3 +48,16 @@ export const sandboxBody = z
     order_ref: z.string().trim().min(1).max(64),
   })
   .strict();
+
+export const intentId = z.string().regex(/^pi_[a-f0-9]{32}$/);
+
+/** "Pay with test card": only Stripe's public test numbers are accepted (checked in SandboxService). */
+export const confirmBody = z
+  .object({
+    card_number: z.string().trim().regex(/^[\d\s-]{12,23}$/, "Enter a card number"),
+    expiry: z.string().trim().regex(/^(0[1-9]|1[0-2])\s*\/\s*\d{2}$/, "Use MM/YY"),
+    cvc: z.string().trim().regex(/^\d{3,4}$/, "Enter 3 or 4 digits"),
+  })
+  .strict();
+
+export const balanceReportQuery = z.object({ merchantId: z.string().regex(/^mer_[a-z0-9_]{1,60}$/).optional() });

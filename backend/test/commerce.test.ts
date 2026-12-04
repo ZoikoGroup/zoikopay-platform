@@ -62,7 +62,7 @@ describe("Customers & Billing on the server (TEST fixtures)", () => {
   it("cancels a subscription only with a reason, and starts trials when asked", async () => {
     const t = setup();
     const ops = t.loginAs("merchant.ops");
-    const sub = (await t.create(ops, "ZP-COM-004", { merchantId: M, values: { customer: "Liam Clarke", product: "Outfitters Club", amount: "15", interval: "Monthly", trialDays: "14" } })).body.data as Row;
+    const sub = (await t.create(ops, "ZP-COM-004", { merchantId: M, values: { customer: "Liam Clarke", email: "liam@example.com", product: "Outfitters Club", amount: "15", interval: "Monthly", trialDays: "14" } })).body.data as Row;
     expect(sub.status).toBe("TRIALING");
     expect((await t.act(ops, "ZP-COM-004", sub.id, "cancel", { version: sub.version })).status).toBe(400);
     const done = await t.act(ops, "ZP-COM-004", sub.id, "cancel", { version: sub.version, reason: "Customer asked to stop" });

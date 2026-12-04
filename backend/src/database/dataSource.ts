@@ -2,7 +2,7 @@ import type {
   ActivityEvent, Environment, LegalEntity, Merchant, Payment, Payout, SettlementBatch,
 } from "../types/domain.js";
 import { errors } from "../types/errors.js";
-import { generateFixtures, LEGAL_ENTITIES, MERCHANTS, type FixtureDataset } from "./fixtures.js";
+import { allMerchants, generateFixtures, LEGAL_ENTITIES, type FixtureDataset } from "./fixtures.js";
 
 /**
  * Read model the console services depend on. Today the only implementation is
@@ -50,7 +50,7 @@ export class FixtureDataSource implements ConsoleDataSource {
   }
   merchants(env: Environment): Merchant[] {
     this.test(env);
-    return MERCHANTS;
+    return allMerchants();
   }
   payments(env: Environment): Payment[] {
     this.test(env);

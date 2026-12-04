@@ -146,16 +146,18 @@ export const LAYOUTS: Record<string, ScreenLayout> = {
     recordNoun: "subscription",
     columns: [S("customer", "Customer"), S("product", "Product"), S("merchant", "Merchant"), S("amount", "Amount", "money"), S("interval", "Interval"), S("currentPeriodEnd", "Next billing", "mono")],
     sections: [
-      { title: "Subscription", fields: [S("customer", "Customer"), S("product", "Product"), S("merchant", "Merchant"), S("amount", "Amount", "money"), S("interval", "Interval")] },
-      { title: "Billing", fields: [S("started", "Started", "mono"), S("currentPeriodEnd", "Current period ends", "mono"), S("collection", "Collection"), S("note", "Note")] },
+      { title: "Subscription", fields: [S("customer", "Customer"), S("customerId", "Customer record", "mono"), S("email", "Email (masked)"), S("product", "Product"), S("merchant", "Merchant"), S("amount", "Amount", "money"), S("interval", "Interval")] },
+      { title: "Billing", fields: [S("started", "Started", "mono"), S("currentPeriodEnd", "Next billing", "mono"), S("collection", "Collection"), S("invoicesPaid", "Invoices paid", "mono"), S("failedAttempts", "Failed attempts", "mono")] },
+      { title: "Latest", fields: [S("note", "Note"), S("paymentId", "Last payment", "mono")] },
     ],
   },
   "ZP-COM-005": {
     recordNoun: "invoice",
     columns: [S("number", "Number", "mono"), S("customer", "Customer"), S("merchant", "Merchant"), S("amountDue", "Amount due", "money"), S("amountPaid", "Paid", "money"), S("dueDate", "Due", "mono")],
     sections: [
-      { title: "Invoice", fields: [S("number", "Number", "mono"), S("customer", "Customer"), S("email", "Email (masked)"), S("merchant", "Merchant"), S("source", "Source")] },
+      { title: "Invoice", fields: [S("number", "Number", "mono"), S("customer", "Customer"), S("customerId", "Customer record", "mono"), S("email", "Email (masked)"), S("description", "What it is for"), S("merchant", "Merchant"), S("source", "Source")] },
       { title: "Amounts and dates", fields: [S("amountDue", "Amount due", "money"), S("amountPaid", "Amount paid", "money"), S("issued", "Issued", "mono"), S("dueDate", "Due date", "mono")] },
+      { title: "Payment", fields: [S("notice", "Latest"), S("paymentId", "Payment", "mono")] },
     ],
   },
   "ZP-COM-006": {

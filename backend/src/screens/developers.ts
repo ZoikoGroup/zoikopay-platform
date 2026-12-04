@@ -8,7 +8,7 @@
  * full once (the create/roll response) and never stored or returned again.
  */
 import { randomBytes } from "node:crypto";
-import { MERCHANTS } from "../database/fixtures.js";
+import { allMerchants, MERCHANTS } from "../database/fixtures.js";
 import type { Persona } from "../authorization/permissions.js";
 import type { Merchant } from "../types/domain.js";
 import { DAY, HOUR, count, iso, people, scope } from "./fixtureKit.js";
@@ -32,7 +32,7 @@ const EVENT_BY_STATUS: Record<string, string> = {
 const events: ScreenDef = {
   id: "ZP-STR-032", title: "Events", area: AREA, scoped: true,
   generate: ({ base }) => base.payments.filter((p) => p.environment === "TEST").slice(0, 60).map((p, i) => {
-    const m = MERCHANTS.find((x) => x.id === p.merchantId);
+    const m = allMerchants().find((x) => x.id === p.merchantId);
     const failed = i % 11 === 7;
     return {
       id: `evt_${p.id.slice(3, 23)}`, status: failed ? "FAILED" : "DELIVERED", version: 1, tenantId: p.tenantId, merchantId: p.merchantId, legalEntityId: p.legalEntityId, environment: "TEST" as const,
@@ -41,14 +41,14 @@ const events: ScreenDef = {
       updatedAt: p.updatedAt,
     } satisfies ScreenRecord;
   }),
-  summary: (rows) => [{ label: "Delivered", value: count(rows, "DELIVERED") }, { label: "Failed", value: count(rows, "FAILED") }],
+  summary: (rows) => [{ label: "Delivered", value: count(rows, "DELIVERED") }, { label: "Failed", value: count(rows, "FAILED") }, { label: "No endpoint", value: count(rows, "NO_ENDPOINT") }],
   actions: { resend: routine("Resend", ["FAILED"], "DELIVERED", { effect: (f) => ({ ...f, delivered: "200 OK (resent)" }) }) },
 };
 
 const logs: ScreenDef = {
   id: "ZP-STR-033", title: "Logs", area: AREA, scoped: true,
   generate: ({ base }) => base.payments.filter((p) => p.environment === "TEST").slice(0, 60).map((p, i) => {
-    const m = MERCHANTS.find((x) => x.id === p.merchantId);
+    const m = allMerchants().find((x) => x.id === p.merchantId);
     const code = p.status === "FAILED" ? "402" : i % 13 === 5 ? "400" : "200";
     return {
       id: `req_${p.id.slice(3, 19)}`, status: code === "200" ? "SUCCEEDED" : "FAILED", version: 1, tenantId: p.tenantId, merchantId: p.merchantId, legalEntityId: p.legalEntityId, environment: "TEST" as const,

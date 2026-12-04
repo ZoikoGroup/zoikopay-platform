@@ -429,5 +429,54 @@ export interface SandboxIntent {
   idempotent_replay: boolean;
 }
 
+/** "Pay with test card" result: a TEST payment in Transactions. */
+export interface SandboxConfirm {
+  intent_id: string;
+  status: string;
+  payment: { id: string; status: string; brand: string; last4: string; amount_minor: string; currency: string };
+  last_payment_error?: { code: string; message: string };
+  dispute_id?: string;
+  card_label: string;
+  notice: string;
+}
+
 export type SsoProviderId = 'microsoft' | 'google' | 'apple' | 'company';
 export interface SsoProviderOption { id: SsoProviderId; enabled: boolean }
+
+/** Reports → Balance summary: one merchant's TEST balance in its main currency. Amounts in minor units. */
+export interface BalanceSummary {
+  merchantId: string;
+  merchant: string;
+  currency: string;
+  payments: number;
+  failedPayments: number;
+  grossMinor: string;
+  feesMinor: string;
+  netMinor: string;
+  refundedMinor: string;
+  disputesHeldMinor: string;
+  disputesLostMinor: string;
+  payoutsPaidMinor: string;
+  payoutsInProgressMinor: string;
+  availableMinor: string;
+}
+
+export interface BalanceReport {
+  items: BalanceSummary[];
+  notice: string;
+}
+
+/** One step of the TEST walkthrough (GET /sandbox/guide). Done when the console holds a record someone made for it. */
+export interface TestGuideStep {
+  key: string;
+  title: string;
+  text: string;
+  login: string;
+  to: string;
+  permission: Permission;
+  done: boolean;
+}
+export interface TestGuide {
+  steps: TestGuideStep[];
+  notice: string;
+}

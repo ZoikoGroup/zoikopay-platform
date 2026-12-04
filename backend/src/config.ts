@@ -13,6 +13,12 @@ export interface Config {
   accountAdmin: { clientId: string; clientSecret: string };
   goServices: { name: string; baseUrl: string }[];
   dataSource: "fixtures";
+  /**
+   * TEST records made in the console (onboarded merchants, payments, payouts…)
+   * are saved to this JSON file and loaded again at startup. Unset: memory only.
+   * Never used in production.
+   */
+  testStateFile?: string;
 }
 
 const schema = z.object({
@@ -33,6 +39,8 @@ const schema = z.object({
   ACCOUNT_ADMIN_CLIENT_SECRET: z.string().min(1).default("local-dev-only-account-admin-secret"),
   GO_SERVICES: z.string().default(""),
   DATA_SOURCE: z.literal("fixtures").default("fixtures"),
+  /** Path of the TEST state file, or "off". Default in development: .data/test-state.json. */
+  TEST_STATE_FILE: z.string().min(1).optional(),
 });
 
 export function parseGoServices(raw: string): { name: string; baseUrl: string }[] {
@@ -78,5 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accountAdmin: { clientId: e.ACCOUNT_ADMIN_CLIENT_ID, clientSecret: e.ACCOUNT_ADMIN_CLIENT_SECRET },
     goServices: parseGoServices(e.GO_SERVICES),
     dataSource: e.DATA_SOURCE,
+    ...(!production && e.TEST_STATE_FILE !== "off" ? { testStateFile: e.TEST_STATE_FILE ?? ".data/test-state.json" } : {}),
   };
 }

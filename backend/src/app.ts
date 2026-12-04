@@ -8,6 +8,7 @@ import type { Config } from "./config.js";
 import { FixtureDataSource, type ConsoleDataSource } from "./database/dataSource.js";
 import { generateFixtures } from "./database/fixtures.js";
 import { ScreenStore } from "./screens/store.js";
+import { persistTestState } from "./services/testState.js";
 import { DEV_MEMBERSHIPS, type MembershipDirectory } from "./integrations/directory.js";
 import { AccessStore } from "./services/access.js";
 import { ExceptionalAccessStore } from "./services/exceptional.js";
@@ -52,6 +53,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     preferences: new PreferenceStore(),
     now,
   };
+  if (config.testStateFile && !config.production) persistTestState(config.testStateFile, services.screens, services.data, now, log);
   const health = deps.health ?? new HealthMonitor(config.goServices, config.oidc.issuer, log);
 
   const app = express();

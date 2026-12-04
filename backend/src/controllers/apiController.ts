@@ -11,11 +11,13 @@ import { activitySeries, overviewKpis, recentActivity } from "../services/overvi
 import { getPayment, listPayments } from "../services/payments.js";
 import { me, scopeOptions } from "../services/session.js";
 import { platformSummary } from "../services/platform.js";
+import { guide } from "../services/guide.js";
+import { balanceReport } from "../services/reports.js";
 import { xaAction, xaActionBody, xaId, xaListQuery, xaPaymentsQuery, xaRequestBody } from "../validators/exceptional.js";
 import { paymentId as paymentIdSchema } from "../validators/payments.js";
 import { AppError } from "../types/errors.js";
 import { paymentId, paymentListQuery } from "../validators/payments.js";
-import { actionBody, actionName, auditQuery, createBody, preferenceBody, preferenceSection, recordId, sandboxBody, screenId, screenQuery, searchQuery } from "../validators/screens.js";
+import { actionBody, actionName, auditQuery, balanceReportQuery, confirmBody, intentId, createBody, preferenceBody, preferenceSection, recordId, sandboxBody, screenId, screenQuery, searchQuery } from "../validators/screens.js";
 import { environmentBody, overviewQuery } from "../validators/session.js";
 import { ctxOf, ok } from "./respond.js";
 
@@ -65,6 +67,11 @@ export function apiController(s: Services, health: HealthMonitor, notifications:
 
     sandboxIntent: (req: Request, res: Response) =>
       ok(req, res, sandbox.preview(s, ctxOf(req), req.get("idempotency-key"), parse(sandboxBody, req.body)), "fixture", undefined, 201),
+
+    guide: (req: Request, res: Response) => ok(req, res, guide(s, ctxOf(req)), "fixture", asOf()),
+    balanceReport: (req: Request, res: Response) => ok(req, res, balanceReport(s, ctxOf(req), parse(balanceReportQuery, req.query)), "fixture", asOf()),
+    sandboxConfirm: (req: Request, res: Response) =>
+      ok(req, res, sandbox.confirm(s, ctxOf(req), parse(intentId, req.params.id), parse(confirmBody, req.body)), "fixture", undefined, 201),
 
     search: (req: Request, res: Response) => ok(req, res, search(s, ctxOf(req), parse(searchQuery, req.query).q), "fixture", asOf()),
     notifications: (req: Request, res: Response) => ok(req, res, notifications.list(s, ctxOf(req)), "fixture", asOf()),

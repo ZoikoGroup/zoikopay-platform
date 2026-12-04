@@ -71,7 +71,10 @@ export function apiRoutes(s: Services, health: HealthMonitor, accounts: AccountA
   r.post("/screens/:screen/records", c.screenCreate);
   r.post("/screens/:screen/records/:id/actions/:action", c.screenAction);
   r.post("/sandbox/payment-intents", can("area.payment_operations"), c.sandboxIntent);
+  r.post("/sandbox/payment-intents/:id/confirm", can("area.payment_operations"), c.sandboxConfirm);
 
+  r.get("/reports/balance-summary", can("area.finance"), c.balanceReport);
+  r.get("/sandbox/guide", can("overview.view"), c.guide);
   r.get("/search", can("overview.view"), c.search);
   r.get("/notifications", c.notifications);
   // Per-user settings and setup-guide progress (TEST, in memory; the caller's own only).

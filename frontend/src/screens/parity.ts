@@ -48,6 +48,7 @@ export const QUICK_VIEWS: Record<string, QuickView[]> = {
     { key: "active", label: "Active", match: (r) => r.status === "ACTIVE" },
     { key: "trialing", label: "Trialing", match: (r) => r.status === "TRIALING" },
     { key: "past_due", label: "Past due", match: (r) => r.status === "PAST_DUE" },
+    { key: "paused", label: "Paused", match: (r) => r.status === "PAUSED" },
     { key: "canceled", label: "Canceled", match: (r) => r.status === "CANCELED" },
   ],
   "ZP-COM-005": [
