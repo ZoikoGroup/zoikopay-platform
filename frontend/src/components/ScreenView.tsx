@@ -84,7 +84,8 @@ function RevealOnceDialog({ secret, onClose }: { secret: string; onClose: () => 
   );
 }
 
-function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string; onClose: () => void }) {
+/** `onChanged` lets the list behind the drawer reload after an action, so its row shows the new status. */
+function RecordDrawer({ screenId, id, onClose, onChanged }: { screenId: string; id: string; onClose: () => void; onChanged?: () => void }) {
   const layout = LAYOUTS[screenId];
   const res = useApi((s) => api.record(screenId, id, s), `${screenId}/${id}`);
   const [action, setAction] = useState<ActionView>();
@@ -161,7 +162,7 @@ function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string;
       </Drawer>
       {r && action && (
         <ActionDialog screenId={screenId} record={r} action={action} onClose={() => setAction(undefined)}
-          onDone={(updated) => { setDone(action.label); setAction(undefined); setSecret(updated.revealOnce); res.refetch(); }} />
+          onDone={(updated) => { setDone(action.label); setAction(undefined); setSecret(updated.revealOnce); res.refetch(); onChanged?.(); }} />
       )}
       {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </>
@@ -283,7 +284,7 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
         )}
         {d && <div className="table-foot"><span>{shown.length} {layout.recordNoun}{shown.length === 1 ? "" : "s"}</span><span>Actions are checked again by the server</span></div>}
       </div>
-      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} />}
+      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} onChanged={res.refetch} />}
       {creating && createSpec && <CreateDialog spec={createSpec} screenId={screenId} onClose={closeCreate} submit={saveOnServer} />}
       {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </div>
