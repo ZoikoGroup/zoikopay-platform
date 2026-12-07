@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          package-manager-cache: false
       - uses: pnpm/action-setup@v4
         with:
           version: 12.23.0
@@ -24,6 +25,7 @@ jobs:
       - run: pnpm pilot:test
       - run: pnpm pilot:test:integration
       - name: Start complete local sandbox
+        id: sandbox
         run: pnpm sandbox:up
       - name: Provision private test keys
         run: pnpm sandbox:keys
@@ -33,5 +35,5 @@ jobs:
         if: failure()
         run: docker compose -f infra/pilot/compose.yaml --profile app logs --tail 100 api worker simulator corex-stub
       - name: Stop sandbox
-        if: always()
+        if: always() && steps.sandbox.outcome != 'skipped'
         run: pnpm sandbox:down
