@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Search, ShieldAlert, Undo2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronLeft, Copy, ChevronRight, Download, Search, ShieldAlert, Undo2 } from "lucide-react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { Link } from "react-router";
 import { useApi } from "../hooks/useApi";
 import { useDebounced } from "../hooks/ui";
@@ -50,6 +50,24 @@ function SortHeader({ label, active, order, onClick, align }: { label: string; a
 }
 
 type View = NonNullable<PaymentQuery["view"]>;
+
+/** Copies a full ID (the table shows it shortened). Does not open the row. */
+export function CopyIdButton({ value }: { value: string }) {
+  const [done, setDone] = useState(false);
+  const copy = (e: MouseEvent) => {
+    e.stopPropagation();
+    void navigator.clipboard?.writeText(value).then(
+      () => { setDone(true); showToast("Transaction ID copied"); setTimeout(() => setDone(false), 1500); },
+      () => showToast(value),
+    );
+  };
+  return (
+    <button type="button" className="icon-btn" onClick={copy} title="Copy full ID" aria-label={`Copy ID ${value}`}
+      style={{ marginLeft: 4, verticalAlign: "middle", width: 22, height: 22 }}>
+      {done ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+    </button>
+  );
+}
 
 /** CSV of payments as the caller sees them (emails masked, restricted fields left empty). Amounts in minor units, exact. */
 function downloadPaymentsCsv(rows: Payment[]) {
@@ -221,7 +239,7 @@ function PaymentRow({ p, compact, selected, onOpen }: { p: Payment; compact?: bo
   return (
     <tr className="clickable" aria-selected={selected} onClick={onOpen}>
       <td className="num">{formatDateTime(p.createdAt)}</td>
-      <td><span className="mono" title={p.id}>{shortId(p.id, compact ? 8 : 12)}</span></td>
+      <td style={{ whiteSpace: "nowrap" }}><span className="mono" title={p.id}>{shortId(p.id, compact ? 8 : 12)}</span><CopyIdButton value={p.id} /></td>
       {!compact && <td>{p.description ?? <span className="subtle">—</span>}</td>}
       {!compact && <td><span className="mono">{p.customerEmailMasked}</span></td>}
       <td>{p.merchantName}</td>
@@ -302,7 +320,7 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
   const p = res.data;
   return (
     <Drawer
-      title={<span className="mono">{id}</span>}
+      title={<span className="mono">{id}<CopyIdButton value={id} /></span>}
       subtitle={p ? `${p.merchantName} · ${p.environment} · ${p.legalEntityId}` : "Loading…"}
       onClose={onClose}
       footer={<><SourceBadge source={res.meta?.source} /><span style={{ flex: 1 }} /><button className="btn" onClick={onClose}>Close</button></>}
