@@ -16,6 +16,8 @@ const DATA = [
   "overview.view",
   "metrics.counts.view", // aggregate counts and ratios
   "metrics.amounts.view", // aggregate money amounts
+  "payments.technical.read", // separate scoped troubleshooting access
+  "payments.recovery.review", // human independent operational recovery only
   "payments.read", // 02-02 PAYMENT.READ
   "payments.method.view", // card brand + last4
   "risk.read", // 02-02 RISK.CASE.READ: risk screening outcomes and alerts
@@ -106,11 +108,11 @@ const DATA_PERMISSIONS: Record<Persona, readonly Permission[]> = {
   MOWN: [...base, "metrics.counts.view", "metrics.amounts.view", "payments.read"],
   MOPS: [...base, "metrics.counts.view", "metrics.amounts.view", "payments.read", "payments.method.view"],
   MFIN: [...base, "metrics.counts.view", "metrics.amounts.view", "payments.read", "payouts.read", "ledger.read"],
-  MDEV: [...base],
+  MDEV: [...base, "payments.technical.read"],
   MVIEW: [...base, "metrics.counts.view", "metrics.amounts.view", "payments.read", "ledger.read"],
 
   // Internal (02-02).
-  POR: [...base, "metrics.counts.view", "metrics.amounts.view", "payments.read", "payments.method.view", "risk.read", "health.view"],
+  POR: [...base, "payments.recovery.review", "metrics.counts.view", "metrics.amounts.view", "payments.read", "payments.method.view", "risk.read", "health.view"],
   // "No default cross-tenant search": support sees no data by default.
   PSUP: [...base, "health.view"],
   // Not PAYMENT.READ: risk works from risk cases, so counts only, no payment records.
@@ -118,7 +120,7 @@ const DATA_PERMISSIONS: Record<Persona, readonly Permission[]> = {
   PCOMP: [...base, "risk.read"],
   // Not PAYMENT.READ: finance and reconciliation work from ledger, payout and settlement data.
   PRECON: [...base, "metrics.counts.view", "metrics.amounts.view", "payouts.read", "ledger.read"],
-  PFIN: [...base, "metrics.counts.view", "metrics.amounts.view", "payouts.read", "ledger.read"],
+  PFIN: [...base, "payments.recovery.review", "metrics.counts.view", "metrics.amounts.view", "payouts.read", "ledger.read"],
   PPSP: [...base, "health.view"],
   PIAM: [...base],
   PSEC: [...base, "health.view"],

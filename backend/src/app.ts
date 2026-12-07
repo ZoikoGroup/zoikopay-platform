@@ -1,4 +1,10 @@
+import {publicPaymentRoutes} from './routes/publicPayments.js';
 import { PreferenceStore } from "./services/preferences.js";
+import { engineRoutes } from "./routes/engine.js";
+import { authenticate } from "./middleware/auth.js";
+import { me as sessionMe } from "./services/session.js";
+import { ok, ctxOf } from "./controllers/respond.js";
+import { AppError } from "./types/errors.js";
 import express, { type Express } from "express";
 import session, { MemoryStore, type Store } from "express-session";
 import helmet from "helmet";
@@ -32,10 +38,12 @@ export interface AppDeps {
   directory?: MembershipDirectory;
   now?: () => number;
   health?: HealthMonitor;
+  engineFetch?: typeof fetch;
 }
 
 export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor } {
   const { config, log } = deps;
+  if(config.production && config.workspaceMode === "sandbox-engine") throw new Error("Local sandbox connection is not a production authentication flow");
   const now = deps.now ?? Date.now;
   const startedAt = now();
   // Roles are grants managed on the Access screen, seeded with the local users.
@@ -65,7 +73,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     serializers: { req: (request) => typeof request.url === 'string' && request.url.startsWith('/auth/sso/callback')
       ? { ...request, url: '/auth/sso/callback', query: undefined } : request },
     genReqId: (req) => (req as express.Request).requestId,
-    redact: ["req.headers.cookie", "req.headers.authorization", "req.headers.referer", 'res.headers["set-cookie"]', 'res.headers.location'],
+    redact: ["req.headers.cookie", "req.headers.authorization", "req.headers.referer", 'req.headers["x-link-token"]', 'res.headers["set-cookie"]', 'res.headers.location'],
     customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
   }));
   app.use(helmet({
@@ -78,6 +86,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     res.setHeader("Cache-Control", "no-store");
     next();
   });
+  app.use('/api/v1/engine/proxy',express.json({limit:'3mb'}));
   app.use(express.json({ limit: "32kb" }));
   app.use(session({
     name: SESSION_COOKIE,
@@ -91,6 +100,16 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(originCheck(config.publicOrigin));
 
   app.use("/auth", authRoutes(services, deps.idp, accounts, config));
+  app.use("/api/v1/public",publicPaymentRoutes(config,deps.engineFetch));
+  app.use("/api/v1/engine", engineRoutes(services, config, deps.engineFetch));
+  if (config.workspaceMode === "sandbox-engine") {
+    app.get("/api/v1/health/live", (_req,res) => res.json({data:{status:"ok"}}));
+    app.use("/api/v1", authenticate(services), (req, res, next) => {
+      if (req.path === '/me') return ok(req,res,{...sessionMe(services,ctxOf(req)),workspaceMode:'sandbox-engine'},'console');
+      if (req.path === '/scope') return ok(req,res,{environment:'TEST',environments:['TEST'],legalEntities:[],merchants:[],currencies:['USD'],liveUnavailable:true,canSeeMerchantList:false},'console');
+      return next(new AppError(503,'LIVE_DATA_UNAVAILABLE','Legacy console data is disabled','This workspace uses actual sandbox records only. Use the authenticated sandbox connection; no fixture fallback is allowed.'));
+    });
+  }
   app.use("/api/v1", apiRoutes(services, health, accounts));
   app.use(notFoundRoute);
   app.use(errorHandler(log));

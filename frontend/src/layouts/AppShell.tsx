@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router";
+import { EngineProvider, EngineScope } from "../pages/EngineWorkspace";
+import { useSession } from "../hooks/useSession";
 import { useMediaQuery } from "../hooks/ui";
 import { Sidebar } from "../navigation/Sidebar";
 import { Header, ScopeBar } from "./Header";
@@ -16,6 +18,10 @@ function readCollapsed(): boolean {
 }
 
 export function AppShell() {
+  const { me } = useSession();
+  return me?.workspaceMode === "sandbox-engine" ? <EngineProvider><Shell actual /></EngineProvider> : <Shell />;
+}
+function Shell({actual=false}:{actual?:boolean}) {
   const [collapsedPref, setCollapsedPref] = useState(readCollapsed);
   const tablet = useMediaQuery("(max-width: 1024px) and (min-width: 721px)");
   const phone = useMediaQuery("(max-width: 720px)");
@@ -47,13 +53,13 @@ export function AppShell() {
       <Sidebar collapsed={collapsed} onToggle={toggle} onNavigate={() => setMobileOpen(false)} />
       {phone && mobileOpen && <div className="mobile-scrim" onClick={() => setMobileOpen(false)} aria-hidden="true" />}
       <div className="shell-main">
-        <SandboxBanner />
+        {!actual && <SandboxBanner />}
         <Header onOpenMenu={() => setMobileOpen(true)} />
-        <ScopeBar />
+        {actual ? <EngineScope /> : <ScopeBar />}
         <main id="main" className="content" tabIndex={-1}>
           <Outlet />
         </main>
-        <DeveloperBar />
+        {!actual && <DeveloperBar />}
       </div>
     </div>
   );

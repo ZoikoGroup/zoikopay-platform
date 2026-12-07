@@ -2,6 +2,8 @@
 
 Payment orchestration platform for the merchant pilot.
 
+The parallel **TypeScript replacement pilot** from Engineering Build Plan #2 now supports a local sandbox payment journey with test keys, a PSP simulator, Temporal recovery, refunds, signed webhooks, draft accounting, reconciliation and a CoreX stub. Start with [the pilot runbook](docs/pilot/README.md). The Go stack and current React/Express console remain available; the instructions below describe that existing stack.
+
 **Status: skeleton plus shared financial foundation.** The six programs
 start, connect to their dependencies and report health. The shared platform
 (money, IDs, idempotency, outbox/inbox, tenant row-level security, migration

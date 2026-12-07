@@ -13,6 +13,8 @@ export interface Config {
   accountAdmin: { clientId: string; clientSecret: string };
   goServices: { name: string; baseUrl: string }[];
   dataSource: "fixtures";
+  workspaceMode?: "fixtures" | "sandbox-engine";
+  engine?: { url: string; issuer: string; consoleBridgeKey?:string };
 }
 
 const schema = z.object({
@@ -32,6 +34,9 @@ const schema = z.object({
   ACCOUNT_ADMIN_CLIENT_ID: z.string().min(1).default("zoikopay-console-admin"),
   ACCOUNT_ADMIN_CLIENT_SECRET: z.string().min(1).default("local-dev-only-account-admin-secret"),
   GO_SERVICES: z.string().default(""),
+  WORKSPACE_MODE: z.enum(["fixtures", "sandbox-engine"]).default("sandbox-engine"),
+  SANDBOX_ENGINE_URL: z.url().default("http://localhost:4100"),
+  SANDBOX_ENGINE_ISSUER: z.url().default("http://localhost:8181/realms/zoikopay-pilot"),
   DATA_SOURCE: z.literal("fixtures").default("fixtures"),
 });
 
@@ -78,5 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accountAdmin: { clientId: e.ACCOUNT_ADMIN_CLIENT_ID, clientSecret: e.ACCOUNT_ADMIN_CLIENT_SECRET },
     goServices: parseGoServices(e.GO_SERVICES),
     dataSource: e.DATA_SOURCE,
+    workspaceMode: e.WORKSPACE_MODE,
+    engine: { url: e.SANDBOX_ENGINE_URL, issuer: e.SANDBOX_ENGINE_ISSUER },
   };
 }

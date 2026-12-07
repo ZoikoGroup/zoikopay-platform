@@ -47,6 +47,14 @@ also still open.
 | Q24 | Should Super Admin see the Overview dashboard? With aggregate-count access it could filter Overview to one merchant and see that merchant's fraud rate, success rate, settlement status and pending payouts | 03-05 §10.1 ("default dashboard shows service health, counts and redacted tenant metadata") vs 01-05 §07 Overview | No. Super Admin holds only `area.platform` and `health.view`, lands on the Super Admin page, and `/overview/*` returns 403. Platform counts follow the selected environment; LIVE returns 503 (ADR 0003) | Console | Security, Product |
 | Q18 | The §07 side rail lists 12 items, but 03-05 §10.1 gives Super Admin a coordination view (health, counts, redacted tenant metadata) and 02-02 WF-002 a role-administration screen; neither fits a §07 item | 01-05 §07 vs 03-05 §10.1 and 02-02 WF-002 | Add two items after the 12: "Access" (MOWN, PIAM, PSEC; `area.access`; WF-002) "Exceptional access" (PSUP, PSRE, PSEC; ADR 0004) and "Super Admin" (Super Admin only; `area.platform`; alongside the Overview dashboard) | Console | Product, Security |
 
+## TypeScript replacement pilot decisions (2026-11-24)
+
+| # | Question | Proposed / current safe behavior | Owner |
+|---|---|---|---|
+| Q35 | How do Build Plan #2 state names, endpoint spelling and simplified roles map to the controlled contracts? | Keep canonical FAILED / REQUIRES_CUSTOMER_ACTION and snake_case paths. Finance cannot read individual payment fixtures. Other pilot role assignments are local-only pending a signed permission map. See ADR 0007. | CTO, Payments, Security |
+| Q36 | Who signs the fictional pilot scope, owns D1–D4 and the trace, and approves the local issuer? | Scope and demo issuer are implemented as explicitly local development fixtures. Signatures and named owners remain pending; no production approval is inferred. | Product, CTO, Security |
+| Q37 | Which payment events, simulator token timing, internal/public ID mapping and Finance oracle govern the replacement? | Key lifecycle event names are provisional local events. Local SIM-only execution and DRAFT_SANDBOX journals are now implemented under the owner’s sandbox request. Canonical capture events and sandbox-prefixed provisional refund/review events stay separate; production mappings and the financial oracle still need owner approval. Legacy contracts remain available for comparison. | Payments, Event Platform, Finance |
+
 ## Missing documents
 
 The Master Register lists **199** engineering documents (ZP-EDS-01-01 to

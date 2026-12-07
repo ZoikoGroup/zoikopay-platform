@@ -4,6 +4,7 @@ import type { Principal, SessionUser } from "../authorization/principal.js";
 declare module "express-session" {
   interface SessionData {
     user?: SessionUser;
+    engine?: import("../routes/engine.js").EngineConnection;
     sso?: AuthorizationTransaction;
   }
 }

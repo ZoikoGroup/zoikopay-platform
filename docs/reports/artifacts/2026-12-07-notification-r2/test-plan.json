@@ -1,0 +1,26 @@
+{
+  "revision": "NR2-20261207",
+  "sql_sha256": "874d0fb4e2eb5f3d4633a77fae2d31f6fa990deaec8845f8f0d4f1d8b6dd2f8c",
+  "status": "PREPARED; ZERO DATABASE TESTS EXECUTED",
+  "plan": [
+    "DDL failure atomic rollback including role, privileges, tables, functions and ledger",
+    "Upgrade preserves every existing table row and baseline checksum",
+    "Constrained role has NOLOGIN/NOBYPASSRLS, no runtime membership or schema CREATE",
+    "Valid START and successful RESULT using actual proposed database functions",
+    "Non-2xx and transport failure, retry history and five-attempt limit",
+    "RESULT-before-START and incorrect attempt/lease rejection",
+    "Direct writes to history and delivery aggregates denied to runtime",
+    "Identical claim/result replays create no rows; conflicting result replay rejected",
+    "Duplicate logical events rejected; changed payload requires application conflict handling",
+    "Concurrent claimers and concurrent completions yield one attempt/close",
+    "Cross-tenant reads, commands, inserts and missing context denied",
+    "Runtime/writer/admin UPDATE DELETE TRUNCATE blocked",
+    "Caller-supplied timestamp, ID, lease and lease expiry rejected by triggers",
+    "Early recovery rejected, late acknowledgement cannot close or overwrite parent",
+    "Actual database restart rolls back open RESULT and preserves committed START",
+    "Expired recovery, idempotent recovery, new attempt and stale result fencing",
+    "Migration catalogue retention, ledger immutability and history-preserving rollback",
+    "Fresh fixture preservation is not installed 18-journal/24-hold acceptance",
+    "Production service/API/UI/signature/hold-gate acceptance remains NOT IMPLEMENTED"
+  ]
+}

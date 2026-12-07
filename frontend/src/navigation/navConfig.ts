@@ -32,9 +32,9 @@ export const NAV: NavItem[] = [
   { key: "routing", label: "Routing", path: "/routing", icon: RoutingGlyph, group: "Workspace", permission: "area.routing", screens: ["ZP-BRW-006"] },
   { key: "partners", label: "Partners", path: "/partners", icon: PartnersGlyph, group: "Workspace", permission: "area.partners", screens: ["ZP-BRW-007"] },
   { key: "refunds", label: "Refunds & Disputes", path: "/refunds", icon: RefundsGlyph, group: "Financial Operations", permission: "area.refunds_disputes", screens: ["ZP-BRW-008"] },
-  { key: "finance", label: "Finance", path: "/finance", icon: FinanceGlyph, group: "Financial Operations", permission: "area.finance", screens: ["ZP-BRW-009", "ZP-BRW-011"] },
+  { key: "finance", label: "Finance", path: "/finance", icon: FinanceGlyph, group: "Financial Operations", permission: "area.finance", screens: ["ZP-BRW-009", "ZP-BRW-011", "ZP-BRW-015"] },
   { key: "payouts", label: "Payouts", path: "/payouts", icon: PayoutsGlyph, group: "Financial Operations", permission: "area.payouts", screens: ["ZP-BRW-010"] },
-  { key: "risk", label: "Risk & Compliance", path: "/risk", icon: RiskGlyph, group: "Financial Operations", permission: "area.risk_compliance", screens: ["ZP-BRW-012"] },
+  { key: "risk", label: "Risk & Compliance", path: "/risk", icon: RiskGlyph, group: "Financial Operations", permission: "area.risk_compliance", screens: ["ZP-BRW-012", "ZP-BRW-016", "ZP-BRW-017"] },
   { key: "developers", label: "Developers", path: "/developers", icon: DevelopersGlyph, group: "Platform", permission: "area.developers", screens: ["ZP-BRW-013", "ZP-BRW-004"] },
   { key: "audits", label: "Audits", path: "/audits", icon: AuditsGlyph, group: "Platform", permission: "area.audits", screens: [] },
   { key: "release", label: "QA & Release", path: "/release", icon: ReleaseGlyph, group: "Platform", permission: "area.qa_release", screens: ["ZP-BRW-014", "ZP-BRW-001"] },
@@ -47,17 +47,17 @@ export const NAV: NavItem[] = [
   { key: "operations", label: "Operations", path: "/operations", icon: PlatformGlyph, group: "Platform", permission: "health.view", screens: [] },
   { key: "reports", label: "Reports & Analytics", path: "/reports", icon: AuditsGlyph, group: "Platform", permission: "overview.view", screens: [] },
   { key: "settings", label: "Settings", path: "/settings", icon: PlatformGlyph, group: "Platform", permission: "overview.view", screens: [] },
-  // Not in the §07 rail: the Stripe dashboard areas (customers, catalogue, links, billing, tax). Read-only TEST fixtures.
-  { key: "commerce", label: "Customers & Billing", path: "/commerce", icon: PaymentsGlyph, group: "Workspace", permission: "area.payment_operations",
-    screens: ["ZP-COM-001", "ZP-COM-002", "ZP-STR-001", "ZP-STR-002", "ZP-STR-003", "ZP-STR-004", "ZP-COM-006", "ZP-COM-003", "ZP-COM-004", "ZP-COM-005"] },
-  // Stripe areas with no backend API yet: frontend preview, local drafts only (screens/parity.ts).
-  { key: "billing", label: "Billing Tools", path: "/billing", icon: PaymentsGlyph, group: "Workspace", permission: "area.payment_operations", screens: MODULE_GROUPS.billing },
+  // Stripe-reference discovery areas. These retain the existing permission vocabulary;
+  // adding navigation never enables a financial capability or a new server permission.
+  { key: "customers", label: "Customers", path: "/customers", icon: MerchantsGlyph, group: "Workspace", permission: "payments.read", screens: [] },
+  { key: "catalog", label: "Product Catalog", path: "/catalog", icon: PartnersGlyph, group: "Workspace", permission: "area.payment_operations", screens: [] },
+  { key: "billing", label: "Billing", path: "/billing", icon: FinanceGlyph, group: "Financial Operations", permission: "area.payment_operations", screens: [] },
+  { key: "extensions", label: "Apps & Extensions", path: "/apps", icon: PartnersGlyph, group: "Platform", permission: "area.partners", screens: [] },
   { key: "payment-products", label: "Payment Products", path: "/payment-products", icon: PaymentsGlyph, group: "Workspace", permission: "area.payment_operations", screens: MODULE_GROUPS.paymentProducts },
   { key: "more-products", label: "More Products", path: "/more-products", icon: MerchantsGlyph, group: "Workspace", permission: "area.payment_operations", screens: MODULE_GROUPS.moreProducts },
   { key: "money", label: "Money Movement", path: "/money", icon: FinanceGlyph, group: "Financial Operations", permission: "area.finance", screens: MODULE_GROUPS.money },
   { key: "treasury", label: "Treasury & Capital", path: "/treasury", icon: FinanceGlyph, group: "Financial Operations", permission: "area.finance", screens: MODULE_GROUPS.treasury },
   { key: "reporting", label: "Reporting Tools", path: "/reporting", icon: AuditsGlyph, group: "Financial Operations", permission: "area.finance", screens: MODULE_GROUPS.reporting },
-  { key: "workbench", label: "Workbench", path: "/workbench", icon: DevelopersGlyph, group: "Platform", permission: "area.developers", screens: MODULE_GROUPS.workbench },
 ];
 
 export function isVisible(item: NavItem, me: Pick<Me, "permissions">): boolean {

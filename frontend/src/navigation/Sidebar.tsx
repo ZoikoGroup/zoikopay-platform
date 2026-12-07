@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowLeftRight, BadgeCheck, BarChart3, BookOpen, Building2, ChartNoAxesCombined, ChevronRight, Code2, CreditCard, FileCheck2, FileText, House, KeyRound, Link2, ListChecks, LogOut, Network, Package, PanelLeftClose, PanelLeftOpen, Percent, Receipt, Repeat2, Settings, ShoppingCart, Sparkles, Ticket, Landmark, Calculator, SquareTerminal, ArrowRightLeft, ShieldCheck, TriangleAlert, Undo2, Users, Wallet, Webhook } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowLeftRight, BadgeCheck, BarChart3, BookOpen, Boxes, Building2, ChartNoAxesCombined, ChevronRight, Code2, CreditCard, FileCheck2, FileText, FlaskConical, House, KeyRound, Link2, ListChecks, LogOut, Network, Package, PanelLeftClose, PanelLeftOpen, Repeat2, Search, Settings, ShieldCheck, TriangleAlert, Undo2, Users, Wallet, Webhook } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Brand } from '../components/Brand';
@@ -17,28 +17,27 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
     { label: 'Dashboard', to: '/', icon: House, permission: 'overview.view' },
     { label: 'Activity Feed', to: '/?view=activity', icon: Activity, permission: 'overview.view', badge: 'activity' },
   ] },
+  { label: 'Customers & Catalog', items: [
+    { label: 'Customers', to: '/customers', icon: Users, permission: 'payments.read' },
+    { label: 'Product Catalog', to: '/catalog', icon: Package, permission: 'area.payment_operations' },
+  ] },
   { label: 'Payments', items: [
+    { label: 'Payments Overview', to: '/payments?view=overview', icon: CreditCard, permission: 'area.payment_operations' },
     { label: 'Create Payment', to: '/payments?screen=ZP-BRW-004', icon: ArrowLeftRight, permission: 'area.payment_operations' },
-    { label: 'Payment Links', to: '/commerce?screen=ZP-COM-003', icon: Link2, permission: 'area.payment_operations' },
+    { label: 'Payment Links', to: '/payments?view=links', icon: Link2, permission: 'area.payment_operations' },
+    { label: 'Recurring Payments', to: '/payments?view=recurring', icon: Repeat2, permission: 'area.payment_operations' },
     { label: 'Refunds & Adjustments', to: '/refunds', icon: Undo2, permission: 'area.refunds_disputes' },
     { label: 'Routing Policies', to: '/routing', icon: Network, permission: 'area.routing' },
-    { label: 'Checkout & Terminal', to: '/payment-products', icon: ShoppingCart, permission: 'area.payment_operations' },
   ] },
-  { label: 'Customers & Billing', items: [
-    { label: 'Customers', to: '/commerce?screen=ZP-COM-001', icon: Users, permission: 'area.payment_operations' },
-    { label: 'Product Catalogue', to: '/commerce?screen=ZP-COM-002', icon: Package, permission: 'area.payment_operations' },
-    { label: 'Subscriptions', to: '/commerce?screen=ZP-COM-004', icon: Repeat2, permission: 'area.payment_operations' },
-    { label: 'Invoices', to: '/commerce?screen=ZP-COM-005', icon: Receipt, permission: 'area.payment_operations' },
-    { label: 'Tax Rates', to: '/commerce?screen=ZP-COM-006', icon: Percent, permission: 'area.payment_operations' },
-    { label: 'Coupons', to: '/commerce?screen=ZP-STR-001', icon: Ticket, permission: 'area.payment_operations' },
-    { label: 'Billing Tools', to: '/billing', icon: Calculator, permission: 'area.payment_operations' },
+  { label: 'Billing', items: [
+    { label: 'Billing Overview', to: '/billing', icon: CreditCard, permission: 'area.payment_operations' },
+    { label: 'Invoices', to: '/billing?view=invoices', icon: FileText, permission: 'area.payment_operations' },
+    { label: 'Subscriptions', to: '/billing?view=subscriptions', icon: Repeat2, permission: 'area.payment_operations' },
   ] },
   { label: 'Funds & Payouts', items: [
     { label: 'Balances & Accounts', to: '/finance?view=balances', icon: Wallet, permission: 'area.finance' },
     { label: 'Settlements', to: '/finance', icon: CreditCard, permission: 'area.finance' },
     { label: 'Payouts', to: '/payouts', icon: ArrowLeftRight, permission: 'area.payouts' },
-    { label: 'Money Movement', to: '/money', icon: ArrowRightLeft, permission: 'area.finance' },
-    { label: 'Treasury & Capital', to: '/treasury', icon: Landmark, permission: 'area.finance' },
   ] },
   { label: 'Operations', items: [
     { label: 'Transactions', to: '/payments', icon: CreditCard, permission: 'area.payment_operations' },
@@ -56,16 +55,19 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
     { label: 'Reports', to: '/reports', icon: BarChart3, permission: 'overview.view' },
     { label: 'Analytics & Insights', to: '/reports?view=performance', icon: ChartNoAxesCombined, permission: 'overview.view' },
     { label: 'Exports', to: '/reports?view=exports', icon: ArrowDownToLine, permission: 'overview.view' },
-    { label: 'Reporting Tools', to: '/reporting', icon: ChartNoAxesCombined, permission: 'area.finance' },
     { label: 'Audit Trail', to: '/audits', icon: FileText, permission: 'area.audits' },
   ] },
   { label: 'Integrations', items: [
     { label: 'API & Developer', to: '/developers', icon: Code2, permission: 'area.developers' },
+    { label: 'API Keys', to: '/developers?view=keys', icon: KeyRound, permission: 'area.developers' },
     { label: 'Webhooks', to: '/developers?view=webhooks', icon: Webhook, permission: 'area.developers' },
+    { label: 'Events', to: '/developers?view=events', icon: Activity, permission: 'area.developers' },
+    { label: 'Logs', to: '/developers?view=logs', icon: FileText, permission: 'area.developers' },
+    { label: 'Sandbox Guide', to: '/developers?view=sandboxes', icon: FlaskConical, permission: 'area.developers' },
+    { label: 'Setup Guide', to: '/developers?view=setup', icon: ListChecks, permission: 'area.developers' },
     { label: 'TOKs', to: '/developers?view=toks', icon: KeyRound, permission: 'area.developers' },
-    { label: 'Workbench', to: '/workbench', icon: SquareTerminal, permission: 'area.developers' },
-    { label: 'More Products', to: '/more-products', icon: Sparkles, permission: 'area.payment_operations' },
     { label: 'Provider Connections', to: '/partners', icon: Network, permission: 'area.partners' },
+    { label: 'Apps & Extensions', to: '/apps', icon: Boxes, permission: 'area.partners' },
   ] },
   { label: 'Administration', items: [
     { label: 'Users & Permissions', to: '/access', icon: Users, permission: 'area.access' },
@@ -77,6 +79,20 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
   ] },
 ];
 
+/** This is a filter of already authorized merchants, not a tenant/account switch. */
+function MerchantPicker() {
+  const { scope, selection, setSelection, can } = useSession();
+  const [query, setQuery] = useState('');
+  if (!can('overview.view') || !scope?.canSeeMerchantList || !scope.merchants.length) return null;
+  const selected = scope.merchants.find(m => m.id === selection.merchantId);
+  return <details className="rail-merchant-picker"><summary><Building2 size={17} /><span><small>Merchant scope</small><strong>{selected?.displayName ?? 'All authorized merchants'}</strong></span><ChevronRight size={14} /></summary>
+    <div className="rail-merchant-options"><label><Search size={15} /><input aria-label="Search authorized merchants" placeholder="Search merchants" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <button type="button" onClick={e => { setSelection({ merchantId: '' }); e.currentTarget.closest('details')?.removeAttribute('open'); }}>All authorized merchants</button>
+      {scope.merchants.filter(m => m.displayName.toLowerCase().includes(query.toLowerCase())).map(m => <button type="button" key={m.id} aria-pressed={m.id === selection.merchantId} onClick={e => { setSelection({ merchantId: m.id, legalEntityId: m.legalEntityId, currency: m.currencies.includes(selection.currency) ? selection.currency : m.currencies[0] ?? selection.currency }); e.currentTarget.closest('details')?.removeAttribute('open'); }}>{m.displayName}</button>)}
+      {!scope.merchants.some(m => m.displayName.toLowerCase().includes(query.toLowerCase())) && <p>No matching authorized merchants.</p>}
+    </div></details>;
+}
+
 export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
   const { me, can } = useSession();
   const { pathname, search } = useLocation();
@@ -87,20 +103,24 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
     const closed = previous.route === routeKey ? previous.closed : {};
     return { route: routeKey, closed: { ...closed, [label]: !closed[label] } };
   });
-  const notifications = useApi(me ? (signal) => api.notifications(signal) : null, 'rail-notifications', { refreshMs: 60000 });
+  const notifications = useApi(me && me.workspaceMode !== "sandbox-engine" ? (signal) => api.notifications(signal) : null, 'rail-notifications', { refreshMs: 60000 });
   if (!me) return null;
-  const sections = RAIL_SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => can(item.permission)) })).filter((section) => section.items.length);
+  const sections = RAIL_SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => can(item.permission) && (me.workspaceMode !== 'sandbox-engine' || !['/payments?view=recurring', '/developers?view=logs'].includes(item.to))) })).filter((section) => section.items.length);
   const current = new URLSearchParams(search);
   const selected = (to: string) => {
     const target = new URL(to, 'http://console.local');
     if (pathname !== target.pathname) return false;
     const queries = [...target.searchParams];
+    if (!queries.length && ['/catalog', '/apps'].includes(target.pathname)) return true;
+    if (!queries.length && target.pathname === '/billing') return !current.has('view') || current.get('view') === 'overview';
+    if (!queries.length && target.pathname === '/developers' && !current.has('screen')) return !current.has('view') || current.get('view') === 'workbench';
     if (!queries.length && target.pathname === '/payments' && !current.has('screen')) return !current.has('view') || current.get('view') === 'transactions';
     return queries.length ? queries.every(([key, value]) => current.get(key) === value) : !current.has('view') && !current.has('screen');
   };
   const unread = notifications.data?.filter((item) => !item.read) ?? [];
   return <aside className="sb command-rail" aria-label="Primary">
     <Link className="sb-brand" to={can('overview.view') ? '/' : visibleNav(me)[0]?.path ?? '/'} onClick={onNavigate}><Brand light compact={collapsed} /></Link>
+    {!collapsed && <MerchantPicker />}
     <nav className="sb-nav" aria-label="Main navigation">{sections.map((section, index) => {
       const expanded = collapsed || dropdowns.route !== routeKey || !dropdowns.closed[section.label];
       const linksId = `${sectionId}-section-${index}`;

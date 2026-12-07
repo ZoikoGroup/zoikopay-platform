@@ -1,0 +1,14 @@
+{
+  "name": "@zoiko/psp-simulator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@zoiko/shared-kernel": "workspace:*",
+    "@zoiko/contracts": "workspace:*"
+  }
+}

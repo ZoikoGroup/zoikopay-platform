@@ -14,6 +14,9 @@ export interface ScreenLayout { columns: Column[]; sections: Section[]; recordNo
 const S = (key: string, label: string, kind: Kind = "text"): Column => ({ key, label, kind });
 
 export const LAYOUTS: Record<string, ScreenLayout> = {
+  "ZP-BRW-015": { recordNoun: "account", columns: [S("currency", "Currency"), S("account", "Account"), S("available", "Available (simulated)", "money"), S("pending", "Pending (simulated)", "money"), S("bankAccount", "Bank account")], sections: [{ title: "Sandbox account", fields: [S("merchant", "Merchant"), S("currency", "Currency"), S("account", "Account"), S("available", "Available (simulated)", "money"), S("pending", "Pending (simulated)", "money"), S("bankAccount", "Bank account"), S("evidence", "Evidence boundary")] }] },
+  "ZP-BRW-016": { recordNoun: "rule", columns: [S("name", "Name"), S("condition", "Condition"), S("action", "Proposed action", "status"), S("hits", "Evaluated hits")], sections: [{ title: "Sandbox rule", fields: [S("name", "Name"), S("condition", "Condition"), S("action", "Proposed action"), S("hits", "Evaluated hits"), S("policyVersion", "Version"), S("legalCell", "Legal cell"), S("notice", "Availability")] }] },
+  "ZP-BRW-017": { recordNoun: "policy", columns: [S("name", "Name"), S("policyVersion", "Version"), S("owner", "Owner"), S("nextReview", "Next review"), S("acknowledgement", "Your acknowledgement")], sections: [{ title: "Policy evidence", fields: [S("name", "Name"), S("policyVersion", "Version"), S("owner", "Owner"), S("nextReview", "Next review"), S("acknowledgement", "Your acknowledgement"), S("legalCell", "Legal cell"), S("evidence", "Evidence status")] }] },
   "ZP-BRW-001": {
     recordNoun: "requirement",
     columns: [S("domain", "Domain"), S("tier", "Tier"), S("gate", "Gate", "mono"), S("owner", "Owner"), S("approval", "Approval")],

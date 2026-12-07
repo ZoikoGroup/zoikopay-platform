@@ -1,0 +1,283 @@
+name: zoikopay-ts-pilot
+services:
+  kyc-key-init:
+    user: "0:0"
+    profiles:
+      - app
+    image: zoikopay-pilot-api:local
+    environment:
+      PILOT_MODE: sandbox
+    volumes:
+      - pilot_kyc_keys:/var/lib/zoiko-kyc
+      - type: bind
+        source: ../../.sandbox/console-session.key
+        target: /run/source/console-session.key
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - node
+      - -e
+      - >-
+        const fs=require('fs'),crypto=require('crypto'),p='/var/lib/zoiko-kyc/data.key';
+        if(process.env.PILOT_MODE!=='sandbox')throw Error('Sandbox only');
+        try{fs.writeFileSync(p,crypto.randomBytes(32).toString('hex'),{flag:'wx',mode:384})}catch(e){if(e.code!=='EEXIST')throw e;}
+        if(!/^[a-f0-9]{64}$/.test(fs.readFileSync(p,'utf8'))||/^0+$/.test(fs.readFileSync(p,'utf8')))throw Error('Invalid private KYC key');
+        fs.chownSync(p,1000,1000);
+        const source='/run/source/console-session.key',dest='/var/lib/zoiko-kyc/console-session.key',info=fs.lstatSync(source),bridge=fs.readFileSync(source,'utf8').trim();
+        if(!info.isFile()||info.isSymbolicLink()||(info.mode&63)!==0||!/^[a-f0-9]{64}$/.test(bridge)||/^0+$/.test(bridge))throw Error('Invalid console session key');
+        fs.writeFileSync(dest,bridge,{mode:384});fs.chmodSync(dest,384);fs.chownSync(dest,1000,1000);
+        console.log('Private sandbox keys ready; values are never logged.');
+  postgres:
+    restart: unless-stopped
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: pilot_admin
+      POSTGRES_PASSWORD: local-dev-only-admin
+      POSTGRES_DB: zoikopay_pilot
+    ports:
+      - 127.0.0.1:55433:5432
+    volumes:
+      - pilot_pg16:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U pilot_admin -d zoikopay_pilot
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  keycloak:
+    restart: unless-stopped
+    image: quay.io/keycloak/keycloak:26.0.7
+    command:
+      - start-dev
+      - --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: pilot-local-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: local-dev-only-keycloak
+      PILOT_REALM_REVISION: 2026-11-25-controls
+    ports:
+      - 127.0.0.1:8181:8080
+    volumes:
+      - ./realm.json:/opt/keycloak/data/import/realm.json:ro
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /realms/zoikopay-pilot/.well-known/openid-configuration HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; read -r response <&3; [[ "$$response" == *" 200 "* ]]'
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+  temporal:
+    restart: unless-stopped
+    image: temporalio/temporal:1.5.1
+    command:
+      - server
+      - start-dev
+      - --ip
+      - 0.0.0.0
+      - --namespace
+      - zoikopay-pilot
+      - --db-filename
+      - /home/temporal/temporal.db
+    ports:
+      - 127.0.0.1:7243:7233
+      - 127.0.0.1:8243:8233
+    volumes:
+      - pilot_temporal:/home/temporal
+    healthcheck:
+      test:
+        - CMD
+        - temporal
+        - operator
+        - cluster
+        - health
+        - --address
+        - 127.0.0.1:7233
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  migrate:
+    profiles:
+      - app
+    image: zoikopay-pilot-api:local
+    command:
+      - node
+      - apps/api/dist/migrate.js
+    environment:
+      PILOT_MIGRATION_URL: postgres://pilot_admin:local-dev-only-admin@postgres:5432/zoikopay_pilot
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    restart: unless-stopped
+    profiles:
+      - app
+    image: zoikopay-pilot-api:local
+    build:
+      context: ../..
+      dockerfile: infra/pilot/Dockerfile
+    environment:
+      PILOT_MODE: sandbox
+      PILOT_BIND_ADDRESS: 0.0.0.0
+      PILOT_CONTROL_URL: postgres://zp_control:local-dev-only-control@postgres:5432/zoikopay_pilot
+      PILOT_EXECUTION_URL: postgres://zp_execution_ts:local-dev-only-execution@postgres:5432/zoikopay_pilot
+      PILOT_GOVERNANCE_URL: postgres://zp_governance_ts:local-dev-only-governance@postgres:5432/zoikopay_pilot
+      PILOT_OIDC_ISSUER: http://localhost:8181/realms/zoikopay-pilot
+      PILOT_OIDC_JWKS_URL: http://keycloak:8080/realms/zoikopay-pilot/protocol/openid-connect/certs
+      PILOT_FINANCE_URL: postgres://zp_finance_ts:local-dev-only-finance@postgres:5432/zoikopay_pilot
+      PILOT_SIMULATOR_ENDPOINT: http://simulator:4101
+      PILOT_SIM_SECRET: local-dev-only-sim
+      PILOT_PROVIDER_WEBHOOK_SECRET: local-dev-only-provider-webhook
+      PILOT_COREX_ENDPOINT: http://corex-stub:4102
+      PILOT_COREX_SECRET: local-dev-only-corex
+      PILOT_DATA_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      PILOT_KYC_DATA_KEY: ${PILOT_KYC_DATA_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      PILOT_KYC_DATA_KEY_FILE: /var/lib/zoiko-kyc/data.key
+      PILOT_CASHFREE_SANDBOX_CONFIG_FILE: ${PILOT_CASHFREE_SANDBOX_CONFIG_FILE:-}
+      PILOT_KYC_CALLBACK_SECRET: ${PILOT_KYC_CALLBACK_SECRET:-}
+      PILOT_CONSOLE_BRIDGE_KEY_FILE: /var/lib/zoiko-kyc/console-session.key
+    volumes:
+      - pilot_kyc_keys:/var/lib/zoiko-kyc:ro
+
+    ports:
+      - 127.0.0.1:4100:4100
+    depends_on:
+      kyc-key-init:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+      simulator:
+        condition: service_healthy
+      corex-stub:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://localhost:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  simulator:
+    restart: unless-stopped
+    profiles:
+      - app
+    image: zoikopay-pilot-api:local
+    init: true
+    command:
+      - node
+      - apps/psp-simulator/dist/main.js
+    environment:
+      PILOT_MODE: sandbox
+      PILOT_BIND_ADDRESS: 0.0.0.0
+      PILOT_CONTROL_URL: postgres://zp_control:local-dev-only-control@postgres:5432/zoikopay_pilot
+      PILOT_EXECUTION_URL: postgres://zp_execution_ts:local-dev-only-execution@postgres:5432/zoikopay_pilot
+      PILOT_GOVERNANCE_URL: postgres://zp_governance_ts:local-dev-only-governance@postgres:5432/zoikopay_pilot
+      PILOT_FINANCE_URL: postgres://zp_finance_ts:local-dev-only-finance@postgres:5432/zoikopay_pilot
+      PILOT_SIMULATOR_ENDPOINT: http://simulator:4101
+      PILOT_SIM_SECRET: local-dev-only-sim
+      PILOT_PROVIDER_WEBHOOK_SECRET: local-dev-only-provider-webhook
+      PILOT_COREX_ENDPOINT: http://corex-stub:4102
+      PILOT_COREX_SECRET: local-dev-only-corex
+      PILOT_DATA_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      PILOT_SIMULATOR_URL: postgres://zp_simulator:local-dev-only-simulator@postgres:5432/zoikopay_pilot
+      PILOT_API_WEBHOOK_URL: http://api:4100/webhooks/providers/sim
+    ports:
+      - 127.0.0.1:4101:4101
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://localhost:4101/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  corex-stub:
+    restart: unless-stopped
+    profiles:
+      - app
+    image: zoikopay-pilot-api:local
+    init: true
+    command:
+      - node
+      - apps/corex-stub/dist/main.js
+    environment:
+      PILOT_BIND_ADDRESS: 0.0.0.0
+      PILOT_COREX_SECRET: local-dev-only-corex
+      PILOT_COREX_DB_URL: postgres://zp_corex_stub:local-dev-only-corex@postgres:5432/zoikopay_pilot
+    ports:
+      - 127.0.0.1:4102:4102
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://localhost:4102/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  worker:
+    restart: unless-stopped
+    profiles:
+      - app
+    image: zoikopay-pilot-api:local
+    volumes:
+      - pilot_kyc_keys:/var/lib/zoiko-kyc:ro
+      - pilot_kyc_signatures:/var/lib/clamav
+    init: true
+    command:
+      - node
+      - apps/worker/dist/main.js
+    environment:
+      PILOT_MODE: sandbox
+      PILOT_BIND_ADDRESS: 0.0.0.0
+      PILOT_CONTROL_URL: postgres://zp_control:local-dev-only-control@postgres:5432/zoikopay_pilot
+      PILOT_EXECUTION_URL: postgres://zp_execution_ts:local-dev-only-execution@postgres:5432/zoikopay_pilot
+      PILOT_GOVERNANCE_URL: postgres://zp_governance_ts:local-dev-only-governance@postgres:5432/zoikopay_pilot
+      PILOT_FINANCE_URL: postgres://zp_finance_ts:local-dev-only-finance@postgres:5432/zoikopay_pilot
+      PILOT_SIMULATOR_ENDPOINT: http://simulator:4101
+      PILOT_SIM_SECRET: local-dev-only-sim
+      PILOT_PROVIDER_WEBHOOK_SECRET: local-dev-only-provider-webhook
+      PILOT_COREX_ENDPOINT: http://corex-stub:4102
+      PILOT_COREX_SECRET: local-dev-only-corex
+      PILOT_DATA_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      PILOT_KYC_DATA_KEY: ${PILOT_KYC_DATA_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      PILOT_KYC_DATA_KEY_FILE: /var/lib/zoiko-kyc/data.key
+      PILOT_CASHFREE_SANDBOX_CONFIG_FILE: ${PILOT_CASHFREE_SANDBOX_CONFIG_FILE:-}
+      PILOT_TEMPORAL_ADDRESS: temporal:7233
+    depends_on:
+      api:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+      simulator:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - const
+          fs=require('fs');try{process.exit(Date.now()-fs.statSync('/tmp/zoiko-worker-ready').mtimeMs<15000?0:1)}catch{process.exit(1)}
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+volumes:
+  pilot_temporal: null
+  pilot_pg16: null
+  pilot_kyc_signatures: null
+  pilot_kyc_keys: null

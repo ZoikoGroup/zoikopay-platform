@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.pilot.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../../modules/control"
+    },
+    {
+      "path": "../../modules/execution"
+    },
+    {
+      "path": "../../modules/finance"
+    },
+    {
+      "path": "../../modules/governance"
+    },
+    {
+      "path": "../../packages/contracts"
+    }
+  ]
+}

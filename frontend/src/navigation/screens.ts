@@ -16,6 +16,10 @@ export interface ScreenSpec {
 }
 
 export const SCREENS: Record<string, ScreenSpec> = {
+  // Console extensions for the November 20 user-supplied wireframes, not new approved financial capabilities.
+  "ZP-BRW-015": { id: "ZP-BRW-015", title: "Balances & Accounts", personas: "Finance and authorized operations", tier: "Sandbox projection", intent: "Inspect scoped synthetic account balances without claiming verified bank funds." },
+  "ZP-BRW-016": { id: "ZP-BRW-016", title: "Fraud & Risk", personas: "Risk, Compliance, Security", tier: "Read-only sandbox", intent: "Inspect proposed rules; no live fraud evaluation or rule activation is connected." },
+  "ZP-BRW-017": { id: "ZP-BRW-017", title: "Compliance & Policies", personas: "Risk, Compliance, Security", tier: "Unverified sandbox references", intent: "Inspect policy evidence without asserting certification, approval, or personal acknowledgement." },
   "ZP-BRW-001": { id: "ZP-BRW-001", title: "Business Requirement & Use-Case Control Center", personas: "PAY-PROD, QA, CTO, AUD-RO", tier: "Internal / foundation",
     intent: "Trace every requirement → business outcome → wireframe → API → test → gate; distinguish design evidence from implementation." },
   "ZP-BRW-002": { id: "ZP-BRW-002", title: "Merchant Application & KYB Review", personas: "MER-OWNER, PAY-COMP, PAY-RISK", tier: "Merchant + internal / P0",

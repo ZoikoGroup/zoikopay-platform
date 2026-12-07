@@ -6,6 +6,7 @@ import { SessionProvider } from "../hooks/useSession";
 import { me, withSession } from "../test/fixtures";
 import type { Permission } from "../types/api";
 import { NAV, visibleNav } from "./navConfig";
+import { linkForHit } from "../components/GlobalSearch";
 import { api } from "../services/api";
 import { RAIL_SECTIONS, Sidebar } from "./Sidebar";
 
@@ -29,11 +30,16 @@ describe("side rail (Business Requirements 01-05 §07)", () => {
     ]);
   });
 
+  it('opens new sandbox search hits in the corresponding workspace', () => {
+    expect(linkForHit({ kind: 'record', screenId: 'ZP-BRW-015', id: 'balance_test', label: 'Account' })).toBe('/finance?view=balances&record=balance_test');
+    expect(linkForHit({ kind: 'record', screenId: 'ZP-BRW-016', id: 'rule_test', label: 'Rule' })).toBe('/risk?record=rule_test');
+    expect(linkForHit({ kind: 'record', screenId: 'ZP-BRW-017', id: 'policy_test', label: 'Policy' })).toBe('/risk?view=eligibility&record=policy_test');
+  });
+
   it("hides items by persona", () => {
     expect(visibleNav({ permissions: POR }).map((i) => i.label)).toEqual([
-      "Overview", "Merchants", "Payment Operations", "Routing", "Partners", "Refunds & Disputes", "Finance", "Reports & Analytics", "Settings", "Customers & Billing",
-      // Stripe areas with no backend yet (frontend preview, local drafts only).
-      "Billing Tools", "Payment Products", "More Products", "Money Movement", "Treasury & Capital", "Reporting Tools",
+      "Overview", "Merchants", "Payment Operations", "Routing", "Partners", "Refunds & Disputes", "Finance", "Reports & Analytics", "Settings", "Product Catalog", "Billing", "Apps & Extensions",
+      "Payment Products", "More Products", "Money Movement", "Treasury & Capital", "Reporting Tools",
     ]);
     expect(visibleNav({ permissions: SUPER_ADMIN }).map((i) => i.label)).toEqual(["Super Admin", "Operations"]); // Super Admin page only
     expect(visibleNav({ permissions: [] })).toEqual([]);
@@ -75,8 +81,15 @@ describe("side rail (Business Requirements 01-05 §07)", () => {
   it('shows the reference section headings and keeps every authorized destination reachable', () => {
     const permissions = [...new Set(RAIL_SECTIONS.flatMap((section) => section.items.map((item) => item.permission)))];
     render(withSession(<Sidebar collapsed={false} onToggle={() => undefined} onNavigate={() => undefined} />, me(permissions)));
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Command Center', 'Payments', 'Customers & Billing', 'Funds & Payouts', 'Operations', 'Risk & Compliance', 'Reports & Analytics', 'Integrations', 'Administration']);
-    for (const label of ['Dashboard', 'Activity Feed', 'Create Payment', 'Payment Links', 'Subscriptions', 'Customers', 'Invoices','Balances & Accounts', 'Reconciliation', 'KYC / KYB & Onboarding', 'Webhooks', 'TOKs', 'Users & Permissions', 'Settings']) expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Command Center', 'Customers & Catalog', 'Payments', 'Billing', 'Funds & Payouts', 'Operations', 'Risk & Compliance', 'Reports & Analytics', 'Integrations', 'Administration']);
+    for (const label of ['Dashboard', 'Activity Feed', 'Create Payment', 'Payment Links', 'Recurring Payments', 'Balances & Accounts', 'Reconciliation', 'KYC / KYB & Onboarding', 'Webhooks', 'TOKs', 'Users & Permissions', 'Settings', 'Customers', 'Product Catalog', 'Invoices', 'Subscriptions', 'API Keys', 'Events', 'Logs', 'Sandbox Guide', 'Setup Guide', 'Apps & Extensions']) expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
+  });
+
+  it('resolves every sidebar destination to a permission-gated route', () => {
+    for (const section of RAIL_SECTIONS) for (const entry of section.items) {
+      const path = new URL(entry.to, 'http://console.local').pathname;
+      expect(NAV.some(item => item.path === path), entry.label).toBe(true);
+    }
   });
 
   describe("landing page", () => {

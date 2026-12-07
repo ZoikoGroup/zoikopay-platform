@@ -1,0 +1,37 @@
+name: TypeScript pilot
+on:
+  push:
+    branches: [main, Naresh_65, rebuild/typescript-pilot]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pilot:generate
+      - run: git diff --exit-code -- packages/contracts/src
+      - run: pnpm pilot:lint
+      - run: pnpm pilot:typecheck
+      - run: pnpm pilot:test
+      - run: pnpm pilot:test:integration
+      - name: Start complete local sandbox
+        run: pnpm sandbox:up
+      - name: Provision private test keys
+        run: pnpm sandbox:keys
+      - name: Temporal, payment, refund, reconciliation and CoreX smoke demo
+        run: pnpm sandbox:demo
+      - name: Sandbox logs on failure
+        if: failure()
+        run: docker compose -f infra/pilot/compose.yaml --profile app logs --tail 100 api worker simulator corex-stub
+      - name: Stop sandbox
+        if: always()
+        run: pnpm sandbox:down

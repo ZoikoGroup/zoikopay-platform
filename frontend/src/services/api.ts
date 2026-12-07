@@ -11,6 +11,7 @@ export interface OverviewParams {
   period: Period;
   currency: string;
   merchantId?: string;
+  legalEntityId?: string;
 }
 
 export interface PaymentQuery {

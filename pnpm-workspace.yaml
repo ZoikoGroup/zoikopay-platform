@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - modules/*
+  - packages/*
+allowBuilds:
+  esbuild: true
+  unrs-resolver: true
+  cpu-features: false
+  ssh2: false
+  protobufjs: false
+  '@swc/core': true

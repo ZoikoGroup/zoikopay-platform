@@ -53,7 +53,7 @@ export function SessionProvider({ children, initial }: { children: ReactNode; in
       try {
         const m = (await api.me(ctrl.signal)).data;
         setMe(m);
-        if (m.hasAccess && m.permissions.includes("overview.view")) {
+        if (m.workspaceMode !== "sandbox-engine" && m.hasAccess && m.permissions.includes("overview.view")) {
           const sc = (await api.scope(ctrl.signal)).data;
           setScope(sc);
           setSel((cur) => {

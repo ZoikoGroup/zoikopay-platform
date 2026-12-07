@@ -1,0 +1,16 @@
+{
+  "entries": 756,
+  "states": {
+    " M": 42,
+    "??": 714
+  },
+  "categories": {
+    "Pre-existing or unattributed application baseline; excluded": 238,
+    "Pre-existing report/tool baseline; excluded from this package": 474,
+    "Previously reported Phase2-related MIXED source; hunk attribution required": 26,
+    "R2 review-package preparation only; no production edits": 18
+  },
+  "staged_entries": 0,
+  "phase2_candidate_paths": 26,
+  "safe_whole_file_application_paths": 0
+}

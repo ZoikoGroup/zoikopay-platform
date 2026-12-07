@@ -65,14 +65,14 @@ export class FakeAccounts {
   }
 }
 
-export function makeTestApp(opts: { now?: () => number; config?: Partial<Config>; idp?: FakeIdp; log?: Logger } = {}) {
+export function makeTestApp(opts: { now?: () => number; config?: Partial<Config>; idp?: FakeIdp; log?: Logger; engineFetch?: typeof fetch } = {}) {
   const store = new MemoryStore();
   const idp = opts.idp ?? new FakeIdp();
   const config = { ...testConfig, ...opts.config };
   const accounts = new FakeAccounts();
   const log = opts.log ?? pino({ level: "silent" });
   const health = new HealthMonitor([], config.oidc.issuer, log);
-  const { app, services } = createApp({ config, log, idp, accounts, sessionStore: store, health, now: opts.now });
+  const { app, services } = createApp({ config, log, idp, accounts, sessionStore: store, health, engineFetch: opts.engineFetch, now: opts.now });
 
   /** Creates a real server-side session for a directory user and returns its signed cookie. */
   function loginAs(username: string, o: { environment?: Environment; loginAgoMs?: number } = {}): string {

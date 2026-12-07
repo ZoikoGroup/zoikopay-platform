@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import type { CallContext, Services } from "../services/context.js";
 import { errors } from "../types/errors.js";
 
-export type DataSourceLabel = "fixture" | "live-service" | "console";
+export type DataSourceLabel = "fixture" | "live-service" | "console" | "sandbox-service";
 
 /** Consistent success envelope: { data, meta }. `source` tells the UI whether data is a fixture. */
 export function ok(req: Request, res: Response, data: unknown, source: DataSourceLabel, asOf?: string, status = 200): void {

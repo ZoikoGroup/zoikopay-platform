@@ -1,0 +1,37 @@
+{
+  "protected_files_compared": 262,
+  "changed": [],
+  "missing": [],
+  "proposal_inputs_unchanged": {
+    "docs/reports/proposals/0035_payment_notification_attempts.sql": true,
+    "docs/reports/2026-12-04-priority2-migration-impact-proposal.md": true
+  },
+  "preparation_checks": {
+    "javascript_syntax": {
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "pass": true,
+      "stdout": "",
+      "stderr": ""
+    },
+    "plan_only": {
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "pass": true,
+      "stdout": "{\n  \"status\": \"PREPARED / DATABASE TESTS NOT EXECUTED\",\n  \"sql_sha256\": \"25b1e1641e47c3746eee2a716c73d5b09815333efee4f5469be769c904bb7d4c\",\n  \"scenarios\": [\n    \"Transactional migration failure leaves no objects or changes to existing records\",\n    \"Upgrade preserves all existing table rows and migration checksums\",\n    \"Successful notification: START/RESULT and parent update in one transaction\",\n    \"Failed delivery, retry success, retry exhaustion and no sixth claim\",\n    \"Logical-event deduplication and concurrent phase idempotency\",\n    \"Forced RLS, absent tenant, parent/event/endpoint/destination mismatch\",\n    \"Runtime and administrator UPDATE/DELETE/TRUNCATE rejection\",\n    \"Concurrent claims and stale result fencing\",\n    \"Committed START survives database restart; uncommitted result is rolled back\",\n    \"Recovery appends UNKNOWN and retry uses a new attempt\",\n    \"Rollback retains history; old catalogue rejection and retained-catalogue compatibility\",\n    \"GAP probes: missing START, different lease and backdated timestamp\",\n    \"Production writer integration: explicitly BLOCKED, not substituted by test protocol\"\n  ]\n}\n",
+      "stderr": ""
+    },
+    "approval_gate": {
+      "exit_code": 2,
+      "expected_exit_code": 2,
+      "pass": true,
+      "stdout": "",
+      "stderr": "BLOCKED: explicit written approval for this exact SQL and disposable execution is required. No database/container action performed.\n"
+    }
+  },
+  "database_tests_executed": 0,
+  "container_actions": 0,
+  "application_edits": 0,
+  "migration_executions": 0,
+  "note": "Source hashes only. Existing database not queried; no fresh financial or legacy-hold acceptance claim."
+}

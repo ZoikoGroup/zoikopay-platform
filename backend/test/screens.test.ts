@@ -71,15 +71,11 @@ describe("console screens (Business Requirements §07)", () => {
     expect(t.services.audit.list({ action: "screen.ZP-BRW-010.approve", outcome: "SUCCEEDED" })).toHaveLength(1);
   });
 
-  it("requires a reason for refusals", async () => {
+  it("disables legacy fixture KYC decisions", async () => {
     const t = setup();
     const rows = (await t.list(t.loginAs("compliance.officer"), "ZP-BRW-002")).body.data.items as Row[];
-    const r = rows.find((x) => x.actions.find((a) => a.name === "reject")?.allowed)!;
-    const noReason = await t.act(t.loginAs("compliance.officer"), "ZP-BRW-002", r.id, "reject", { version: r.version });
-    expect(noReason.status).toBe(400);
-    const ok = await t.act(t.loginAs("compliance.officer"), "ZP-BRW-002", r.id, "reject", { version: r.version, reason: "Beneficial owner evidence inconsistent" });
-    expect(ok.body.data.status).toBe("REJECTED");
-    expect(ok.body.data.timeline.at(-1).note).toBe("Beneficial owner evidence inconsistent");
+    const result = await t.act(t.loginAs("compliance.officer"), "ZP-BRW-002", rows[0]!.id, "reject", {version: rows[0]!.version,reason: "Use persisted onboarding"});
+    expect(result.status).toBe(410);
   });
 
   it("applies spec guards, e.g. no GO while a gate is not passed", async () => {

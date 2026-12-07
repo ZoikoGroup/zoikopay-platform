@@ -1,0 +1,41 @@
+{
+  "revision": "NR2-20261207",
+  "preparation_checks": {
+    "node_syntax": {
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "pass": true,
+      "stdout": "",
+      "stderr": ""
+    },
+    "plan_only": {
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "pass": true,
+      "stdout": "{\n  \"revision\": \"NR2-20261207\",\n  \"sql_sha256\": \"874d0fb4e2eb5f3d4633a77fae2d31f6fa990deaec8845f8f0d4f1d8b6dd2f8c\",\n  \"status\": \"PREPARED; ZERO DATABASE TESTS EXECUTED\",\n  \"plan\": [\n    \"DDL failure atomic rollback including role, privileges, tables, functions and ledger\",\n    \"Upgrade preserves every existing table row and baseline checksum\",\n    \"Constrained role has NOLOGIN/NOBYPASSRLS, no runtime membership or schema CREATE\",\n    \"Valid START and successful RESULT using actual proposed database functions\",\n    \"Non-2xx and transport failure, retry history and five-attempt limit\",\n    \"RESULT-before-START and incorrect attempt/lease rejection\",\n    \"Direct writes to history and delivery aggregates denied to runtime\",\n    \"Identical claim/result replays create no rows; conflicting result replay rejected\",\n    \"Duplicate logical events rejected; changed payload requires application conflict handling\",\n    \"Concurrent claimers and concurrent completions yield one attempt/close\",\n    \"Cross-tenant reads, commands, inserts and missing context denied\",\n    \"Runtime/writer/admin UPDATE DELETE TRUNCATE blocked\",\n    \"Caller-supplied timestamp, ID, lease and lease expiry rejected by triggers\",\n    \"Early recovery rejected, late acknowledgement cannot close or overwrite parent\",\n    \"Actual database restart rolls back open RESULT and preserves committed START\",\n    \"Expired recovery, idempotent recovery, new attempt and stale result fencing\",\n    \"Migration catalogue retention, ledger immutability and history-preserving rollback\",\n    \"Fresh fixture preservation is not installed 18-journal/24-hold acceptance\",\n    \"Production service/API/UI/signature/hold-gate acceptance remains NOT IMPLEMENTED\"\n  ]\n}\n",
+      "stderr": ""
+    },
+    "missing_approval_gate": {
+      "exit_code": 2,
+      "expected_exit_code": 2,
+      "pass": true,
+      "stdout": "",
+      "stderr": "BLOCKED: explicit approval for NR2 and its exact checksum is required. No database/container action performed.\n"
+    }
+  },
+  "static_text_assertions_only_not_postgresql_validation": {
+    "nondeferrable_start_fk": true,
+    "single_close_index": true,
+    "no_runtime_history_insert": true,
+    "role_no_bypass": true,
+    "supplied_server_field_rejection": true,
+    "runtime_parent_update_revoked": true
+  },
+  "protected_files_compared": 271,
+  "protected_files_changed": [],
+  "migration_executions": 0,
+  "database_tests_executed": 0,
+  "container_actions": 0,
+  "application_source_changes": 0,
+  "note": "Only preparation/gate checks. No SQL/PLpgSQL compilation, database preservation or runtime acceptance claim."
+}

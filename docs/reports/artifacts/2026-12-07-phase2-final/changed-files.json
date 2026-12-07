@@ -1,0 +1,106 @@
+{
+  "modules/execution/src/application/service.ts": {
+    "sha256": "0a414c087bd8c22cd1a6b8a45df3adb0d303fc54815a6fea0fca6130bd0780f1",
+    "changed_in_this_final_review": false
+  },
+  "modules/execution/src/application/payment-queries.ts": {
+    "sha256": "a58c8cc690a36e1b9648c111c34de6905074e32c572045b4983f2feff09b4fd1",
+    "changed_in_this_final_review": false
+  },
+  "modules/execution/src/domain/payment-operations.ts": {
+    "sha256": "cd861d2d8c5d1634528f70505300c94e37efb968477d50f6c437dfd77f65ff9f",
+    "changed_in_this_final_review": false
+  },
+  "modules/execution/src/domain/payment-operations.test.ts": {
+    "sha256": "7418d169c3a6ea39d71d5ef2613081c76c7cbd6441bd363b0f7beebb70d5c258",
+    "changed_in_this_final_review": false
+  },
+  "modules/control/src/application/service.ts": {
+    "sha256": "00a683f25bea976a8f0b8c48f5b6725d949b71fd41aa9350d200dd4272e1aa79",
+    "changed_in_this_final_review": false
+  },
+  "apps/api/src/app.ts": {
+    "sha256": "be4c2b6b52ba7aaac9207b6ba6675a0189f1fa9c0409cea33b2e6131444244a2",
+    "changed_in_this_final_review": false
+  },
+  "apps/api/test/sandbox.test.ts": {
+    "sha256": "5ef6ada5a23ea2db31d317581d73f36e5265fe3130d984a818c481d0a6ae78a8",
+    "changed_in_this_final_review": true
+  },
+  "apps/worker/src/main.ts": {
+    "sha256": "bb4e6fbbb572e396c31224be5aed30386af603d14c5867c9825a99218512e4d0",
+    "changed_in_this_final_review": false
+  },
+  "backend/src/routes/publicPayments.ts": {
+    "sha256": "77dc7faa4c0a08a478542fd81188119d9664909221b0b7c08c77d0e93dca1999",
+    "changed_in_this_final_review": false
+  },
+  "backend/test/publicPayments.test.ts": {
+    "sha256": "523749fa3a76da3a0af001893e287bea3b6f090b959a02429519df3d378c0a34",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/CardCheckout.tsx": {
+    "sha256": "054064ce26628d9da17fc430833199058ce2c4c79bf30e8b29bb7a62b6a8c5c8",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/CardCheckout.test.tsx": {
+    "sha256": "9093a165b67ebc44ceeb845a80dbd8dd5cf2c1912458067852200da0c96154d5",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/PublicPaymentCheckout.tsx": {
+    "sha256": "35ca7fe6e9d48bd68c43e75edad1c188c4a3962949d7d48f46454d8d9b6a8ffb",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/PublicPaymentCheckout.test.tsx": {
+    "sha256": "c51f3534c25e5c28b9c087bc5ee253b3bb47496977d380778a4de24317f0da22",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/EngineWorkspace.tsx": {
+    "sha256": "8080e724ca45a0520a3546826ad8d5419e5916eba14d85c34106dc17230a7614",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/PaymentInspection.tsx": {
+    "sha256": "df1af2f3fd5eaaf57008ff103ef62d682a0fa0cf0f946207125840cbd364de8c",
+    "changed_in_this_final_review": true
+  },
+  "frontend/src/pages/PaymentInspection.test.tsx": {
+    "sha256": "fd56e2daf683fa6c2d5ecc20c4dc48ec6d5ccf03c314da0a2f5edb078f218e12",
+    "changed_in_this_final_review": true
+  },
+  "frontend/src/pages/PaymentOperations.tsx": {
+    "sha256": "ca9b4a979f198832e417a64f3ead49ef57b11a455082c4976fb59cd002a39e87",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/paymentUrlState.ts": {
+    "sha256": "560ca8b279a24183eb3be95eeb8a4e78d1521ccf20d32fd95004d84a4e2fdb9c",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/pages/paymentUrlState.test.ts": {
+    "sha256": "fe9c4dd373b7ac66dc654fd393706b22d1eb3f28c94afb145131511dd723698c",
+    "changed_in_this_final_review": false
+  },
+  "frontend/src/styles/payment-operations.css": {
+    "sha256": "7575720635291d5aaf1067b2d6eeb5528cea8dac0bb97a9ea13b9680e4b54f97",
+    "changed_in_this_final_review": false
+  },
+  "packages/contracts/openapi.yaml": {
+    "sha256": "b4257d5f3ea4b111e5c2089b5476a875fd2a4ae461c472952e6926af2ee56987",
+    "changed_in_this_final_review": false
+  },
+  "packages/contracts/src/api.generated.ts": {
+    "sha256": "b100bdc04da243ee4c511e32ca9f9b864a2343b3878255bd98494506a98df6b5",
+    "changed_in_this_final_review": false
+  },
+  "packages/contracts/src/document.generated.ts": {
+    "sha256": "1b472148a1c8ef05009a69781518be62f5143a9c616018031d478c38d94b4fee",
+    "changed_in_this_final_review": false
+  },
+  "scripts/pilot/payment-reliability-worker.mjs": {
+    "sha256": "a461ae368ea5d4e461783a8aa0e7ecdd006f967f40d2d8ef0ef47480bdbab92a",
+    "changed_in_this_final_review": false
+  },
+  "scripts/pilot/payment-browser-test-server.mjs": {
+    "sha256": "1ac38c0d386d249db8d2b685ec8df0a429b49b23137a8189ca007a5fefe9e9c9",
+    "changed_in_this_final_review": true
+  }
+}

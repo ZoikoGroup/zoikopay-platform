@@ -62,3 +62,12 @@ IDs to files with `docs/spec/INDEX.md` and cite specs by ID (e.g. "06-01").
 - Runtime DB roles are never superuser, never BYPASSRLS, never own tables, never run DDL.
 - `domain/` packages do no I/O.
 - Do not edit or move the `.docx` specs.
+
+## Authorized TypeScript replacement pilot (2026-11-24)
+
+The owner authorized a parallel replacement based on Engineering Build Plan #2.
+`apps/`, `modules/`, `packages/`, `db/pilot-migrations/` and `infra/pilot/` follow
+[ADR 0007](docs/adr/0007-typescript-replacement-pilot.md). They use Node 22,
+NestJS, PostgreSQL 16 and pnpm/Turbo. Keep legacy code and console changes until
+verified cutover. Use `pilot:*` scripts; see `docs/pilot/README.md`. This exception
+does not approve live execution or resolve the contract questions in ADR 0007.

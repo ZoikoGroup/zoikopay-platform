@@ -59,7 +59,7 @@ function csvCell(v: FieldValue | undefined): string {
 }
 
 /** Export only what the server returned to this user (same permission and redaction as the screen). */
-function exportCsv(screenId: string, columns: Column[], rows: RecordView[]) {
+export function exportCsv(screenId: string, columns: Column[], rows: RecordView[]) {
   const header = ["id", "status", ...columns.map((c) => c.label)].map((h) => `"${h}"`).join(",");
   const lines = rows.map((r) => [csvCell(r.id), csvCell(r.status), ...columns.map((c) => csvCell(r.fields[c.key]))].join(","));
   const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
@@ -70,7 +70,7 @@ function exportCsv(screenId: string, columns: Column[], rows: RecordView[]) {
   URL.revokeObjectURL(a.href);
 }
 
-function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string; onClose: () => void }) {
+export function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string; onClose: () => void }) {
   const layout = LAYOUTS[screenId];
   const res = useApi((s) => api.record(screenId, id, s), `${screenId}/${id}`);
   const [action, setAction] = useState<ActionView>();

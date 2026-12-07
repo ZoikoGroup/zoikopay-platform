@@ -98,6 +98,7 @@ export function SourceBadge({ source }: { source?: DataSource }) {
       </span>
     );
   }
+  if (source === "sandbox-service") return <span className="badge">ACTUAL SANDBOX DATA</span>;
   if (source === "live-service") return <span className="badge" title="Measured from running services">LIVE PROBE</span>;
   return null;
 }

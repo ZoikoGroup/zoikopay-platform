@@ -16,3 +16,12 @@ backend/dist/
 .idea/
 *.tsbuildinfo
 .claude/settings.local.json
+
+# TypeScript replacement pilot
+.env.local
+**/dist/
+.turbo/
+.pnpm-store/
+
+# Generated private local sandbox credentials and received test events
+.sandbox/

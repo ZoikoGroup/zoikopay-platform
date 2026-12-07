@@ -1,0 +1,8 @@
+{
+  "revision": "NR2-20261207",
+  "sha256": "874d0fb4e2eb5f3d4633a77fae2d31f6fa990deaec8845f8f0d4f1d8b6dd2f8c",
+  "proposal": "docs/reports/proposals/0035_payment_notification_attempts_r2.sql",
+  "eventual_approved_catalogue_name": "0035_payment_notification_attempts.sql",
+  "status": "NOT_APPROVED_NOT_APPLIED",
+  "supersedes_unapplied_r1_only": true
+}

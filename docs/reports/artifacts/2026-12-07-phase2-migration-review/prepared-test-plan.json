@@ -1,0 +1,19 @@
+{
+  "status": "PREPARED / DATABASE TESTS NOT EXECUTED",
+  "sql_sha256": "25b1e1641e47c3746eee2a716c73d5b09815333efee4f5469be769c904bb7d4c",
+  "scenarios": [
+    "Transactional migration failure leaves no objects or changes to existing records",
+    "Upgrade preserves all existing table rows and migration checksums",
+    "Successful notification: START/RESULT and parent update in one transaction",
+    "Failed delivery, retry success, retry exhaustion and no sixth claim",
+    "Logical-event deduplication and concurrent phase idempotency",
+    "Forced RLS, absent tenant, parent/event/endpoint/destination mismatch",
+    "Runtime and administrator UPDATE/DELETE/TRUNCATE rejection",
+    "Concurrent claims and stale result fencing",
+    "Committed START survives database restart; uncommitted result is rolled back",
+    "Recovery appends UNKNOWN and retry uses a new attempt",
+    "Rollback retains history; old catalogue rejection and retained-catalogue compatibility",
+    "GAP probes: missing START, different lease and backdated timestamp",
+    "Production writer integration: explicitly BLOCKED, not substituted by test protocol"
+  ]
+}

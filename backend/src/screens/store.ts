@@ -100,7 +100,7 @@ export class ScreenStore {
   private view(s: Services, ctx: CallContext, d: ScreenDef, r: ScreenRecord, detail: boolean): RecordView {
     const p = ctx.principal;
     const actions = Object.entries(d.actions).map(([name, rule]) => {
-      const why = this.check(p, rule, r);
+      const why = ['ZP-BRW-002','ZP-BRW-003'].includes(d.id) ? new AppError(410,'INVALID_STATE','Use persisted merchant onboarding') : this.check(p, rule, r);
       return { name, label: rule.label, reasonRequired: rule.reasonRequired, stepUp: rule.stepUp, source: rule.source, allowed: why === null, ...(rule.quiet ? { quiet: true } : {}),
         ...(why ? { blockedReason: why.detail ?? why.title } : {}) };
     });
@@ -220,6 +220,7 @@ export class ScreenStore {
       s.audit.append({ ...auditActor(ctx), action: audit, outcome: "DENIED", resource: { type: id, id: recordId }, detail: { code: err.code, why: err.detail ?? err.title } });
       throw err;
     };
+    if (id === 'ZP-BRW-002' || id === 'ZP-BRW-003') return deny(new AppError(410,'INVALID_STATE','Use the persisted merchant onboarding workflow','Legacy fixture decisions are disabled.'));
     const rule = d.actions[action];
     if (!rule) return deny(errors.notFound("Action"));
     const r = this.canSeeScreen(ctx.principal, d) ? this.rows(s, ctx, d).find((x) => x.id === recordId) : undefined;

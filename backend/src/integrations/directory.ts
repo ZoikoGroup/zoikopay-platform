@@ -54,6 +54,9 @@ export const DEV_MEMBERSHIPS: Membership[] = [
     scope: { kind: "internal", legalEntityIds: BOTH_CELLS, tenantIds: "*", merchantIds: "*", environments: ["TEST"] } },
   { sub: id(17), username: "partner.ops", displayName: "Remy Clarke", personas: ["PPSP"],
     scope: { kind: "internal", legalEntityIds: BOTH_CELLS, tenantIds: "*", merchantIds: "*", environments: ["TEST"] } },
+  // Merchant access for legacy ten_demo drafts; no access to other merchant tenants.
+  { sub: id(19), username: "sandbox.merchant", displayName: "Sandbox Merchant", personas: ["MOWN"],
+    scope: { kind: "merchant", legalEntityIds: BOTH_CELLS, tenantIds: ["ten_demo"], merchantIds: "*", environments: ["TEST"] } },
   // Second IAM administrator: role grants need an independent checker (02-02 TENANT.ROLE.GRANT).
   { sub: id(18), username: "iam.admin.b", displayName: "Jules Navarro", personas: ["PIAM"],
     scope: { kind: "internal", legalEntityIds: BOTH_CELLS, tenantIds: "*", merchantIds: "*", environments: ["TEST"] } },

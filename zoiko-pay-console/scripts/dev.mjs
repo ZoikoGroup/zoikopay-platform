@@ -3,6 +3,7 @@
 // Usage from the repository root: npm run dev
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { consoleIssuer, verifyIdentityReady } from "./identity-readiness.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 // npm supplies its CLI path on every supported OS, including Windows where
@@ -10,6 +11,13 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 const npmCli = process.env.npm_execpath;
 if (!npmCli) {
   console.error("Start the console with npm run dev from the repository root.");
+  process.exit(1);
+}
+// Fail with a useful dependency message before opening a console that cannot sign in.
+try {
+  await verifyIdentityReady(await consoleIssuer(new URL("../../", import.meta.url)));
+} catch (error) {
+  console.error(error.message);
   process.exit(1);
 }
 const parts = [

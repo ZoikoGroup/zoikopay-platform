@@ -1,0 +1,41 @@
+// Fictional normal-format metadata only. No submission or external verification.
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+const {chromium}=await import(process.env.KYC_PLAYWRIGHT_MODULE??'/private/tmp/zoiko-kyc-browser/node_modules/playwright/index.mjs');
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+const context=await browser.newContext({viewport:{width:1440,height:1000}}),api=context.request,base='http://localhost:4000',headers={Origin:'http://localhost:5173'};
+try{
+ assert.equal((await api.post(base+'/auth/login',{headers,data:{username:'merchant.owner',password:'Zoiko@123'}})).status(),200);
+ const session=(await (await api.get(base+'/api/v1/engine/session')).json()).data;
+ if(session.tenant!=='ten_northwind')assert.equal((await api.post(base+'/api/v1/engine/connect',{headers,data:{tenant:'ten_northwind'}})).status(),200);
+ const page=await context.newPage();await page.goto('http://localhost:5173/merchants?screen=ZP-BRW-002');
+ await page.getByRole('button',{name:'Start application',exact:true}).click();await page.getByRole('button',{name:'Fill optional sandbox test details'}).click();
+ const name=await page.getByLabel('Legal name',{exact:true}).inputValue();
+ await page.getByLabel('PAN',{exact:true}).fill('ZZZPZ'+String(Math.floor(Math.random()*10000)).padStart(4,'0')+'Z');
+ await page.getByRole('checkbox',{name:/I am authorized/}).check();await page.getByRole('button',{name:'Save application',exact:true}).click();
+ const type=page.getByRole('combobox',{name:'Document type for BANK business'});await type.waitFor();
+ const bank=page.locator('.kyc-evidence').filter({has:page.getByText('BANK · Business',{exact:true})}),file=bank.getByLabel('Upload document',{exact:true});
+ assert.equal(await file.isEnabled(),true);
+ assert.equal(await page.getByLabel('Issue date for BANK business',{exact:true}).count(),0);
+ await type.selectOption('CANCELLED_CHEQUE');
+ const fileFor=label=>({name:label+'.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nFictional metadata test '+label+' '+name+'\n%%EOF')});
+ const accepted=page.waitForResponse(r=>r.url().includes('/engine/proxy')&&r.request().method()==='POST');
+ await file.setInputFiles(fileFor('cancelled-cheque'));assert.equal((await accepted).status(),201);await bank.getByText(/Uploaded — checks start after submission/).waitFor();
+ const addressType=page.getByRole('combobox',{name:'Document type for ADDRESS person_signatory'});await addressType.selectOption('UTILITY_BILL');
+ const address=addressType.locator('xpath=ancestor::section[1]'),addressFile=address.getByLabel('Upload document',{exact:true});assert.equal(await addressFile.isDisabled(),true);
+ await page.getByLabel('Issue date for ADDRESS person_signatory',{exact:true}).fill(new Date(Date.now()-100*86400000).toISOString().slice(0,10));
+ const rejected=page.waitForResponse(r=>r.url().includes('/engine/proxy')&&r.request().method()==='POST');await addressFile.setInputFiles(fileFor('old-utility'));assert.equal((await rejected).status(),400);
+ await page.getByRole('alert').filter({hasText:'two months old'}).waitFor();
+ await addressType.selectOption('GOVERNMENT_ADDRESS');assert.equal(await page.getByLabel('Issue date for ADDRESS person_signatory',{exact:true}).count(),0);
+ const addressAccepted=page.waitForResponse(r=>r.url().includes('/engine/proxy')&&r.request().method()==='POST');await addressFile.setInputFiles(fileFor('current-address'));assert.equal((await addressAccepted).status(),201);
+ await page.getByText('CKYCR retrieval · unavailable until authorized',{exact:true}).click();
+ const consent=page.waitForResponse(r=>r.url().includes('/engine/proxy')&&r.request().method()==='POST');await page.getByRole('button',{name:'Consent to authorized CKYCR retrieval',exact:true}).click();assert.equal((await consent).status(),200);
+ const list=(await (await api.get(base+'/api/v1/engine/proxy?path='+encodeURIComponent('/v1/merchant_applications'))).json()).data.items;
+ const id=list.find(a=>a.legal_name===name)?.id;assert.ok(id);
+ const app=(await (await api.get(base+'/api/v1/engine/proxy?path='+encodeURIComponent('/v1/merchant_applications/'+id))).json()).data,doc=app.documents.find(d=>d.kind==='BANK');
+ assert.equal(app.status,'DRAFT');assert.equal(app.live_enabled,false);assert.equal(app.jobs.length,0);
+ assert.equal(doc.document_type,'CANCELLED_CHEQUE');assert.equal(doc.issued_on,null);assert.equal(doc.document_expires_on,null);assert.equal(doc.validity_basis,'NO_ASSUMED_EXPIRY');assert.equal(doc.expires_on,null);assert.equal(app.ckycr.retrieval_enabled,false);assert.equal(app.ckycr.consent_events.length,1);
+ await mkdir('.sandbox/kyc-validity',{recursive:true});await page.screenshot({path:'.sandbox/kyc-validity/metadata.png',fullPage:true});
+ await writeFile('.sandbox/kyc-validity/result.json',JSON.stringify({passed:true,application_id:id,name,checked_at:new Date().toISOString(),tests:['no universal bank freshness or expiry','personal interim utility date gates upload','stale personal utility rejected','cancelled cheque stored with NULL expiry','current OVD address route','CKYCR consent persisted without authorizing retrieval','normal upload remains unchecked draft','no external request or payment activation'],live_enabled:false},null,2));
+ console.log('PASS: no artificial expiry, personal utility freshness, blocked CKYCR consent and safe pending upload; evidence .sandbox/kyc-validity');
+}finally{await api.post(base+'/auth/logout',{headers,data:{}}).catch(()=>{});await browser.close();}

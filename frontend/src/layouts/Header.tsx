@@ -158,17 +158,17 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
     <header className="header">
       <div className="header-left">
         <button className="icon-btn mobile-only" onClick={onOpenMenu} aria-label="Open navigation"><Menu size={18} /></button>
-        {can("overview.view") ? <div className="header-search"><GlobalSearch /></div> : <Breadcrumb />}
+        {me.workspaceMode !== "sandbox-engine" && can("overview.view") ? <div className="header-search"><GlobalSearch /></div> : <Breadcrumb />}
       </div>
       <div className="header-right">
         {/* The server refuses /search without overview.view (Super Admin), so do not offer it. */}
-        <span className="hide-phone"><EnvSwitch /></span>
+        {me.workspaceMode !== "sandbox-engine" && <span className="hide-phone"><EnvSwitch /></span>}
         {scope && <select className="header-currency" aria-label="Display currency" value={selection.currency} onChange={(e) => setSelection({ currency: e.target.value })}>{scope.currencies.map((currency) => <option key={currency} value={currency}>{currency}</option>)}</select>}
         {scope && <ScopeMenu />}
-        <QuickCreateMenu />
-        <NotificationPanel />
+        {me.workspaceMode !== "sandbox-engine" && <QuickCreateMenu />}
+        {me.workspaceMode !== "sandbox-engine" && <NotificationPanel />}
         <HelpMenu />
-        <SetupGuide />
+        {me.workspaceMode !== "sandbox-engine" && <SetupGuide />}
         <UserMenu />
       </div>
     </header>

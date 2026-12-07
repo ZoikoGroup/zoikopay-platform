@@ -1,0 +1,9 @@
+CREATE TABLE finance.corrections(id text PRIMARY KEY,tenant_id text NOT NULL,journal_id text NOT NULL,reason text NOT NULL,created_by text NOT NULL,approved_by text,status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED')),reversal_journal_id text,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(tenant_id,journal_id),FOREIGN KEY(tenant_id,journal_id) REFERENCES finance.journals(tenant_id,id),CHECK(approved_by IS NULL OR approved_by<>created_by),CHECK(status<>'APPROVED' OR (approved_by IS NOT NULL AND reversal_journal_id IS NOT NULL)));
+ALTER TABLE finance.corrections ENABLE ROW LEVEL SECURITY;ALTER TABLE finance.corrections FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON finance.corrections USING(tenant_id=nullif(current_setting('app.tenant_id',true),'')) WITH CHECK(tenant_id=nullif(current_setting('app.tenant_id',true),''));
+GRANT SELECT,INSERT ON finance.corrections TO zp_finance_ts;GRANT UPDATE(approved_by,status,reversal_journal_id) ON finance.corrections TO zp_finance_ts;
+ALTER TABLE finance.corex_batches ADD CONSTRAINT independent_export_approval CHECK(approved_by IS NULL OR approved_by<>created_by),ADD CONSTRAINT export_approval_required CHECK(status='DRAFT' OR approved_by IS NOT NULL),ADD CONSTRAINT export_ack_required CHECK(status<>'ACKNOWLEDGED' OR ack_ref IS NOT NULL);
+CREATE FUNCTION finance.corex_payload_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$ BEGIN
+ IF (NEW.tenant_id,NEW.payload,NEW.created_by,NEW.contract_version) IS DISTINCT FROM (OLD.tenant_id,OLD.payload,OLD.created_by,OLD.contract_version) THEN RAISE EXCEPTION 'export payload and maker are immutable'; END IF;
+ IF OLD.status='ACKNOWLEDGED' AND NEW.status<>OLD.status THEN RAISE EXCEPTION 'acknowledged export is final'; END IF;RETURN NEW;END $$;
+CREATE TRIGGER corex_payload_guard BEFORE UPDATE ON finance.corex_batches FOR EACH ROW EXECUTE FUNCTION finance.corex_payload_guard();

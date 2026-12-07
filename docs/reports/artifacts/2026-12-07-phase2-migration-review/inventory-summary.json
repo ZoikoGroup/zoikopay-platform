@@ -1,0 +1,42 @@
+{
+  "entries": 738,
+  "git_states": {
+    " M": 42,
+    "??": 696
+  },
+  "classifications": {
+    "Pre-existing/mixed/unattributed application baseline; not authorized for staging": 238,
+    "Pre-existing report/tool baseline or unattributed; review individually": 460,
+    "Phase 2-related mixed source: whole-file staging unsafe": 26,
+    "Current review preparation only": 14
+  },
+  "staged_entries": 0,
+  "phase2_source_paths": [
+    "modules/execution/src/application/service.ts",
+    "modules/execution/src/application/payment-queries.ts",
+    "modules/execution/src/domain/payment-operations.ts",
+    "modules/execution/src/domain/payment-operations.test.ts",
+    "modules/control/src/application/service.ts",
+    "apps/api/src/app.ts",
+    "apps/api/test/sandbox.test.ts",
+    "apps/worker/src/main.ts",
+    "backend/src/routes/publicPayments.ts",
+    "backend/test/publicPayments.test.ts",
+    "frontend/src/pages/CardCheckout.tsx",
+    "frontend/src/pages/CardCheckout.test.tsx",
+    "frontend/src/pages/PublicPaymentCheckout.tsx",
+    "frontend/src/pages/PublicPaymentCheckout.test.tsx",
+    "frontend/src/pages/EngineWorkspace.tsx",
+    "frontend/src/pages/PaymentInspection.tsx",
+    "frontend/src/pages/PaymentInspection.test.tsx",
+    "frontend/src/pages/PaymentOperations.tsx",
+    "frontend/src/pages/paymentUrlState.ts",
+    "frontend/src/pages/paymentUrlState.test.ts",
+    "frontend/src/styles/payment-operations.css",
+    "packages/contracts/openapi.yaml",
+    "packages/contracts/src/api.generated.ts",
+    "packages/contracts/src/document.generated.ts",
+    "scripts/pilot/payment-reliability-worker.mjs",
+    "scripts/pilot/payment-browser-test-server.mjs"
+  ]
+}

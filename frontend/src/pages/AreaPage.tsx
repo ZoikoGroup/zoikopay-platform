@@ -7,15 +7,17 @@ import { SandboxIntent } from "../components/SandboxIntent";
 import { ParityScreen } from "../components/ModuleView";
 import { ScreenView } from "../components/ScreenView";
 import { MODULES } from "../screens/parity";
-import { CreatePaymentWorkspace, FundsWorkspace, OperationsWorkspace, PaymentsWorkspace, RiskWorkspace } from "./WorkspaceDashboards";
+import { CreatePaymentWorkspace, OperationsWorkspace as ServiceOperationsWorkspace, PaymentsWorkspace, RiskWorkspace } from "./WorkspaceDashboards";
 import { Card } from "../components/Card";
 import { Link } from "react-router";
 import { WorkspaceSettings } from "./WorkspaceSettings";
+import { OperationsWorkspace, TransactionsWorkspace } from "./OperationsWorkspaces";
 import { PlatformPage } from "./PlatformPage";
 import { AccessPage } from "./AccessPage";
 import { ExceptionalPage } from "./ExceptionalPage";
 import type { NavItem } from "../navigation/navConfig";
 import { SCREENS } from "../navigation/screens";
+import { CommerceWorkspace, CustomersWorkspace, DeveloperWorkbench, developerViews } from "./CommerceWorkspaces";
 
 function PaymentExplorer() {
   const [params, setParams] = useSearchParams();
@@ -49,15 +51,32 @@ export function AreaPage({ item }: { item: NavItem }) {
   if (item.key === "exceptional") return <ExceptionalPage />;
 
   if (item.key === "settings") return <WorkspaceSettings />;
-  if (item.key === "developers" && params.get("view") === "webhooks") return <><PageHead title="Webhooks" description="Review the endpoint and delivery records available to your role." /><ScreenView screenId="ZP-BRW-013" initialQuery="Webhook endpoint" /></>;
+  if (item.key === "customers") return <CustomersWorkspace />;
+  if (item.key === "catalog" || item.key === "billing" || item.key === "extensions") return <CommerceWorkspace key={item.key} kind={item.key} />;
+  if (item.key === "developers" && !fromLink && (!params.get('view') || developerViews.has(params.get('view') ?? 'workbench'))) {
+    const view = params.get('view') ?? 'workbench';
+    return <><DeveloperWorkbench view={view} />{(view === 'keys' || view === 'webhooks' || view === 'records') && <ScreenView key={view} screenId="ZP-BRW-013" initialQuery={view === 'keys' ? 'API key' : view === 'webhooks' ? 'Webhook endpoint' : ''} />}</>;
+  }
   if (item.key === "developers" && params.get("view") === "toks") return <><PageHead title="TOKs" description="Integration workspace" /><Card title="TOKs is not connected"><p>This workspace has no configured TOKs integration. No external action is performed from this page.</p><Link className="dash-card-link" to="/developers" style={{ marginTop: 16 }}>Open API & Developer</Link></Card></>;
-  if (item.key === "operations") return <OperationsWorkspace />;
+  if (item.key === "operations") return <ServiceOperationsWorkspace />;
   if (item.key === "reports") return <PaymentsWorkspace reports />;
+  if (item.key === "payments" && ((!fromLink && !params.get('view')) || params.get('view') === 'transactions' || fromLink === 'ZP-BRW-005')) return <TransactionsWorkspace key={JSON.stringify({ merchant: params.get('merchant'), view: params.get('view') })} />;
   if (item.key === "payments" && !fromLink) return <PaymentsWorkspace />;
   if (item.key === "payments" && fromLink === "ZP-BRW-004") return <CreatePaymentWorkspace />;
-  if (item.key === "finance" && !fromLink) return <FundsWorkspace />;
-  if (item.key === "payouts" && !fromLink) return <FundsWorkspace payoutsOnly />;
-  if (item.key === "risk" && !fromLink) return <RiskWorkspace />;
+  if (item.key === "finance") {
+    const kind = params.get('view') === 'balances' || fromLink === 'ZP-BRW-015' ? 'balances' : fromLink === 'ZP-BRW-011' ? 'exceptions' : fromLink === 'ZP-BRW-009' || params.get('view') === 'reconciliation' ? 'reconciliation' : 'settlements';
+    return <OperationsWorkspace key={kind} kind={kind} />;
+  }
+  if (item.key === "payouts") return <OperationsWorkspace key="payouts" kind="payouts" />;
+  if (item.key === "merchants" && (fromLink === 'ZP-BRW-002' || !fromLink)) return <OperationsWorkspace key="onboarding" kind="onboarding" />;
+  if (item.key === "refunds") { const kind = fromLink === 'ZP-BRW-008' || params.get('view') === 'disputes' ? 'disputes' : 'refunds';return <OperationsWorkspace key={kind} kind={kind} />; }
+  if (item.key === "risk" && fromLink === "ZP-BRW-016") return <OperationsWorkspace key="fraud" kind="fraud" />;
+  if (item.key === "risk" && fromLink === "ZP-BRW-017") return <OperationsWorkspace key="policies" kind="policies" />;
+  if (item.key === "risk" && !fromLink) {
+    if (params.get('view') === 'overview' || params.get('view') === 'monitoring' || params.get('view') === 'investigations' || params.get('view') === 'evidence') return <RiskWorkspace />;
+    const kind = ['eligibility','policies'].includes(params.get('view') ?? '') ? 'policies' : 'fraud';
+    return <OperationsWorkspace key={kind} kind={kind} />;
+  }
 
   if (item.key === "audits") {
     return (

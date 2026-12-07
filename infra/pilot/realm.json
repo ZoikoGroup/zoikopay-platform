@@ -1,0 +1,159 @@
+{
+  "realm": "zoikopay-pilot",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "username": "admin",
+      "email": "admin@demo.invalid",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ],
+      "firstName": "Admin",
+      "lastName": "Demo",
+      "requiredActions": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "username": "viewer",
+      "email": "viewer@demo.invalid",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ],
+      "firstName": "Viewer",
+      "lastName": "Demo",
+      "requiredActions": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "username": "finance",
+      "email": "finance@demo.invalid",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ],
+      "firstName": "Finance",
+      "lastName": "Demo",
+      "requiredActions": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000104",
+      "username": "other",
+      "email": "other@demo.invalid",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ],
+      "firstName": "Other",
+      "lastName": "Demo",
+      "requiredActions": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000105",
+      "username": "approver",
+      "email": "approver@demo.invalid",
+      "emailVerified": true,
+      "firstName": "Finance",
+      "lastName": "Approver",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "username": "ops",
+      "email": "ops@demo.invalid",
+      "emailVerified": true,
+      "firstName": "Operations",
+      "lastName": "Approver",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000107",
+      "username": "kyc_reviewer",
+      "email": "kyc_reviewer@demo.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000108",
+      "username": "kyc_approver",
+      "email": "kyc_approver@demo.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pilot-local-demo",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "zoikopay-pilot-cli",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "pilot-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "zoikopay-pilot-api",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@
  * moves money or calls a provider; decisions only change these mock records
  * and are audited.
  */
+import { workspaceFixtures } from './workspaceFixtures.js';
 import { LEGAL_ENTITIES, MERCHANTS } from "../database/fixtures.js";
 import { BILLING_SCREENS } from "./billing.js";
 import { DEVELOPER_SCREENS } from "./developers.js";
@@ -839,7 +840,7 @@ const taxRates: ScreenDef = {
 };
 
 export const SCREEN_DEFS: ScreenDef[] = [
-  requirements, merchantApplications, capabilities, routing, connectors, refunds, settlement, payouts, investigations, regulatory, developerHub, releases,
+  requirements, merchantApplications, capabilities, routing, connectors, refunds, settlement, payouts, investigations, regulatory, developerHub, releases, ...workspaceFixtures,
   customers, catalogue, paymentLinks, subscriptions, invoices, taxRates,
   ...FINANCE_SCREENS,
   ...BILLING_SCREENS,

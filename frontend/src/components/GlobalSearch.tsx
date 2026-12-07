@@ -8,6 +8,9 @@ import type { SearchHit } from "../types/api";
 
 export function linkForHit(h: SearchHit): string {
   if (h.kind === "payment") return `/payments?payment=${encodeURIComponent(h.id)}`;
+  const workspace: Record<string, string> = { 'ZP-BRW-015': '/finance?view=balances', 'ZP-BRW-016': '/risk', 'ZP-BRW-017': '/risk?view=eligibility' };
+  const path = h.screenId ? workspace[h.screenId] : undefined;
+  if (path) { return `${path}${path.includes('?') ? '&' : '?'}record=${encodeURIComponent(h.id)}`; }
   const area = h.screenId ? areaForScreen(h.screenId) : undefined;
   return area ? `${area.path}?screen=${h.screenId}&record=${encodeURIComponent(h.id)}` : "/";
 }

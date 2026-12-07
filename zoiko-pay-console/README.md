@@ -1,3 +1,5 @@
+> **Actual-record mode (2026-11-25):** normal startup now defaults to the sandbox-engine connection. Sign in to the console, then explicitly connect your authorized sandbox identity. Business fixtures are blocked in this mode. See [current connection instructions](../docs/pilot/README.md#actual-record-console-connection-2026-11-25). Descriptions of fixture screens below refer to the retained legacy mode, not the current default.
+
 # Zoiko Pay Console
 
 A navy-and-green sign-in page and payment-operations dashboard for Zoiko Pay,

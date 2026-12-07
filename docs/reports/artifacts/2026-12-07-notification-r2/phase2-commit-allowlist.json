@@ -1,0 +1,331 @@
+{
+  "status": "PROPOSED_ALLOWLIST_ONLY; NO STAGING OR COMMITS AUTHORIZED",
+  "safe_whole_file_application_commit_allowlist": [],
+  "phase2_hunk_candidate_allowlist": [
+    {
+      "path": "modules/execution/src/application/service.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/modules/execution/src/application/service.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "modules/execution/src/application/payment-queries.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/modules/execution/src/application/payment-queries.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "modules/execution/src/domain/payment-operations.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/modules/execution/src/domain/payment-operations.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "modules/execution/src/domain/payment-operations.test.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "modules/control/src/application/service.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/modules/control/src/application/service.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "apps/api/src/app.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/apps/api/src/app.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "apps/api/test/sandbox.test.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/apps/api/test/sandbox.test.ts",
+        "docs/reports/artifacts/2026-12-07-phase2-final/before/apps/api/test/sandbox.test.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/apps/worker/src/main.ts"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "backend/src/routes/publicPayments.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "backend/test/publicPayments.test.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/CardCheckout.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/frontend/src/pages/CardCheckout.tsx"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/CardCheckout.test.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/PublicPaymentCheckout.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/frontend/src/pages/PublicPaymentCheckout.tsx"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/PublicPaymentCheckout.test.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/EngineWorkspace.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/PaymentInspection.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2/rollback-source/frontend/src/pages/PaymentInspection.tsx",
+        "docs/reports/artifacts/2026-12-07-phase2-final/before/frontend/src/pages/PaymentInspection.tsx"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/PaymentInspection.test.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2-final/before/frontend/src/pages/PaymentInspection.test.tsx"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/PaymentOperations.tsx",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/paymentUrlState.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/pages/paymentUrlState.test.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "frontend/src/styles/payment-operations.css",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "packages/contracts/openapi.yaml",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "packages/contracts/src/api.generated.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "packages/contracts/src/document.generated.ts",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "scripts/pilot/payment-reliability-worker.mjs",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    },
+    {
+      "path": "scripts/pilot/payment-browser-test-server.mjs",
+      "in_committed_baseline": false,
+      "available_partial_checkpoints": [
+        "docs/reports/artifacts/2026-12-07-phase2-final/before/scripts/pilot/payment-browser-test-server.mjs"
+      ],
+      "whole_file_staging_allowed": false,
+      "hunk_selection_status": "BLOCKED_PENDING_BASELINE_ATTRIBUTION",
+      "reason": "Prior Phase2 report path; whole file may include Phase1/Priority1/KYC/Disputes or earlier code."
+    }
+  ],
+  "future_notification_integration_candidates": [
+    {
+      "path": "modules/control/src/application/service.ts",
+      "intended_delta": "queueEvent conflict comparison; delivery functions; tenant history DTO",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "apps/worker/src/main.ts",
+      "intended_delta": "invoke recovery before delivery",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "apps/api/src/app.ts",
+      "intended_delta": "business/technical history routes with backend permissions",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "backend/src/routes/engine.ts",
+      "intended_delta": "exact BFF history path and permission rules",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "packages/contracts/openapi.yaml",
+      "intended_delta": "history response and cursor contracts",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "packages/contracts/src/api.generated.ts",
+      "intended_delta": "existing generator output only",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "packages/contracts/src/document.generated.ts",
+      "intended_delta": "existing generator output only",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "frontend/src/pages/EngineWorkspace.tsx",
+      "intended_delta": "existing webhook history panel",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "apps/api/test/sandbox.test.ts",
+      "intended_delta": "actual lifecycle/role/integration regressions",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    },
+    {
+      "path": "backend/test/engine.test.ts",
+      "intended_delta": "BFF allowlist/authorization regressions; confirm filename before editing",
+      "implemented": false,
+      "whole_file_staging_allowed": false
+    }
+  ],
+  "current_review_package_only_allowlist": [
+    "docs/reports/2026-12-07-merchant-project-flow.md",
+    "docs/reports/2026-12-07-notification-r2-review-package.md",
+    "docs/reports/artifacts/2026-12-07-notification-r2/baseline-provenance.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/changed-file-inventory.csv",
+    "docs/reports/artifacts/2026-12-07-notification-r2/changed-file-inventory.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/git-status-final.txt",
+    "docs/reports/artifacts/2026-12-07-notification-r2/git-status-start.txt",
+    "docs/reports/artifacts/2026-12-07-notification-r2/inventory-summary.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/phase2-commit-allowlist.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/preparation-checks.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/protected-start.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/revision.json",
+    "docs/reports/artifacts/2026-12-07-notification-r2/test-plan.json",
+    "docs/reports/proposals/0035_payment_notification_attempts_r2.sql",
+    "docs/reports/proposals/notification-r2-application-integration.md",
+    "scripts/review/notification-attempts/r2/README.md",
+    "scripts/review/notification-attempts/r2/inventory.py",
+    "scripts/review/notification-attempts/r2/prepared.mjs"
+  ],
+  "explicit_exclusions": [
+    "All other current inventory entries",
+    "db/pilot-migrations/* until exact revision separately approved",
+    "KYC/KYB evidence, decisions, holds and provider modules",
+    "Dispute processing",
+    "Pre-existing baseline content in any mixed candidate file",
+    ".env, credentials, node_modules and generated build output"
+  ],
+  "commit_rule": "After future separate authorization only: reconstruct each intended hunk against a trusted snapshot, review cached diff, reject any path outside reviewed exact list. Never git add ., directory staging, reset or clean."
+}

@@ -1,0 +1,4 @@
+import {it,expect} from 'vitest';
+import {documentFindingMessage,verificationMessage} from './kycMessages';
+it('separates missing OCR fields from genuinely different extracted values',()=>{expect(documentFindingMessage('mismatch:tax_pan',{})).toContain('Could not automatically extract PAN');expect(documentFindingMessage('mismatch:tax_pan',{tax_pan:'OTHER'})).toContain('differs from the application');});
+it('explains inaccessible providers without implying document failure or approval',()=>{expect(verificationMessage('sumsub_sandbox_access_required')).toContain('This check has not run');expect(verificationMessage('provider_credentials_missing')).toContain('Cashfree sandbox credentials');expect(documentFindingMessage('pdf_incremental_update_review')).toContain('does not prove tampering');});

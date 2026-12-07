@@ -48,9 +48,9 @@ const within = (p: Payment, w: Window) => {
   return t >= w.from && t < w.to;
 };
 
-function scopedPayments(s: Services, ctx: CallContext, merchantId?: string): Payment[] {
+function scopedPayments(s: Services, ctx: CallContext, merchantId?: string, legalEntityId?: string): Payment[] {
   const pr = ctx.principal;
-  return s.data.payments(pr.environment).filter((p) => inScope(pr, p) && (!merchantId || p.merchantId === merchantId));
+  return s.data.payments(pr.environment).filter((p) => inScope(pr, p) && (!merchantId || p.merchantId === merchantId) && (!legalEntityId || p.legalEntityId === legalEntityId));
 }
 
 function assertMerchantInScope(s: Services, ctx: CallContext, merchantId?: string) {
@@ -59,7 +59,7 @@ function assertMerchantInScope(s: Services, ctx: CallContext, merchantId?: strin
   if (!m || !inScope(ctx.principal, { ...m, merchantId: m.id })) throw errors.notFound("Merchant");
 }
 
-export function overviewKpis(s: Services, ctx: CallContext, q: { period: Period; currency: string; merchantId?: string }) {
+export function overviewKpis(s: Services, ctx: CallContext, q: { period: Period; currency: string; merchantId?: string; legalEntityId?: string }) {
   const pr = ctx.principal;
   if (!hasPermission(pr, "overview.view")) throw errors.forbidden();
   assertMerchantInScope(s, ctx, q.merchantId);
@@ -67,7 +67,7 @@ export function overviewKpis(s: Services, ctx: CallContext, q: { period: Period;
   const amounts = hasPermission(pr, "metrics.amounts.view");
   const now = s.now();
   const w = windows(q.period, now);
-  const pays = counts || amounts ? scopedPayments(s, ctx, q.merchantId) : [];
+  const pays = counts || amounts ? scopedPayments(s, ctx, q.merchantId, q.legalEntityId) : [];
   const cur = pays.filter((p) => within(p, w.current));
   const prev = pays.filter((p) => within(p, w.previous));
 
@@ -144,7 +144,7 @@ export function overviewKpis(s: Services, ctx: CallContext, q: { period: Period;
     const pending = s.screens.rawRows("ZP-BRW-010").filter((p) =>
       p.status === "REQUIRES_APPROVAL" && p.tenantId && p.merchantId && p.legalEntityId &&
       inScope(pr, { tenantId: p.tenantId, merchantId: p.merchantId, legalEntityId: p.legalEntityId, environment: p.environment }) &&
-      (!q.merchantId || p.merchantId === q.merchantId));
+      (!q.merchantId || p.merchantId === q.merchantId) && (!q.legalEntityId || p.legalEntityId === q.legalEntityId));
     kpis.push({ key: "pending_approvals", label: "Pending approvals", unit: "count", value: String(pending.length), previous: null, trend: [],
       restricted: false, definition: "Payouts awaiting an independent checker (04-05 §8)." });
   } else {
@@ -153,7 +153,7 @@ export function overviewKpis(s: Services, ctx: CallContext, q: { period: Period;
   }
   if (ledger) {
     const since = new Date(now - 7 * DAY).toISOString().slice(0, 10);
-    const batches = s.data.settlementBatches(pr.environment).filter((b) => inScope(pr, b) && b.date >= since && (!q.merchantId || b.merchantId === q.merchantId));
+    const batches = s.data.settlementBatches(pr.environment).filter((b) => inScope(pr, b) && b.date >= since && (!q.merchantId || b.merchantId === q.merchantId) && (!q.legalEntityId || b.legalEntityId === q.legalEntityId));
     const reconciled = batches.filter((b) => b.status === "RECONCILED").length;
     const exceptions = batches.filter((b) => b.status === "EXCEPTION").length;
     kpis.push({ key: "settlement", label: "Settlement status", unit: "text",
@@ -167,13 +167,13 @@ export function overviewKpis(s: Services, ctx: CallContext, q: { period: Period;
   return { period: q.period, from: new Date(w.current.from).toISOString(), to: new Date(w.current.to).toISOString(), kpis };
 }
 
-export function activitySeries(s: Services, ctx: CallContext, q: { period: Period; currency: string; merchantId?: string }) {
+export function activitySeries(s: Services, ctx: CallContext, q: { period: Period; currency: string; merchantId?: string; legalEntityId?: string }) {
   const pr = ctx.principal;
   if (!hasPermission(pr, "metrics.counts.view")) throw errors.forbidden("Payment activity needs aggregate metrics access.");
   assertMerchantInScope(s, ctx, q.merchantId);
   const amounts = hasPermission(pr, "metrics.amounts.view");
   const w = windows(q.period, s.now());
-  const rows = scopedPayments(s, ctx, q.merchantId).filter((p) => within(p, w.current));
+  const rows = scopedPayments(s, ctx, q.merchantId, q.legalEntityId).filter((p) => within(p, w.current));
   const buckets = Array.from({ length: w.buckets }, (_, i) => ({
     start: new Date(w.current.from + i * w.size).toISOString(),
     end: new Date(w.current.from + (i + 1) * w.size).toISOString(),

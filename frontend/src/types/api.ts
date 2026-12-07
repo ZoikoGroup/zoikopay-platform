@@ -1,7 +1,7 @@
 /** Types for the console backend API (/api/v1). Mirrors the backend contract. */
 
 export type Environment = "TEST" | "LIVE";
-export type DataSource = "fixture" | "live-service" | "console";
+export type DataSource = "fixture" | "live-service" | "console" | "sandbox-service";
 
 export interface Meta {
   requestId: string;
@@ -16,13 +16,14 @@ export interface Envelope<T> {
 }
 
 export type Permission =
-  | "overview.view" | "metrics.counts.view" | "metrics.amounts.view" | "payments.read" | "payments.method.view"
+  | "overview.view" | "metrics.counts.view" | "metrics.amounts.view" | "payments.read" | "payments.technical.read" | "payments.recovery.review" | "payments.method.view"
   | "risk.read" | "payouts.read" | "ledger.read" | "health.view"
   | "area.merchants" | "area.payment_operations" | "area.routing" | "area.partners" | "area.refunds_disputes"
   | "area.finance" | "area.payouts" | "area.risk_compliance" | "area.developers" | "area.audits" | "area.qa_release"
   | "area.access" | "area.platform" | "area.exceptional";
 
 export interface Me {
+  workspaceMode?: "fixtures" | "sandbox-engine";
   sub: string;
   username: string;
   displayName: string;

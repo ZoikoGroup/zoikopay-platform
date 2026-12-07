@@ -13,6 +13,7 @@ export const overviewQuery = z.object({
   period: z.enum(["24h", "7d", "30d"]).default("7d"),
   currency: z.string().regex(/^[A-Z]{3}$/).default("GBP"),
   merchantId: z.string().regex(/^mer_[a-z0-9_]{1,60}$/).optional(),
+  legalEntityId: z.string().regex(/^cell_[a-z0-9_]{1,40}$/).optional(),
 });
 
 /** Same rule as the Keycloak realm policy, checked here first for a clear message. */

@@ -375,6 +375,23 @@
           "query-users"
         ]
       }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "username": "sandbox.merchant",
+      "enabled": true,
+      "email": "sandbox.merchant@example.test",
+      "emailVerified": true,
+      "firstName": "Sandbox",
+      "lastName": "Merchant",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Zoiko@123",
+          "temporary": false
+        }
+      ],
+      "requiredActions": []
     }
   ],
   "passwordPolicy": "length(8) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername()"
