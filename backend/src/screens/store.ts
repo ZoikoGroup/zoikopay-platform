@@ -459,6 +459,12 @@ export class ScreenStore {
    * it (Developer Hub, ZP-BRW-013). Nothing is sent over the internet: an ACTIVE
    * endpoint counts as 200 OK, a FAILING one as a failed delivery to resend.
    */
+  /** TEST API: records an event (e.g. checkout.session.completed) for a merchant, as recordEvent does. */
+  recordTestEvent(merchantId: string, type: string, resource: string, at: string): void {
+    this.recordEvent(merchantId, type, resource, at);
+    this.onChange?.();
+  }
+
   private recordEvent(merchantId: string, type: string, resource: string, at: string): void {
     const m = allMerchants().find((x) => x.id === merchantId);
     if (!m) return;

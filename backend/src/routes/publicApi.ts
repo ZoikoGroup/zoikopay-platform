@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { permissionsFor } from "../authorization/permissions.js";
 import type { Principal } from "../authorization/principal.js";
+import { allMerchants } from "../database/fixtures.js";
 import { parse } from "../middleware/http.js";
 import type { ApiKeyMatch } from "../screens/store.js";
 import type { CallContext, Services } from "../services/context.js";
@@ -24,6 +25,16 @@ import { AppError, errors } from "../types/errors.js";
  *   POST /v1/payment_intents/:id/confirm payment_method (pm_card_visa …) or card_number
  *   POST /v1/refunds                    payment_intent or payment, amount_minor?, reason?
  *   GET  /v1/refunds/:id
+ *   POST /v1/checkout/sessions          amount_minor, currency?, description?, success_url?, cancel_url?
+ *   GET  /v1/checkout/sessions/:id
+ *
+ * Hosted payment page (Stripe Checkout): the session's `url` opens
+ * /pay/<session id> in the console's web app, which calls the two keyless
+ * routes below. The unguessable session id is the buyer's only credential, as
+ * with a Stripe Checkout link; they can see and pay that one session only.
+ *
+ *   GET  /v1/checkout/hosted/:id        what to show the buyer
+ *   POST /v1/checkout/hosted/:id/pay    card_number, expiry, cvc (test cards only)
  */
 
 /** Stripe's test payment methods, mapped to their public test card numbers. */
@@ -56,6 +67,29 @@ const createRefund = z.object({
   amount_minor: minor.optional(),
   reason: z.enum(["requested_by_customer", "duplicate", "fraudulent", "product_unavailable"]).default("requested_by_customer"),
 }).strict();
+const httpUrl = z.string().url().max(500).refine((u) => /^https?:\/\//i.test(u), "Use an http(s) URL");
+const createSession = z.object({
+  amount_minor: minor,
+  currency: z.string().regex(/^[A-Za-z]{3}$/).transform((c) => c.toUpperCase()).optional(),
+  description: z.string().trim().min(1).max(120).optional(),
+  success_url: httpUrl.optional(),
+  cancel_url: httpUrl.optional(),
+}).strict();
+const payBody = z.object({
+  card_number: z.string().trim().regex(/^[\d\s-]{12,23}$/, "Enter a card number"),
+  expiry: z.string().trim().regex(/^(0[1-9]|1[0-2])\s*\/\s*\d{2}$/, "Use MM/YY"),
+  cvc: z.string().trim().regex(/^\d{3,4}$/, "Enter 3 or 4 digits"),
+}).strict();
+const sessionId = z.string().regex(/^cs_test_[a-f0-9]{32}$/);
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** A Stripe-like Checkout Session: one hosted payment page for one payment intent. In memory only. */
+interface CheckoutSession {
+  id: string; merchantId: string; merchantName: string; intentId: string; amountMinor: string; currency: string;
+  description: string; successUrl?: string; cancelUrl?: string; createdAt: number; expiresAt: number;
+  status: "open" | "complete"; paymentId?: string;
+}
+
 const intentId = z.string().regex(/^pi_[a-f0-9]{32}$/);
 const refundId = z.string().regex(/^re_[A-Za-z0-9_]{1,80}$/);
 const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(10) });
@@ -76,9 +110,13 @@ function bearerSecret(req: Request): string | undefined {
 
 /** Acts as the key's merchant only (merchant operations rights, TEST, that one merchant). */
 function principalFor(k: ApiKeyMatch): Principal {
-  const m = k.merchant;
+  return merchantPrincipal(k.merchant, `api_key:${k.keyId}`, `API key “${k.name}”`);
+}
+
+/** The merchant's TEST API identity; `username` says who acted (a key, or a Checkout page). */
+function merchantPrincipal(m: ApiKeyMatch["merchant"], username: string, displayName: string): Principal {
   return {
-    sub: `api:${m.id}`, username: `api_key:${k.keyId}`, displayName: `API key “${k.name}”`,
+    sub: `api:${m.id}`, username, displayName,
     personas: ["MOPS"], permissions: permissionsFor(["MOPS"]),
     scope: { kind: "merchant", legalEntityIds: [m.legalEntityId], tenantIds: [m.tenantId], merchantIds: [m.id], environments: ["TEST"] },
     environment: "TEST",
@@ -87,9 +125,24 @@ function principalFor(k: ApiKeyMatch): Principal {
 
 const toMajor = (v: string) => { const n = BigInt(v); return `${n / 100n}.${String(n % 100n).padStart(2, "0")}`; };
 
-export function publicApiRoutes(s: Services): Router {
+export function publicApiRoutes(s: Services, publicOrigin: string): Router {
   const r = Router();
   const sandbox = new SandboxService();
+  const sessions = new Map<string, CheckoutSession>();
+  const sessionObject = (c: CheckoutSession) => {
+    const expired = c.status === "open" && s.now() > c.expiresAt;
+    return {
+      id: c.id, object: "checkout.session", url: `${publicOrigin}/pay/${c.id}`, status: expired ? "expired" : c.status,
+      payment_status: c.status === "complete" ? "paid" : "unpaid", amount_minor: c.amountMinor, currency: c.currency, description: c.description,
+      payment_intent: c.intentId, ...(c.paymentId ? { payment: c.paymentId } : {}), success_url: c.successUrl ?? null, cancel_url: c.cancelUrl ?? null,
+      merchant: c.merchantId, expires_at: new Date(c.expiresAt).toISOString(), livemode: false,
+    };
+  };
+  const openSession = (id: string) => {
+    const c = sessions.get(parse(sessionId, id));
+    if (!c) throw errors.notFound("Checkout session");
+    return c;
+  };
 
   r.use(rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: "draft-8", legacyHeaders: false,
     handler: (_req, res) => { res.status(429).type("application/problem+json").json({ title: "Too many requests", status: 429, code: "RATE_LIMITED", detail: "At most 100 TEST API calls a minute." }); } }));
@@ -98,6 +151,35 @@ export function publicApiRoutes(s: Services): Router {
   r.get("/", (_req, res) => {
     res.json({ object: "api", mode: "test", notice: "ZoikoPay TEST API. Send a secret key from Developers → API keys as `Authorization: Bearer sk_test_…`. No money moves.",
       endpoints: ["POST /v1/payment_intents", "GET /v1/payment_intents", "GET /v1/payment_intents/:id", "POST /v1/payment_intents/:id/confirm", "POST /v1/refunds", "GET /v1/refunds/:id"] });
+  });
+
+  // ---- Hosted payment page (keyless: the session id is the credential) ----
+  r.get("/checkout/hosted/:id", (req, res) => {
+    const c = openSession(req.params.id);
+    const o = sessionObject(c);
+    res.json({ id: c.id, merchant_name: c.merchantName, description: c.description, amount_minor: c.amountMinor, currency: c.currency,
+      status: o.status, payment_status: o.payment_status, cancel_url: c.cancelUrl ?? null,
+      ...(c.status === "complete" ? { redirect_url: successRedirect(c) } : {}), livemode: false,
+      test_cards: ["4242 4242 4242 4242 (succeeds)", "4000 0000 0000 0002 (declined)", "4000 0000 0000 9995 (insufficient funds)", "4000 0000 0000 0259 (succeeds, then disputed)"] });
+  });
+
+  r.post("/checkout/hosted/:id/pay", (req, res) => {
+    const c = openSession(req.params.id);
+    if (c.status === "complete") throw new AppError(409, "INVALID_STATE", "Already paid", "This payment page has already been paid.");
+    if (s.now() > c.expiresAt) throw new AppError(409, "INVALID_STATE", "This payment page has expired", "Ask the shop for a new payment link.");
+    const b = parse(payBody, req.body);
+    const m = allMerchants().find((x) => x.id === c.merchantId);
+    if (!m) throw errors.notFound("Checkout session");
+    const ctxBuyer: CallContext = { principal: merchantPrincipal(m, `checkout:${c.id}`, "Checkout page (buyer)"), requestId: req.requestId };
+    const out = sandbox.confirm(s, ctxBuyer, c.intentId, b);
+    if (out.status === "REQUIRES_PAYMENT_METHOD") {
+      const err = out.last_payment_error;
+      throw new AppError(402, "CARD_DECLINED", "Your card was declined", `${err?.message ?? "Declined"}. Try another test card.`);
+    }
+    c.status = "complete";
+    c.paymentId = out.payment.id;
+    s.screens.recordTestEvent(c.merchantId, "checkout.session.completed", c.id, new Date(s.now()).toISOString());
+    res.json({ status: "complete", payment_status: "paid", payment: out.payment.id, redirect_url: successRedirect(c) });
   });
 
   // Every route below needs a valid TEST secret or restricted key.
@@ -154,6 +236,29 @@ export function publicApiRoutes(s: Services): Router {
     res.json({ ...sandbox.get(ctx(req), id), payment: out.payment, ...(out.dispute_id ? { dispute: out.dispute_id } : {}), livemode: false });
   });
 
+  r.post("/checkout/sessions", (req, res) => {
+    const b = parse(createSession, req.body);
+    const m = merchant(req);
+    const idem = req.get("idempotency-key") ?? `auto_${randomUUID().replaceAll("-", "")}`;
+    const intent = sandbox.preview(s, ctx(req), idem, { merchantId: m.id, amount_minor: b.amount_minor, currency: b.currency ?? m.currencies[0] ?? "GBP",
+      capture_mode: "automatic", order_ref: `checkout_${Date.now().toString(36)}` }) as Record<string, unknown>;
+    const now = s.now();
+    const c: CheckoutSession = {
+      id: `cs_test_${randomBytes(16).toString("hex")}`, merchantId: m.id, merchantName: m.displayName, intentId: String(intent.id),
+      amountMinor: String(intent.amount_minor), currency: String(intent.currency), description: b.description ?? `Payment to ${m.displayName}`,
+      ...(b.success_url ? { successUrl: b.success_url } : {}), ...(b.cancel_url ? { cancelUrl: b.cancel_url } : {}),
+      createdAt: now, expiresAt: now + SESSION_TTL_MS, status: "open",
+    };
+    sessions.set(c.id, c);
+    res.status(201).json(sessionObject(c));
+  });
+
+  r.get("/checkout/sessions/:id", (req, res) => {
+    const c = openSession(req.params.id);
+    if (c.merchantId !== merchant(req).id) throw errors.notFound("Checkout session");
+    res.json(sessionObject(c));
+  });
+
   r.post("/refunds", (req, res) => {
     const b = parse(createRefund, req.body);
     const m = merchant(req);
@@ -195,6 +300,11 @@ function logRequest(s: Services, req: Request, res: Response, k: ApiKeyMatch): v
     s.screens.recordApiRequest({ merchantId: k.merchant.id, keyId: k.keyId, keyName: k.name, method: req.method, path: `${req.baseUrl}${req.path}`,
       code: res.statusCode, ...(error ? { error } : {}), requestId: req.requestId, at: new Date(s.now()).toISOString() });
   });
+}
+
+/** Where to send the buyer after paying: success_url with Stripe's {CHECKOUT_SESSION_ID} filled in, or null. */
+function successRedirect(c: CheckoutSession): string | null {
+  return c.successUrl ? c.successUrl.replaceAll("{CHECKOUT_SESSION_ID}", c.id) : null;
 }
 
 function refundObject(id: string, status: string, f: Record<string, unknown>) {

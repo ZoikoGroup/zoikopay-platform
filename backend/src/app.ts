@@ -83,7 +83,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   });
   app.use(express.json({ limit: "32kb" }));
   // TEST API for merchants' servers (sk_test_ keys, no session, no browser origin). Never in production.
-  if (!config.production) app.use("/v1", publicApiRoutes(services));
+  if (!config.production) app.use("/v1", publicApiRoutes(services, config.publicOrigin));
   app.use(session({
     name: SESSION_COOKIE,
     secret: config.sessionSecret,

@@ -130,6 +130,54 @@ describe("TEST API with sk_test_ keys (Stripe-like)", () => {
     expect(t.services.screens.rawRows("ZP-STR-033").filter((r) => r.id.startsWith("req_new_"))).toHaveLength(3);
   });
 
+  it("runs a Stripe-like Checkout: session with sk_test_, keyless hosted page, decline, pay, redirect", async () => {
+    const t = makeTestApp();
+    const { secret, merchantId } = await rollSecret(t, await developer(t));
+    const auth = { Authorization: `Bearer ${secret}` };
+
+    const bad = await request(t.app).post("/v1/checkout/sessions").set(auth).send({ amount_minor: "1999", success_url: "javascript:alert(1)" });
+    expect(bad.status).toBe(400);
+    const made = await request(t.app).post("/v1/checkout/sessions").set(auth)
+      .send({ amount_minor: "1999", description: "Blue jacket", success_url: "https://shop.example/thanks?s={CHECKOUT_SESSION_ID}", cancel_url: "https://shop.example/cart" });
+    expect(made.status).toBe(201);
+    const session = made.body as { id: string; url: string; status: string; payment_status: string; payment_intent: string };
+    expect(session.id).toMatch(/^cs_test_[a-f0-9]{32}$/);
+    expect(session.url).toBe(`${ORIGIN}/pay/${session.id}`);
+    expect(session).toMatchObject({ status: "open", payment_status: "unpaid" });
+
+    // The buyer's page needs no key and no console session.
+    const page = await request(t.app).get(`/v1/checkout/hosted/${session.id}`);
+    expect(page.status).toBe(200);
+    expect(page.body).toMatchObject({ description: "Blue jacket", amount_minor: "1999", status: "open", cancel_url: "https://shop.example/cart" });
+    expect(page.body.merchant).toBeUndefined();
+    expect((await request(t.app).get(`/v1/checkout/hosted/cs_test_${"0".repeat(32)}`)).status).toBe(404);
+
+    const declined = await request(t.app).post(`/v1/checkout/hosted/${session.id}/pay`).send({ card_number: "4000 0000 0000 0002", expiry: "12/34", cvc: "123" });
+    expect(declined.status).toBe(402);
+    expect(declined.body.code).toBe("CARD_DECLINED");
+
+    const paid = await request(t.app).post(`/v1/checkout/hosted/${session.id}/pay`).send({ card_number: "4242 4242 4242 4242", expiry: "12/34", cvc: "123" });
+    expect(paid.status).toBe(200);
+    expect(paid.body.redirect_url).toBe(`https://shop.example/thanks?s=${session.id}`);
+    const paymentId = paid.body.payment as string;
+    expect(t.services.data.payments("TEST").some((p) => p.id === paymentId && p.merchantId === merchantId && p.status === "SUCCEEDED")).toBe(true);
+    expect((await request(t.app).post(`/v1/checkout/hosted/${session.id}/pay`).send({ card_number: "4242424242424242", expiry: "12/34", cvc: "123" })).status).toBe(409);
+
+    const after = await request(t.app).get(`/v1/checkout/sessions/${session.id}`).set(auth);
+    expect(after.body).toMatchObject({ status: "complete", payment_status: "paid", payment: paymentId });
+    expect(t.services.screens.rawRows("ZP-STR-032").some((e) => e.fields.type === "checkout.session.completed" && e.fields.resource === session.id)).toBe(true);
+  });
+
+  it("expires an unpaid checkout page after 24 hours", async () => {
+    let clock = Date.parse("2026-12-08T10:00:00Z");
+    const t = makeTestApp({ now: () => clock });
+    const { secret } = await rollSecret(t, await developer(t));
+    const made = await request(t.app).post("/v1/checkout/sessions").set("Authorization", `Bearer ${secret}`).send({ amount_minor: "500" });
+    clock += 24 * 60 * 60 * 1000 + 1;
+    expect((await request(t.app).get(`/v1/checkout/hosted/${made.body.id}`)).body.status).toBe("expired");
+    expect((await request(t.app).post(`/v1/checkout/hosted/${made.body.id}/pay`).send({ card_number: "4242424242424242", expiry: "12/34", cvc: "123" })).status).toBe(409);
+  });
+
   it("is not served in production", async () => {
     const t = makeTestApp({ config: { production: true } });
     expect((await request(t.app).get("/v1/payment_intents").set("Authorization", "Bearer sk_test_whatever12345")).status).toBe(404);

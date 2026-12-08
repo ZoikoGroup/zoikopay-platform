@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => {
   const proxy = {
     "/api": { target: backend, changeOrigin: false },
     "/auth": { target: backend, changeOrigin: false },
+    // TEST API and the hosted payment page's calls (backend/src/routes/publicApi.ts).
+    "/v1": { target: backend, changeOrigin: false },
   };
   const securityHeaders = {
     "Content-Security-Policy":
