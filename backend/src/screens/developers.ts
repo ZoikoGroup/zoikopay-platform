@@ -76,7 +76,7 @@ const apiKeys: ScreenDef = {
   }),
   summary: (rows) => [{ label: "Active keys", value: count(rows, "ACTIVE") }, { label: "Revoked", value: count(rows, "REVOKED") }],
   actions: {
-    roll: routine("Roll key", ["ACTIVE"], "ACTIVE", { stepUp: true, quiet: true, source: "Rolling a key stops the old one at once; password re-entry. TEST fixture.",
+    roll: routine("Roll key", ["ACTIVE"], "ACTIVE", { stepUp: true, quiet: true, source: "Rolling a key stops the old one at once; password re-entry. The new secret is shown once: use it as the Bearer token for the TEST API (http://localhost:4000/v1).",
       guard: (r) => (String(r.fields.name) === "Publishable key" ? "Publishable keys are rolled together with their secret key." : null),
       effect: (f) => {
         const prefix = String(f.token).split("••••")[0] || "sk_test_";
@@ -87,7 +87,7 @@ const apiKeys: ScreenDef = {
       guard: (r) => (String(r.fields.name) === "Restricted key" || String(r.fields.token).startsWith("rk_") ? null : "Only restricted keys can be revoked here.") }),
   },
   create: {
-    label: "Create restricted key", deciders: DEVS, source: "Restricted key (TEST fixture): shown masked; a real secret would be shown once.",
+    label: "Create restricted key", deciders: DEVS, source: "Restricted key (TEST): the secret is shown once. Read-only keys work with GET on the TEST API (http://localhost:4000/v1).",
     fields: [
       { key: "name", label: "Key name", type: "text", required: true },
       { key: "permissions", label: "Permissions", type: "select", required: true, options: ["Charges: read", "Customers: write", "All resources: read"] },
@@ -96,7 +96,7 @@ const apiKeys: ScreenDef = {
       const full = newTestKey("rk_test_");
       return {
         id: `rk_${short(merchant)}_n${seq}`, status: "ACTIVE", requested: false, event: `Restricted key created (${values.permissions ?? ""}; secret shown once)`,
-        fields: { merchant: merchant.displayName, name: values.name ?? "", token: masked("rk_test_", full), lastUsed: "—", revealOnce: full },
+        fields: { merchant: merchant.displayName, name: values.name ?? "", permissions: values.permissions ?? "", token: masked("rk_test_", full), lastUsed: "—", revealOnce: full },
       };
     },
   },

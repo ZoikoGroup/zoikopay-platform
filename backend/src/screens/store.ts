@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { hasPermission, inScope } from "../authorization/policy.js";
 import type { Principal } from "../authorization/principal.js";
 import type { ConsoleDataSource } from "../database/dataSource.js";
@@ -71,7 +71,21 @@ export interface TestStateSnapshot {
   /** Per screen, newest first: records created or changed in the console. */
   records: Record<string, ScreenRecord[]>;
   created: Record<string, number>;
+  /** API key record id → SHA-256 of its secret (ZP-STR-034). Never the secret itself. */
+  apiKeyDigests?: Record<string, string>;
 }
+
+/** A TEST API key that matched a request's bearer secret: the key's record and its merchant. */
+export interface ApiKeyMatch {
+  keyId: string;
+  name: string;
+  merchant: Merchant;
+  /** A restricted key (rk_test_…) and its one permission; secret keys have full access. */
+  restricted?: { permission: string };
+}
+
+const API_KEYS = "ZP-STR-034";
+const digestOf = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
 
 /**
  * Holds the mock records of every console screen and applies each screen's
@@ -86,6 +100,11 @@ export class ScreenStore {
   private readonly touched = new Set<string>();
   /** TEST payments simulated in the console, newest first. */
   private readonly testPayments: Payment[] = [];
+  /**
+   * API key record id → SHA-256 of the full secret, kept when a secret is shown
+   * once (roll, create restricted key) so the TEST API can recognise it later.
+   */
+  private readonly keyDigests = new Map<string, string>();
   /** Called after every change, e.g. to save the snapshot to disk. */
   onChange?: () => void;
 
@@ -267,6 +286,7 @@ export class ScreenStore {
       updatedAt: at,
     };
     const once = takeOnce(r);
+    this.rememberKey(id, r, once);
     this.records.set(id, [r, ...(this.records.get(id) ?? [])]);
     this.touched.add(`${id} ${r.id}`);
     this.onChange?.();
@@ -309,6 +329,7 @@ export class ScreenStore {
     if (rule.to) r.status = rule.to;
     if (rule.effect) r.fields = rule.effect(r.fields);
     const once = takeOnce(r);
+    this.rememberKey(id, r, once);
     if (action === "simulate") r.fields = { ...r.fields, simulation: `Deterministic: 1,000 sample intents → mockpsp 100%, 0 unroutable (run ${at})` };
     r.version += 1;
     r.updatedAt = at;
@@ -506,6 +527,34 @@ export class ScreenStore {
     p.updatedAt = at;
   }
 
+  /** A secret shown once on the API Keys screen: keep its digest (a roll replaces the old one, so the old secret stops working). */
+  private rememberKey(screenId: string, r: ScreenRecord, once: string | undefined): void {
+    if (screenId === API_KEYS && once && r.environment === "TEST") this.keyDigests.set(r.id, digestOf(once));
+  }
+
+  /**
+   * TEST API: the ACTIVE key whose secret is `secret`, or null. Publishable keys
+   * never match (they are not secret). Updates the key's "last used" date.
+   */
+  apiKey(secret: string, now: number): ApiKeyMatch | null {
+    if (!/^(sk|rk)_test_[A-Za-z0-9]{8,64}$/.test(secret)) return null;
+    const want = Buffer.from(digestOf(secret), "hex");
+    let keyId: string | undefined;
+    for (const [id, d] of this.keyDigests) if (timingSafeEqual(Buffer.from(d, "hex"), want)) keyId = id;
+    const r = keyId ? this.rawRows(API_KEYS).find((x) => x.id === keyId) : undefined;
+    if (!r || r.status !== "ACTIVE" || r.environment !== "TEST" || !r.merchantId) return null;
+    const merchant = allMerchants().find((m) => m.id === r.merchantId);
+    if (!merchant) return null;
+    const today = new Date(now).toISOString().slice(0, 10);
+    if (r.fields.lastUsed !== today) {
+      r.fields = { ...r.fields, lastUsed: today };
+      this.touched.add(`${API_KEYS} ${r.id}`);
+      this.onChange?.();
+    }
+    const restricted = secret.startsWith("rk_") ? { permission: String(r.fields.permissions ?? "") } : undefined;
+    return { keyId: r.id, name: String(r.fields.name ?? r.id), merchant, ...(restricted ? { restricted } : {}) };
+  }
+
   /** TEST state to save: see TestStateSnapshot. */
   snapshot(now: number): TestStateSnapshot {
     const records: Record<string, ScreenRecord[]> = {};
@@ -514,7 +563,7 @@ export class ScreenStore {
       if (kept.length) records[screenId] = kept;
     }
     return { version: 1, savedAt: new Date(now).toISOString(), merchants: onboardedMerchants(),
-      payments: this.testPayments, records, created: Object.fromEntries(this.created) };
+      payments: this.testPayments, records, created: Object.fromEntries(this.created), apiKeyDigests: Object.fromEntries(this.keyDigests) };
   }
 
   /**
@@ -541,6 +590,7 @@ export class ScreenStore {
       for (const r of saved) this.touched.add(`${screenId} ${r.id}`);
     }
     for (const [screenId, n] of Object.entries(snap.created)) this.created.set(screenId, Math.max(this.created.get(screenId) ?? 0, n));
+    for (const [keyId, d] of Object.entries(snap.apiKeyDigests ?? {})) if (/^[a-f0-9]{64}$/.test(d)) this.keyDigests.set(keyId, d);
   }
 
   /** Records the caller may act on now: the basis for notifications. */

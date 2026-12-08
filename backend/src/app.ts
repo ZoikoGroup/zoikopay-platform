@@ -16,6 +16,7 @@ import { KeycloakAccountAdmin, type AccountAdmin } from "./integrations/accounts
 import type { IdentityProvider } from "./integrations/oidc.js";
 import { errorHandler, notFoundRoute, originCheck, requestContext } from "./middleware/http.js";
 import { apiRoutes, authRoutes } from "./routes/index.js";
+import { publicApiRoutes } from "./routes/publicApi.js";
 import { AuditLog } from "./services/audit.js";
 import type { Services } from "./services/context.js";
 import { HealthMonitor } from "./services/health.js";
@@ -81,6 +82,8 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     next();
   });
   app.use(express.json({ limit: "32kb" }));
+  // TEST API for merchants' servers (sk_test_ keys, no session, no browser origin). Never in production.
+  if (!config.production) app.use("/v1", publicApiRoutes(services));
   app.use(session({
     name: SESSION_COOKIE,
     secret: config.sessionSecret,

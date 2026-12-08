@@ -92,7 +92,8 @@ export class SandboxService {
     const { payment, disputeId } = s.screens.payWithTestCard(s, ctx, { merchantId: intent.merchantId, amount: { minor: intent.amountMinor, currency: intent.currency },
       card, intentId: id, orderRef: intent.orderRef, capture: intent.capture });
     const declined = payment.status === "FAILED";
-    if (!declined) intent.response.status = payment.status;
+    if (!declined) intent.response = { ...intent.response, status: payment.status, payment_id: payment.id };
+    intent.response = { ...intent.response, last_payment_error: declined ? { code: card.declineCode ?? "card_declined", message: card.label } : null };
     return {
       intent_id: id,
       status: declined ? "REQUIRES_PAYMENT_METHOD" : payment.status,
@@ -102,5 +103,17 @@ export class SandboxService {
       card_label: card.label,
       notice: "TEST payment recorded in Transactions. No card network was called and no money moved.",
     };
+  }
+
+  /** One of the caller's own intents (TEST API: retrieve a payment intent). */
+  get(ctx: CallContext, id: string): Record<string, unknown> {
+    const intent = this.intents.get(id);
+    if (!intent || intent.sub !== ctx.principal.sub) throw errors.notFound("Payment intent");
+    return intent.response;
+  }
+
+  /** The caller's own intents, newest first, at most `limit` (TEST API: list payment intents). */
+  list(ctx: CallContext, limit: number): Record<string, unknown>[] {
+    return [...this.intents.values()].filter((x) => x.sub === ctx.principal.sub).map((x) => x.response).reverse().slice(0, limit);
   }
 }
