@@ -48,6 +48,7 @@ export const QUICK_VIEWS: Record<string, QuickView[]> = {
     { key: "active", label: "Active", match: (r) => r.status === "ACTIVE" },
     { key: "trialing", label: "Trialing", match: (r) => r.status === "TRIALING" },
     { key: "past_due", label: "Past due", match: (r) => r.status === "PAST_DUE" },
+    { key: "paused", label: "Paused", match: (r) => r.status === "PAUSED" },
     { key: "canceled", label: "Canceled", match: (r) => r.status === "CANCELED" },
   ],
   "ZP-COM-005": [
@@ -303,9 +304,9 @@ export const MODULES: Record<string, ModuleDef> = Object.fromEntries([
     ] }),
   // Workbench
   M("ZP-STR-032", "Events", "event", "Every event sent to your webhook endpoints, with delivery status.",
-    [C("merchant", "Merchant"), C("type", "Event type", "mono"), C("resource", "Resource", "mono"), C("delivered", "Delivery")]),
-  M("ZP-STR-033", "Logs", "request log", "API requests made with your keys: method, path and response code.",
-    [C("merchant", "Merchant"), C("method", "Method", "mono"), C("path", "Path", "mono"), C("code", "Response", "mono")]),
+    [C("merchant", "Merchant"), C("type", "Event type", "mono"), C("resource", "Resource", "mono"), C("endpoint", "Endpoint", "mono"), C("delivered", "Delivery")]),
+  M("ZP-STR-033", "Logs", "request log", "Calls to the TEST API (http://localhost:4000/v1) made with your keys: method, path, response code, key and error. Request bodies are never logged.",
+    [C("merchant", "Merchant"), C("method", "Method", "mono"), C("path", "Path", "mono"), C("code", "Response", "mono"), C("key", "Key"), C("error", "Error")]),
   M("ZP-STR-034", "API Keys", "API key", "Keys your servers use to call the API. Demo keys only.",
     [C("name", "Name"), C("token", "Token", "mono"), C("lastUsed", "Last used", "mono")],
     { label: "Create restricted key", prefix: "rk", status: "ACTIVE", fields: [

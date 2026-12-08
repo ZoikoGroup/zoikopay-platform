@@ -62,7 +62,7 @@ describe("Customers & Billing on the server (TEST fixtures)", () => {
   it("cancels a subscription only with a reason, and starts trials when asked", async () => {
     const t = setup();
     const ops = t.loginAs("merchant.ops");
-    const sub = (await t.create(ops, "ZP-COM-004", { merchantId: M, values: { customer: "Liam Clarke", product: "Outfitters Club", amount: "15", interval: "Monthly", trialDays: "14" } })).body.data as Row;
+    const sub = (await t.create(ops, "ZP-COM-004", { merchantId: M, values: { customer: "Liam Clarke", email: "liam@example.com", product: "Outfitters Club", amount: "15", interval: "Monthly", trialDays: "14" } })).body.data as Row;
     expect(sub.status).toBe("TRIALING");
     expect((await t.act(ops, "ZP-COM-004", sub.id, "cancel", { version: sub.version })).status).toBe(400);
     const done = await t.act(ops, "ZP-COM-004", sub.id, "cancel", { version: sub.version, reason: "Customer asked to stop" });
@@ -155,18 +155,71 @@ describe("payment products and other products on the server (TEST fixtures)", ()
     expect((await t.list(t.loginAs("merchant.viewer"), "ZP-STR-015")).status).toBe(403);
   });
 
-  it("completes a checkout session without creating a payment", async () => {
+  it("completes a checkout session and records one TEST payment in Transactions (Setup mode records none)", async () => {
     const t = setup();
     const ops = t.loginAs("merchant.ops");
-    const before = (await request(t.app).get("/api/v1/payments?pageSize=1").set("Cookie", ops)).body.data.total as number;
+    const total = async () => (await request(t.app).get("/api/v1/payments?pageSize=1").set("Cookie", ops)).body.data.total as number;
+    const before = await total();
     expect((await t.create(ops, "ZP-STR-015", { merchantId: M, values: { mode: "Payment", amount: "29", successUrl: "http://plain.example" } })).status).toBe(409);
     const s = (await t.create(ops, "ZP-STR-015", { merchantId: M, values: { mode: "Payment", amount: "29", successUrl: "https://shop.example/thanks" } })).body.data as Row;
     expect(s.status).toBe("OPEN");
     const done = (await t.act(ops, "ZP-STR-015", s.id, "simulate_payment", { version: s.version })).body.data as Row;
     expect(done.status).toBe("COMPLETE");
-    expect(String(done.fields.notice)).toContain("no payment is created");
-    const after = (await request(t.app).get("/api/v1/payments?pageSize=1").set("Cookie", ops)).body.data.total as number;
-    expect(after).toBe(before); // the console never creates payments
+    expect(await total()).toBe(before + 1);
+    const pay = (await request(t.app).get(`/api/v1/payments/${String(done.fields.paymentId)}`).set("Cookie", ops)).body.data as {
+      status: string; amountMinor: string; merchantId: string; environment: string; description: string; fee: { feeMinor: string; netMinor: string }; links: { screenId: string; recordId: string }[] };
+    expect(pay).toMatchObject({ status: "SUCCEEDED", amountMinor: "2900", merchantId: M, environment: "TEST" });
+    expect(pay.description).toBe(`Checkout session ${s.id}`);
+    expect(pay.fee).toMatchObject({ feeMinor: "64", netMinor: "2836" }); // 1.5% of 2900 = 43.5 → 44, + 20
+    expect(pay.links).toEqual([expect.objectContaining({ screenId: "ZP-STR-015", recordId: s.id })]);
+
+    const setupMode = (await t.create(ops, "ZP-STR-015", { merchantId: M, values: { mode: "Setup", amount: "1" } })).body.data as Row;
+    await t.act(ops, "ZP-STR-015", setupMode.id, "simulate_payment", { version: setupMode.version });
+    expect(await total()).toBe(before + 1); // saving a card is not a payment
+  });
+
+  it("records a payment-link payment and an invoice card payment, crediting the named customer", async () => {
+    const t = setup();
+    const ops = t.loginAs("merchant.ops");
+    const total = async () => (await request(t.app).get("/api/v1/payments?pageSize=1").set("Cookie", ops)).body.data.total as number;
+    const before = await total();
+
+    const link = ((await t.list(ops, "ZP-COM-003")).body.data.items as Row[]).find((l) => l.status === "ACTIVE" && l.merchantId === M)!;
+    const paidLink = (await t.act(ops, "ZP-COM-003", link.id, "simulate_payment", { version: link.version })).body.data as Row;
+    expect(paidLink.fields.payments).toBe(Number(link.fields.payments) + 1);
+    expect(await total()).toBe(before + 1);
+
+    const customer = ((await t.list(ops, "ZP-COM-001")).body.data.items as Row[]).find((c) => c.merchantId === M)!;
+    const spent = (customer.fields.totalSpent as { minor: string }).minor;
+    const draft = (await t.create(ops, "ZP-COM-005", { merchantId: M, values: { customer: String(customer.fields.name), email: "buyer@example.com", amountDue: "10.00", dueDate: "2026-12-31" } })).body.data as Row;
+    const open = (await t.act(ops, "ZP-COM-005", draft.id, "finalize", { version: draft.version })).body.data as Row;
+    const paid = (await t.act(ops, "ZP-COM-005", open.id, "pay_by_card", { version: open.version })).body.data as Row;
+    expect(paid.status).toBe("PAID");
+    expect(String(paid.fields.paymentId)).toMatch(/^pi_/);
+    const invoicePay = (await request(t.app).get(`/api/v1/payments/${String(paid.fields.paymentId)}`).set("Cookie", ops)).body.data as { links: { screenId: string; recordId: string }[] };
+    expect(invoicePay.links.map((l) => l.screenId)).toEqual(["ZP-COM-005", "ZP-COM-001"]);
+    expect(invoicePay.links[1]?.recordId).toBe(customer.id);
+    expect(await total()).toBe(before + 2);
+    const after = ((await t.list(ops, "ZP-COM-001")).body.data.items as Row[]).find((c) => c.id === customer.id)!;
+    expect(after.fields.payments).toBe(Number(customer.fields.payments) + 1);
+    expect((after.fields.totalSpent as { minor: string }).minor).toBe(String(BigInt(spent) + 1000n));
+
+    // "Mark as paid" (money received outside the platform) records no card payment.
+    const d2 = (await t.create(ops, "ZP-COM-005", { merchantId: M, values: { customer: "Bank Payer", email: "bank@example.com", amountDue: "5.00", dueDate: "2026-12-31" } })).body.data as Row;
+    const o2 = (await t.act(ops, "ZP-COM-005", d2.id, "finalize", { version: d2.version })).body.data as Row;
+    await t.act(ops, "ZP-COM-005", o2.id, "mark_paid", { version: o2.version, reason: "Paid by bank transfer, ref 9921" });
+    expect(await total()).toBe(before + 2);
+  });
+
+  it("computes seeded customer totals from that merchant's TEST payments", async () => {
+    const t = setup();
+    const pays = t.services.data.payments("TEST");
+    for (const c of t.services.screens.rawRows("ZP-COM-001")) {
+      const total = c.fields.totalSpent as { minor: string; currency: string };
+      expect(Number(c.fields.payments), c.id).toBeGreaterThan(0);
+      expect(BigInt(total.minor), c.id).toBeGreaterThan(0n);
+      expect(pays.some((p) => p.merchantId === c.merchantId && p.currency === total.currency), c.id).toBe(true);
+    }
   });
 
   it("verifies an identity session and files a company", async () => {

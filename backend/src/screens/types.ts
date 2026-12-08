@@ -53,6 +53,36 @@ export interface ActionRule {
   effect?: (fields: ScreenRecord["fields"]) => ScreenRecord["fields"];
   /** A routine action (archive, pause, …): never a notification or a "next step" prompt. */
   quiet?: boolean;
+  /**
+   * Records this action adds to other screens, e.g. a webhook test adding an
+   * Events entry. `seq` numbers new ids per target screen. TEST records only.
+   */
+  emits?: (r: ScreenRecord, c: { at: string; actor: string; seq: (screenId: string) => number }) => { screenId: string; record: ScreenRecord }[];
+  /**
+   * TEST only: a simulated customer payment this action records in Transactions
+   * (checkout completed, invoice paid by card, payment link paid). The new
+   * payment id is written back as `paymentId`; a named customer's totals update.
+   */
+  pays?: (r: ScreenRecord) => TestPaymentSpec | null;
+  /**
+   * TEST only: the Stripe-style event this action raises (e.g. "charge.refunded"),
+   * recorded in Developers → Events and delivered to the merchant's webhook endpoint.
+   */
+  event?: (r: ScreenRecord) => { type: string; resource: string } | null;
+  /** TEST only: an evidence entry this action adds to an existing payment's timeline (e.g. refund approved). */
+  notesPayment?: (r: ScreenRecord) => { paymentId: string; type: string; note: string } | null;
+}
+
+/** What a simulated TEST payment is for. No provider is called and no money moves. */
+export interface TestPaymentSpec {
+  amount: Money;
+  /** Customer name, to update that customer's payments and total spent. */
+  customer?: string;
+  email?: string;
+  /** Where it came from, e.g. "checkout session cs_…". */
+  source: string;
+  /** Test card 4000 0000 0000 0002: the payment is recorded as FAILED (declined). */
+  declined?: boolean;
 }
 
 /** One input on a "create" form. Validated on the server; the UI only renders it. */
@@ -81,9 +111,9 @@ export interface CreateRule {
    * Extra precondition checked on the server before anything is created (for
    * example "amount <= remaining refundable"). Returns a refusal message, or null.
    */
-  check?: (input: { values: Record<string, string>; merchant: Merchant; base: FixtureDataset; rows: ScreenRecord[] }) => string | null;
+  check?: (input: { values: Record<string, string>; merchant: Merchant; base: FixtureDataset; rows: ScreenRecord[]; rowsOf: (screenId: string) => ScreenRecord[] }) => string | null;
   /** Builds the record from validated values. Money values arrive as minor-unit strings. */
-  build: (input: { values: Record<string, string>; merchant: Merchant; now: number; seq: number; base: FixtureDataset }) => {
+  build: (input: { values: Record<string, string>; merchant: Merchant; now: number; seq: number; base: FixtureDataset; rowsOf: (screenId: string) => ScreenRecord[] }) => {
     id: string;
     status: string;
     fields: ScreenRecord["fields"];

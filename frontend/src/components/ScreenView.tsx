@@ -12,7 +12,7 @@ import { ActionDialog } from "./ActionDialogs";
 import { LocalActionButtons, useDemoStatus } from "./DemoExtras";
 import { CreateButton, CreateDialog, DraftsTable, type CreateSpec } from "./LocalDrafts";
 import { Money } from "./Money";
-import { Drawer } from "./Overlay";
+import { Dialog, Drawer } from "./Overlay";
 import { EmptyState, ErrorState, SourceBadge, StaleIndicator, TableSkeleton } from "./States";
 import { StatusBadge, StatusGlyph } from "./StatusBadge";
 
@@ -70,11 +70,27 @@ function exportCsv(screenId: string, columns: Column[], rows: RecordView[]) {
   URL.revokeObjectURL(a.href);
 }
 
-function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string; onClose: () => void }) {
+/** Shows a new TEST secret key once, Stripe-style: copy it now, it is never shown again. */
+function RevealOnceDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => { void navigator.clipboard?.writeText(secret).then(() => setCopied(true)); };
+  return (
+    <Dialog title="Copy your key now" description="This TEST key is shown only once. After you close this window only the last four characters are kept. If you lose it, roll the key."
+      onClose={onClose}
+      footer={<><button className="btn" onClick={copy}>{copied ? "Copied" : "Copy key"}</button><button className="btn btn-primary" onClick={onClose}>I have saved it</button></>}>
+      <code className="mono" style={{ display: "block", padding: "10px 12px", border: "1px solid var(--border, #ccc)", borderRadius: 6, wordBreak: "break-all", userSelect: "all" }}>{secret}</code>
+      <p className="subtle" style={{ fontSize: "var(--fs-xs)", marginTop: 10 }}>Fictional TEST key: it does not work against any real provider.</p>
+    </Dialog>
+  );
+}
+
+/** `onChanged` lets the list behind the drawer reload after an action, so its row shows the new status. */
+function RecordDrawer({ screenId, id, onClose, onChanged }: { screenId: string; id: string; onClose: () => void; onChanged?: () => void }) {
   const layout = LAYOUTS[screenId];
   const res = useApi((s) => api.record(screenId, id, s), `${screenId}/${id}`);
   const [action, setAction] = useState<ActionView>();
   const [done, setDone] = useState<string>();
+  const [secret, setSecret] = useState<string>();
   const statusOf = useDemoStatus(screenId);
   const r = res.data;
   return (
@@ -146,8 +162,9 @@ function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string;
       </Drawer>
       {r && action && (
         <ActionDialog screenId={screenId} record={r} action={action} onClose={() => setAction(undefined)}
-          onDone={() => { setDone(action.label); setAction(undefined); res.refetch(); }} />
+          onDone={(updated) => { setDone(action.label); setAction(undefined); setSecret(updated.revealOnce); res.refetch(); onChanged?.(); }} />
       )}
+      {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </>
   );
 }
@@ -177,8 +194,10 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
     : CREATE_FORMS[screenId];
   const canCreate = !server || server.allowed;
   const creating = !!createSpec && canCreate && (createOpen || (params.get("screen") === screenId && params.get("create") === "1"));
+  const [secret, setSecret] = useState<string>();
   const saveOnServer = server ? async (merchantId: string, values: Record<string, string>) => {
-    await api.create(screenId, { merchantId, values });
+    const created = await api.create(screenId, { merchantId, values });
+    setSecret(created.data.revealOnce);
     res.refetch();
   } : undefined;
   const open = params.get("screen") === screenId ? params.get("record") ?? undefined : undefined;
@@ -265,8 +284,9 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
         )}
         {d && <div className="table-foot"><span>{shown.length} {layout.recordNoun}{shown.length === 1 ? "" : "s"}</span><span>Actions are checked again by the server</span></div>}
       </div>
-      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} />}
+      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} onChanged={res.refetch} />}
       {creating && createSpec && <CreateDialog spec={createSpec} screenId={screenId} onClose={closeCreate} submit={saveOnServer} />}
+      {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </div>
   );
 }

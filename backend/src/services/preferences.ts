@@ -19,7 +19,8 @@ const colour: Check = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? null : "Use a colour l
 
 /** The only sections and fields a user may store. Anything else is refused. */
 export const PREFERENCE_SECTIONS: Record<string, Record<string, Check>> = {
-  personal: { backupEmail: email, phone, trustedLocation: text, connectedAccount: oneOf("None", "Google", "Microsoft") },
+  personal: { preferredName: text, language: oneOf("English (UK)", "English (US)", "Français", "Deutsch", "Español"),
+    timeZone: oneOf("Europe/London", "Europe/Paris", "America/New_York", "Asia/Kolkata", "UTC"), backupEmail: email, phone, trustedLocation: text, connectedAccount: oneOf("None", "Google", "Microsoft") },
   branding: { brandColor: colour, invoicePrefix: (v) => (/^[A-Z0-9]{1,8}$/.test(v) ? null : "Use 1–8 capital letters or digits."), footer: text,
     reminders: oneOf("Off", "3 days before due", "On the due date", "7 days after due") },
   portal: { portal: oneOf("Off", "On"), canCancel: oneOf("No", "Yes, at period end", "Yes, immediately"), returnUrl: https },

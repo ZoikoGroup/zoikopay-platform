@@ -88,6 +88,7 @@ export function SetupGuide() {
               );
             })}
           </ul>
+          <Link className="setup-guide-more" to="/?view=guide" onClick={() => setOpen(false)}>Full test walkthrough (every step, every login) →</Link>
         </div>
       )}
     </div>

@@ -218,3 +218,15 @@
 
 /* Date range picker beside the provenance line (Stripe "Date range"). */
 .cc-provenance .cc-period { margin-left: auto; }
+
+/* Dashboard → Test walkthrough */
+.walkthrough-bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin-bottom: 12px; }
+.walkthrough-bar span { display: block; height: 100%; background: var(--brand); transition: width .3s; }
+.walkthrough-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.walkthrough-steps li { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 10px 8px; border-radius: 8px; }
+.walkthrough-steps li[data-next="true"] { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.walkthrough-steps li small { display: block; margin-top: 2px; }
+.walkthrough-steps li[data-done="true"] strong { text-decoration: line-through; opacity: .65; }
+.walkthrough-icon { color: var(--line); display: flex; }
+.walkthrough-steps li[data-done="true"] .walkthrough-icon { color: var(--brand); }
+.walkthrough-other { font-size: var(--fs-xs); }

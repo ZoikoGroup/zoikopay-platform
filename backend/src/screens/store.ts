@@ -1,11 +1,15 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { hasPermission, inScope } from "../authorization/policy.js";
 import type { Principal } from "../authorization/principal.js";
-import { MERCHANTS, type FixtureDataset } from "../database/fixtures.js";
+import type { ConsoleDataSource } from "../database/dataSource.js";
+import { allMerchants, onboardedMerchants, ONBOARDED_PREFIX, registerTestMerchant, type FixtureDataset } from "../database/fixtures.js";
 import { auditActor, type CallContext, type Services } from "../services/context.js";
+import type { Merchant, Payment } from "../types/domain.js";
 import { AppError, errors } from "../types/errors.js";
-import { toMinor } from "./fixtureKit.js";
+import { country, money, toMinor } from "./fixtureKit.js";
 import { SCREEN_DEFS } from "./registry.js";
-import type { ActionRule, CreateRule, ScreenDef, ScreenRecord } from "./types.js";
+import type { ActionRule, CreateRule, Money, ScreenDef, ScreenRecord, TestPaymentSpec } from "./types.js";
+import { disputeRecord, TEST_CARDS, type TestCard } from "./testCards.js";
 
 /** A fresh password re-entry is valid for this long. */
 export const STEP_UP_WINDOW_SECONDS = 5 * 60;
@@ -41,7 +45,50 @@ export interface RecordView {
   updatedAt: string;
   actions: ActionView[];
   timeline?: ScreenRecord["timeline"];
+  /** A one-time value (a new TEST secret key) in this response only; never stored. */
+  revealOnce?: string;
 }
+
+/** Removes a one-time value from the record's fields so it is never stored, and returns it. */
+function takeOnce(r: ScreenRecord): string | undefined {
+  const value = r.fields.revealOnce;
+  if (typeof value !== "string") return undefined;
+  const { revealOnce: _drop, ...rest } = r.fields;
+  r.fields = rest;
+  return value;
+}
+
+/**
+ * What survives a restart: TEST records made or changed in the console, the
+ * merchants onboarded there and the payments it simulated. Fixture records
+ * nobody touched are generated again at startup.
+ */
+export interface TestStateSnapshot {
+  version: 1;
+  savedAt: string;
+  merchants: Merchant[];
+  payments: Payment[];
+  /** Per screen, newest first: records created or changed in the console. */
+  records: Record<string, ScreenRecord[]>;
+  created: Record<string, number>;
+  /** API key record id → SHA-256 of its secret (ZP-STR-034). Never the secret itself. */
+  apiKeyDigests?: Record<string, string>;
+}
+
+/** A TEST API key that matched a request's bearer secret: the key's record and its merchant. */
+export interface ApiKeyMatch {
+  keyId: string;
+  name: string;
+  merchant: Merchant;
+  /** A restricted key (rk_test_…) and its one permission; secret keys have full access. */
+  restricted?: { permission: string };
+}
+
+const API_KEYS = "ZP-STR-034";
+const REQUEST_LOGS = "ZP-STR-033";
+/** Request logs kept from the TEST API (newest first); older ones are dropped. */
+const MAX_API_LOGS = 500;
+const digestOf = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
 
 /**
  * Holds the mock records of every console screen and applies each screen's
@@ -52,8 +99,23 @@ export class ScreenStore {
   private readonly defs = new Map(SCREEN_DEFS.map((d) => [d.id, d]));
   /** Per-screen counter for ids of records created in this process. */
   private readonly created = new Map<string, number>();
+  /** Records created or changed in the console ("screenId record id"), saved by snapshot(). */
+  private readonly touched = new Set<string>();
+  /** TEST payments simulated in the console, newest first. */
+  private readonly testPayments: Payment[] = [];
+  /**
+   * API key record id → SHA-256 of the full secret, kept when a secret is shown
+   * once (roll, create restricted key) so the TEST API can recognise it later.
+   */
+  private readonly keyDigests = new Map<string, string>();
+  /** Called after every change, e.g. to save the snapshot to disk. */
+  onChange?: () => void;
 
-  constructor(private readonly base: FixtureDataset, now: number) {
+  /**
+   * @param soloLimitMinor TEST only, Stripe-like: a requester may finish their own
+   * money request alone when its amount is at most this (minor units). 0: never.
+   */
+  constructor(private readonly base: FixtureDataset, now: number, private readonly soloLimitMinor = 0) {
     for (const d of SCREEN_DEFS) this.records.set(d.id, d.generate({ now, base }));
   }
 
@@ -72,6 +134,16 @@ export class ScreenStore {
     return this.records.get(id) ?? [];
   }
 
+  /** Records on a screen that someone created or changed in the console (not untouched fixtures). */
+  changedRows(id: string): ScreenRecord[] {
+    return this.rawRows(id).filter((r) => this.touched.has(`${id} ${r.id}`));
+  }
+
+  /** Statuses of the TEST payments made in the console (checkout, Create Payment, invoices, …). */
+  testPaymentStatuses(): string[] {
+    return this.testPayments.map((p) => p.status);
+  }
+
   canSeeScreen(p: Principal, d: ScreenDef): boolean {
     return hasPermission(p, d.area);
   }
@@ -86,11 +158,25 @@ export class ScreenStore {
     return !r.legalEntityId || p.scope.legalEntityIds.includes(r.legalEntityId);
   }
 
+  /**
+   * TEST only, Stripe-like: the caller requested this money record and its amount
+   * is within the single-person limit, so they may finish it alone (approve,
+   * reject, simulate the bank or card step). Records without an amount (KYB,
+   * bank account checks, capabilities) never qualify: they keep two people.
+   */
+  private solo(p: Principal, r: ScreenRecord): boolean {
+    if (this.soloLimitMinor <= 0 || r.environment !== "TEST" || !r.requestedBySub || r.requestedBySub !== p.sub) return false;
+    const amount = r.fields.amount as Partial<Money> | undefined;
+    if (!amount || typeof amount.minor !== "string" || !/^\d{1,18}$/.test(amount.minor)) return false;
+    return BigInt(amount.minor) <= BigInt(this.soloLimitMinor);
+  }
+
   /** Why the caller may not perform the action on this record, or null when allowed. */
   private check(p: Principal, rule: ActionRule, r: ScreenRecord): AppError | null {
-    if (!rule.deciders.some((x) => p.personas.includes(x))) return new AppError(403, "FORBIDDEN", "Not permitted", "Your role cannot perform this action.");
+    const solo = this.solo(p, r);
+    if (!solo && !rule.deciders.some((x) => p.personas.includes(x))) return new AppError(403, "FORBIDDEN", "Not permitted", "Your role cannot perform this action.");
     if (!rule.from.includes(r.status)) return new AppError(409, "INVALID_STATE", "Action not available", `Not available while the record is ${r.status}.`);
-    if (rule.separation && r.requestedBySub === p.sub) {
+    if (rule.separation && r.requestedBySub === p.sub && !solo) {
       return new AppError(403, "SELF_APPROVAL_PROHIBITED", "You raised this request", "An independent person must decide it (requester cannot final-approve).");
     }
     const g = rule.guard?.(r);
@@ -158,7 +244,7 @@ export class ScreenStore {
     if (!this.canSeeScreen(p, d)) return deny(errors.forbidden());
     if (p.environment !== "TEST") return deny(errors.liveUnavailable());
     if (!c.deciders.some((x) => p.personas.includes(x))) return deny(errors.forbidden("Your role cannot create these records."));
-    const merchant = MERCHANTS.find((m) => m.id === input.merchantId);
+    const merchant = allMerchants().find((m) => m.id === input.merchantId);
     if (!merchant || !inScope(p, { tenantId: merchant.tenantId, merchantId: merchant.id, legalEntityId: merchant.legalEntityId, environment: "TEST" })) {
       return deny(new AppError(400, "VALIDATION_FAILED", "Choose a merchant", "Pick a merchant from your scope."));
     }
@@ -182,13 +268,17 @@ export class ScreenStore {
       values[f.key] = raw;
     }
 
-    const refusal = c.check?.({ values, merchant, base: this.base, rows: this.records.get(id) ?? [] });
+    // A screen whose records take payments (checkout, payment links, invoices) needs an active card capability.
+    const blocked = Object.values(d.actions).some((a) => a.pays) ? this.cardBlocked(merchant.id) : null;
+    if (blocked) return deny(new AppError(409, "INVALID_STATE", "Card payments are not enabled", blocked));
+    const rowsOf = (screenId: string) => this.records.get(screenId) ?? [];
+    const refusal = c.check?.({ values, merchant, base: this.base, rows: rowsOf(id), rowsOf });
     if (refusal) return deny(new AppError(409, "INVALID_STATE", "Request not possible", refusal));
 
     const now = s.now();
     const seq = (this.created.get(id) ?? 0) + 1;
     this.created.set(id, seq);
-    const built = c.build({ values, merchant, now, seq, base: this.base });
+    const built = c.build({ values, merchant, now, seq, base: this.base, rowsOf });
     const at = new Date(now).toISOString();
     const r: ScreenRecord = {
       // Platform-level screens (for example tax rates) belong to the merchant's legal cell, not to the merchant.
@@ -198,9 +288,13 @@ export class ScreenStore {
       timeline: [{ at, event: built.event, actor: p.displayName }],
       updatedAt: at,
     };
+    const once = takeOnce(r);
+    this.rememberKey(id, r, once);
     this.records.set(id, [r, ...(this.records.get(id) ?? [])]);
+    this.touched.add(`${id} ${r.id}`);
+    this.onChange?.();
     s.audit.append({ ...auditActor(ctx), action: `screen.${id}.create`, outcome: "SUCCEEDED", resource: { type: id, id: r.id }, detail: { status: r.status } });
-    return this.view(s, ctx, d, r, true);
+    return { ...this.view(s, ctx, d, r, true), ...(once ? { revealOnce: once } : {}) };
   }
 
   get(s: Services, ctx: CallContext, id: string, recordId: string): RecordView {
@@ -231,17 +325,308 @@ export class ScreenStore {
     if (rule.stepUp && !stepUpFresh(ctx.principal, s.now())) {
       deny(new AppError(401, "STEP_UP_REQUIRED", "Confirm your password", "This action needs your password again within the last 5 minutes."));
     }
+    const blocked = rule.pays && r.merchantId ? this.cardBlocked(r.merchantId) : null;
+    if (blocked) deny(new AppError(409, "INVALID_STATE", "Card payments are not enabled", blocked));
 
     const at = new Date(s.now()).toISOString();
     if (rule.to) r.status = rule.to;
     if (rule.effect) r.fields = rule.effect(r.fields);
+    const once = takeOnce(r);
+    this.rememberKey(id, r, once);
     if (action === "simulate") r.fields = { ...r.fields, simulation: `Deterministic: 1,000 sample intents → mockpsp 100%, 0 unroutable (run ${at})` };
     r.version += 1;
     r.updatedAt = at;
-    r.timeline = [...r.timeline, { at, event: rule.label, actor: ctx.principal.displayName, ...(input.reason ? { note: input.reason.trim() } : {}) }];
+    const solo = this.solo(ctx.principal, r);
+    const soloNote = solo && (rule.separation || !rule.deciders.some((x) => ctx.principal.personas.includes(x)))
+      ? "Done by the requester alone: amount within the TEST single-person limit" : undefined;
+    const note = [input.reason?.trim(), soloNote].filter(Boolean).join(" · ");
+    r.timeline = [...r.timeline, { at, event: rule.label, actor: ctx.principal.displayName, ...(note ? { note } : {}) }];
+    const spec = rule.pays?.(r);
+    if (spec) {
+      const paid = this.recordTestPayment(s, id, r, spec, at);
+      r.fields = { ...r.fields, paymentId: paid.id };
+      r.timeline = [...r.timeline, { at, event: spec.declined ? `TEST payment ${paid.id} declined (test card 4000 0000 0000 0002)` : `TEST payment ${paid.id} added to Transactions`, actor: "console simulation" }];
+    }
+    const paymentNote = rule.notesPayment?.(r);
+    if (paymentNote) this.notePayment(s, paymentNote, at);
+    const seq = (screenId: string) => { const n = (this.created.get(screenId) ?? 0) + 1; this.created.set(screenId, n); return n; };
+    const emitted = rule.emits?.(r, { at, actor: ctx.principal.displayName, seq }) ?? [];
+    for (const e of emitted) {
+      this.records.set(e.screenId, [e.record, ...(this.records.get(e.screenId) ?? [])]);
+      this.touched.add(`${e.screenId} ${e.record.id}`);
+    }
+    this.touched.add(`${id} ${r.id}`);
+    const ev = rule.event?.(r);
+    if (ev && r.merchantId) this.recordEvent(r.merchantId, ev.type, ev.resource, at);
+    this.onChange?.();
     s.audit.append({ ...auditActor(ctx), action: audit, outcome: "SUCCEEDED", resource: { type: id, id: recordId },
-      detail: { to: r.status, version: input.version, stepUp: rule.stepUp } });
-    return this.view(s, ctx, d, r, true);
+      detail: { to: r.status, version: input.version, stepUp: rule.stepUp, ...(soloNote ? { solo: true } : {}), ...(emitted.length ? { emitted: emitted.map((e) => `${e.screenId}:${e.record.id}`).join(",") } : {}) } });
+    return { ...this.view(s, ctx, d, r, true), ...(once ? { revealOnce: once } : {}) };
+  }
+
+  /**
+   * TEST only: adds a fictional SUCCEEDED payment for a simulated customer
+   * payment, so Transactions (and Customers) reflect it. No provider is called
+   * and no money moves; the record and the payment are in memory only.
+   */
+  private recordTestPayment(s: Services, screenId: string, r: ScreenRecord, spec: TestPaymentSpec, at: string): Payment {
+    const merchant = allMerchants().find((m) => m.id === r.merchantId);
+    if (!merchant || r.environment !== "TEST") throw errors.liveUnavailable();
+    const label = spec.source.charAt(0).toUpperCase() + spec.source.slice(1);
+    const card = spec.declined ? TEST_CARD_DECLINED : TEST_CARD_OK;
+    return this.addTestPayment(s, merchant, { amount: spec.amount, card, source: spec.source, email: spec.email, customer: spec.customer,
+      link: { label, screenId, recordId: r.id } }, at);
+  }
+
+  /**
+   * TEST only: adds one fictional card payment to Transactions (and the screens'
+   * copy of the fixtures), credits a named customer and raises the matching
+   * event. Declined cards record a FAILED payment; manual capture records an
+   * authorization (REQUIRES_CAPTURE). No provider is called and no money moves.
+   */
+  private addTestPayment(s: Services, merchant: Merchant, p: {
+    amount: Money; card: TestCard; source: string; email?: string; customer?: string; capture?: "automatic" | "manual";
+    link?: { label: string; screenId: string; recordId: string };
+  }, at: string): Payment {
+    const ms = Date.parse(at);
+    const id = `pi_${ms.toString(16).padStart(12, "0")}7${randomBytes(10).toString("hex").slice(0, 19)}`;
+    const note = `Simulated in the console from ${p.source}. TEST only: no provider call, no money moves.`;
+    const declined = p.card.outcome === "declined";
+    const authorized = !declined && p.capture === "manual";
+    const cardText = `test card •••• ${p.card.last4}`;
+    const payment: Payment = {
+      id, tenantId: merchant.tenantId, merchantId: merchant.id, legalEntityId: merchant.legalEntityId, environment: "TEST",
+      amountMinor: p.amount.minor, currency: p.amount.currency,
+      status: declined ? "FAILED" : authorized ? "REQUIRES_CAPTURE" : "SUCCEEDED", attemptStatus: declined ? "DECLINED" : authorized ? "AUTHORIZED" : "SUCCEEDED",
+      createdAt: at, updatedAt: at, method: { type: "card", brand: p.card.brand, last4: p.card.last4 },
+      customerEmail: p.email && p.email.includes("@") ? p.email : "customer@example.test",
+      risk: { score: 5, outcome: "pass" }, connector: "mockpsp",
+      timeline: [
+        { at, type: "intent.created", status: "REQUIRES_PAYMENT_METHOD", source: "console", provenance: "internal_record" },
+        declined
+          ? { at, type: "provider.declined", status: "FAILED", source: "mockpsp", provenance: "internal_record", note: `Card declined: ${p.card.declineCode ?? "card_declined"} (${cardText}). ${note}` }
+          : authorized
+            ? { at, type: "provider.authorized", status: "REQUIRES_CAPTURE", source: "mockpsp", provenance: "internal_record", note: `Authorized with ${cardText}; not captured yet. ${note}` }
+            : { at, type: "provider.captured", status: "SUCCEEDED", source: "mockpsp", provenance: "internal_record", note: `Paid with ${cardText}. ${note}` },
+      ],
+      description: p.source.charAt(0).toUpperCase() + p.source.slice(1),
+      ...(p.link ? { links: [p.link] } : {}),
+    };
+    const customerId = p.customer && !declined ? this.creditCustomer(merchant.id, p.customer, p.amount, at) : undefined;
+    if (customerId) payment.links = [...(payment.links ?? []), { label: `Customer ${p.customer ?? ""}`.trim(), screenId: "ZP-COM-001", recordId: customerId }];
+    s.data.recordTestPayment?.(payment);
+    this.testPayments.unshift(payment);
+    this.recordEvent(merchant.id, declined ? "payment_intent.payment_failed" : authorized ? "payment_intent.amount_capturable_updated" : "payment_intent.succeeded", id, at);
+    // The screens read their own copy of the fixtures (e.g. refund checks): keep it in step.
+    if (!this.base.payments.some((x) => x.id === id)) this.base.payments.unshift(payment);
+    return payment;
+  }
+
+  /**
+   * Create Payment → "Pay with test card": one TEST card payment for a payment
+   * intent. The caller (SandboxService) has checked the intent and the card
+   * number. Card 4000 0000 0000 0259 succeeds and then opens a dispute.
+   */
+  payWithTestCard(s: Services, ctx: CallContext, input: { merchantId: string; amount: Money; card: TestCard; intentId: string; orderRef: string; capture: "automatic" | "manual" }) {
+    const merchant = allMerchants().find((m) => m.id === input.merchantId);
+    if (!merchant || ctx.principal.environment !== "TEST") throw errors.liveUnavailable();
+    const blocked = this.cardBlocked(merchant.id);
+    if (blocked) throw new AppError(409, "INVALID_STATE", "Card payments are not enabled", blocked);
+    const at = new Date(s.now()).toISOString();
+    const payment = this.addTestPayment(s, merchant, { amount: input.amount, card: input.card, capture: input.capture,
+      source: `payment intent ${input.intentId} (order ${input.orderRef || "—"})` }, at);
+    let disputeId: string | undefined;
+    if (input.card.outcome === "disputed" && payment.status === "SUCCEEDED") {
+      const seq = (this.created.get("ZP-BRW-008") ?? 0) + 1;
+      this.created.set("ZP-BRW-008", seq);
+      disputeId = `dp_new_${seq}`;
+      const d = disputeRecord({ id: disputeId, paymentId: payment.id, amount: input.amount, merchant: merchant.displayName, at,
+        tenantId: merchant.tenantId, merchantId: merchant.id, legalEntityId: merchant.legalEntityId });
+      this.records.set("ZP-BRW-008", [d, ...(this.records.get("ZP-BRW-008") ?? [])]);
+      this.touched.add(`ZP-BRW-008 ${d.id}`);
+      this.notePayment(s, { paymentId: payment.id, type: "dispute.opened", note: "The customer's bank opened a dispute: product not received (TEST card 0259)." }, at);
+      this.recordEvent(merchant.id, "charge.dispute.created", disputeId, at);
+    }
+    this.onChange?.();
+    s.audit.append({ ...auditActor(ctx), action: "sandbox.payment_intent.confirm", outcome: "SUCCEEDED", resource: { type: "payment", id: payment.id },
+      detail: { status: payment.status, card: `${input.card.brand} ${input.card.last4}`, ...(disputeId ? { dispute: disputeId } : {}) } });
+    return { payment, disputeId };
+  }
+
+  /**
+   * TEST only: records a Stripe-style event in Developers → Events (ZP-STR-032)
+   * and "delivers" it to the merchant's first webhook endpoint that listens for
+   * it (Developer Hub, ZP-BRW-013). Nothing is sent over the internet: an ACTIVE
+   * endpoint counts as 200 OK, a FAILING one as a failed delivery to resend.
+   */
+  /** TEST API: records an event (e.g. checkout.session.completed) for a merchant, as recordEvent does. */
+  recordTestEvent(merchantId: string, type: string, resource: string, at: string): void {
+    this.recordEvent(merchantId, type, resource, at);
+    this.onChange?.();
+  }
+
+  private recordEvent(merchantId: string, type: string, resource: string, at: string): void {
+    const m = allMerchants().find((x) => x.id === merchantId);
+    if (!m) return;
+    const endpoint = this.rawRows("ZP-BRW-013").find((e) => e.merchantId === m.id && e.fields.kind === "Webhook endpoint"
+      && (e.status === "ACTIVE" || e.status === "FAILING") && listensFor(e.fields.scopes, type));
+    const seq = (this.created.get("ZP-STR-032") ?? 0) + 1;
+    this.created.set("ZP-STR-032", seq);
+    const status = !endpoint ? "NO_ENDPOINT" : endpoint.status === "FAILING" ? "FAILED" : "DELIVERED";
+    const r: ScreenRecord = {
+      id: `evt_new_${seq}`, status, version: 1, tenantId: m.tenantId, merchantId: m.id, legalEntityId: m.legalEntityId, environment: "TEST",
+      fields: { merchant: m.displayName, type, resource,
+        delivered: !endpoint ? "Not sent: no webhook endpoint listens for this event" : status === "FAILED" ? "500 from endpoint (TEST)" : "200 OK (TEST, not sent)",
+        endpoint: endpoint ? String(endpoint.fields.value) : "—" },
+      timeline: [{ at, event: `${type} recorded${endpoint ? ` for ${String(endpoint.fields.value)}; nothing sent over the internet` : ""}`, actor: "event relay (TEST)" }],
+      updatedAt: at,
+    };
+    this.records.set("ZP-STR-032", [r, ...(this.records.get("ZP-STR-032") ?? [])]);
+    this.touched.add(`ZP-STR-032 ${r.id}`);
+  }
+
+  /**
+   * Why a merchant may not take card payments now, or null. Applies to merchants
+   * onboarded in the console (approved KYB applications): they need an ACTIVE
+   * card capability on ZP-BRW-003. The original fixture merchants are unchanged.
+   */
+  cardBlocked(merchantId: string): string | null {
+    if (!merchantId.startsWith(ONBOARDED_PREFIX)) return null;
+    const active = this.rawRows("ZP-BRW-003").some((c) => c.merchantId === merchantId && c.fields.method === "card" && c.status === "ACTIVE");
+    if (active) return null;
+    const name = allMerchants().find((m) => m.id === merchantId)?.displayName ?? merchantId;
+    return `Card payments are not enabled for ${name}. Activate its card capability in Merchants → Merchant Capabilities first.`;
+  }
+
+  /** Adds one payment to a named customer's count and total spent; creates the customer if new. Returns the customer id. */
+  private creditCustomer(merchantId: string, name: string, amount: Money, at: string): string | undefined {
+    const rows = this.records.get("ZP-COM-001") ?? [];
+    const key = name.trim().toLowerCase();
+    let c = rows.find((x) => x.merchantId === merchantId && String(x.fields.name).trim().toLowerCase() === key);
+    const merchant = allMerchants().find((m) => m.id === merchantId);
+    if (!merchant) return undefined;
+    if (!c) {
+      const seq = (this.created.get("ZP-COM-001") ?? 0) + 1;
+      this.created.set("ZP-COM-001", seq);
+      c = {
+        id: `cus_${merchantId.slice(4)}_n${seq}`, status: "ACTIVE", version: 1, tenantId: merchant.tenantId, merchantId, legalEntityId: merchant.legalEntityId, environment: "TEST",
+        fields: { name: name.trim(), email: "—", merchant: merchant.displayName, country: country(merchant.legalEntityId), currency: amount.currency,
+          payments: 0, totalSpent: money(0, amount.currency), created: at.slice(0, 10), note: "—" },
+        timeline: [{ at, event: "Customer created from a payment", actor: "console simulation" }], updatedAt: at,
+      };
+      this.records.set("ZP-COM-001", [c, ...rows]);
+    }
+    const total = c.fields.totalSpent as Money | undefined;
+    // Totals are kept per currency: a payment in another currency counts but is not added to the total.
+    const sameCurrency = !total || total.currency === amount.currency;
+    c.fields = { ...c.fields, payments: Number(c.fields.payments ?? 0) + 1,
+      ...(sameCurrency ? { totalSpent: money(BigInt(total?.minor ?? "0") + BigInt(amount.minor), amount.currency) } : {}) };
+    c.version += 1;
+    c.updatedAt = at;
+    c.timeline = [...c.timeline, { at, event: `Payment of ${amount.minor} ${amount.currency} (minor units) recorded`, actor: "console simulation" }];
+    this.touched.add(`ZP-COM-001 ${c.id}`);
+    return c.id;
+  }
+
+  /** TEST only: adds an evidence entry to an existing payment's timeline (Transactions detail). */
+  private notePayment(s: Services, n: { paymentId: string; type: string; note: string }, at: string): void {
+    const p = s.data.payments("TEST").find((x) => x.id === n.paymentId);
+    if (!p) return;
+    p.timeline = [...p.timeline, { at, type: n.type, status: p.status, source: "console", provenance: "internal_record", note: n.note }];
+    p.updatedAt = at;
+  }
+
+  /** A secret shown once on the API Keys screen: keep its digest (a roll replaces the old one, so the old secret stops working). */
+  private rememberKey(screenId: string, r: ScreenRecord, once: string | undefined): void {
+    if (screenId === API_KEYS && once && r.environment === "TEST") this.keyDigests.set(r.id, digestOf(once));
+  }
+
+  /**
+   * TEST API: the ACTIVE key whose secret is `secret`, or null. Publishable keys
+   * never match (they are not secret). Updates the key's "last used" date.
+   */
+  apiKey(secret: string, now: number): ApiKeyMatch | null {
+    if (!/^(sk|rk)_test_[A-Za-z0-9]{8,64}$/.test(secret)) return null;
+    const want = Buffer.from(digestOf(secret), "hex");
+    let keyId: string | undefined;
+    for (const [id, d] of this.keyDigests) if (timingSafeEqual(Buffer.from(d, "hex"), want)) keyId = id;
+    const r = keyId ? this.rawRows(API_KEYS).find((x) => x.id === keyId) : undefined;
+    if (!r || r.status !== "ACTIVE" || r.environment !== "TEST" || !r.merchantId) return null;
+    const merchant = allMerchants().find((m) => m.id === r.merchantId);
+    if (!merchant) return null;
+    const today = new Date(now).toISOString().slice(0, 10);
+    if (r.fields.lastUsed !== today) {
+      r.fields = { ...r.fields, lastUsed: today };
+      this.touched.add(`${API_KEYS} ${r.id}`);
+      this.onChange?.();
+    }
+    const restricted = secret.startsWith("rk_") ? { permission: String(r.fields.permissions ?? "") } : undefined;
+    return { keyId: r.id, name: String(r.fields.name ?? r.id), merchant, ...(restricted ? { restricted } : {}) };
+  }
+
+  /**
+   * TEST API: one line in Developers → Logs (ZP-STR-033) for a call made with a
+   * merchant's key. Method, path, response code, key and error message only:
+   * never the request body (it may hold a card number) or the key's secret.
+   */
+  recordApiRequest(e: { merchantId: string; keyId: string; keyName: string; method: string; path: string; code: number; error?: string; requestId: string; at: string }): void {
+    const m = allMerchants().find((x) => x.id === e.merchantId);
+    if (!m) return;
+    const seq = (this.created.get(REQUEST_LOGS) ?? 0) + 1;
+    this.created.set(REQUEST_LOGS, seq);
+    const ok = e.code < 400;
+    const r: ScreenRecord = {
+      id: `req_new_${seq}`, status: ok ? "SUCCEEDED" : "FAILED", version: 1, tenantId: m.tenantId, merchantId: m.id, legalEntityId: m.legalEntityId, environment: "TEST",
+      fields: { merchant: m.displayName, method: e.method, path: e.path.slice(0, 120), code: String(e.code), key: `${e.keyName} (${e.keyId})`,
+        error: e.error ? e.error.slice(0, 200) : "—", requestId: e.requestId },
+      timeline: [{ at: e.at, event: `${e.method} ${e.path.slice(0, 120)} → ${e.code}`, actor: `API key ${e.keyName} (TEST)`, ...(e.error ? { note: e.error.slice(0, 200) } : {}) }],
+      updatedAt: e.at,
+    };
+    const rows = [r, ...(this.records.get(REQUEST_LOGS) ?? [])];
+    const fromApi = rows.filter((x) => x.id.startsWith("req_new_"));
+    const drop = new Set(fromApi.slice(MAX_API_LOGS).map((x) => x.id));
+    for (const id of drop) this.touched.delete(`${REQUEST_LOGS} ${id}`);
+    this.records.set(REQUEST_LOGS, drop.size ? rows.filter((x) => !drop.has(x.id)) : rows);
+    this.touched.add(`${REQUEST_LOGS} ${r.id}`);
+    this.onChange?.();
+  }
+
+  /** TEST state to save: see TestStateSnapshot. */
+  snapshot(now: number): TestStateSnapshot {
+    const records: Record<string, ScreenRecord[]> = {};
+    for (const [screenId, rows] of this.records) {
+      const kept = rows.filter((r) => this.touched.has(`${screenId} ${r.id}`));
+      if (kept.length) records[screenId] = kept;
+    }
+    return { version: 1, savedAt: new Date(now).toISOString(), merchants: onboardedMerchants(),
+      payments: this.testPayments, records, created: Object.fromEntries(this.created), apiKeyDigests: Object.fromEntries(this.keyDigests) };
+  }
+
+  /**
+   * Puts saved TEST state back after a restart: onboarded merchants first, then
+   * simulated payments (in Transactions and in the screens' copy), then records.
+   * A saved record replaces the generated one with the same id; others are added.
+   */
+  restore(snap: TestStateSnapshot, data: ConsoleDataSource): void {
+    if (snap.version !== 1) return;
+    for (const m of snap.merchants) registerTestMerchant(m);
+    for (const p of [...snap.payments].reverse()) {
+      if (p.environment !== "TEST") continue;
+      data.recordTestPayment?.(p);
+      if (!this.base.payments.some((x) => x.id === p.id)) this.base.payments.unshift(p);
+      this.testPayments.unshift(p);
+    }
+    for (const [screenId, saved] of Object.entries(snap.records)) {
+      if (!this.defs.has(screenId)) continue;
+      const rows = this.records.get(screenId) ?? [];
+      const byId = new Map(saved.map((r) => [r.id, r]));
+      const replaced = rows.map((r) => byId.get(r.id) ?? r);
+      const added = saved.filter((r) => !rows.some((x) => x.id === r.id));
+      this.records.set(screenId, [...added, ...replaced]);
+      for (const r of saved) this.touched.add(`${screenId} ${r.id}`);
+    }
+    for (const [screenId, n] of Object.entries(snap.created)) this.created.set(screenId, Math.max(this.created.get(screenId) ?? 0, n));
+    for (const [keyId, d] of Object.entries(snap.apiKeyDigests ?? {})) if (/^[a-f0-9]{64}$/.test(d)) this.keyDigests.set(keyId, d);
   }
 
   /** Records the caller may act on now: the basis for notifications. */
@@ -275,3 +660,17 @@ export class ScreenStore {
     return out;
   }
 }
+
+/** Endpoint subscriptions (Developer Hub "Events to send") → the Stripe event types they receive. */
+const SUBSCRIPTION: Record<string, string> = {
+  "payment_intent.succeeded": "payment.captured",
+  "payment_intent.payment_failed": "payment.failed",
+  "charge.refunded": "refund.succeeded",
+};
+function listensFor(scopes: unknown, type: string): boolean {
+  const list = Array.isArray(scopes) ? scopes.map(String) : [];
+  return list.includes("All payment events") || list.includes(SUBSCRIPTION[type] ?? type);
+}
+
+const TEST_CARD_OK = TEST_CARDS["4242424242424242"] as TestCard;
+const TEST_CARD_DECLINED = TEST_CARDS["4000000000000002"] as TestCard;

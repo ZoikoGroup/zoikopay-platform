@@ -10,6 +10,7 @@ deploy/compose/.env
 node_modules/
 frontend/dist/
 backend/dist/
+backend/.data/
 
 # Editors and local tool state
 .vscode/

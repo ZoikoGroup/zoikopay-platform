@@ -54,7 +54,8 @@ const request = (label: string, prefix: string, fields: CreateRule["fields"], bu
   status = "REQUIRES_APPROVAL"): CreateRule => ({
   label, deciders: MAKERS, source: `${label}: raised for approval by a second person. ${NOTICE}`, fields,
   build: ({ values, merchant, seq }) => ({ id: `${prefix}_${short(merchant)}_n${seq}`, status, fields: { merchant: merchant.displayName, ...build(values, merchant) },
-    event: status === "REQUIRES_APPROVAL" ? `${label} requested` : `${label}`, requested: status === "REQUIRES_APPROVAL" }),
+    // Anything waiting for a second person records its requester, so maker-checker applies.
+    event: status === "REQUIRES_APPROVAL" ? `${label} requested` : `${label}`, requested: status === "REQUIRES_APPROVAL" || status === "PENDING_VERIFICATION" }),
 });
 
 // ---------------------------------------------------------- Money movement
@@ -186,6 +187,12 @@ const financialConnections: ScreenDef = {
   summary: (rows) => [{ label: "Linked", value: count(rows, "ACTIVE") }, { label: "Disconnected", value: count(rows, "DISCONNECTED") }],
   actions: {
     disconnect: { label: "Disconnect", from: ["ACTIVE"], to: "DISCONNECTED", deciders: MAKERS, separation: false, reasonRequired: true, stepUp: false, quiet: true, source: "Unlinking a bank account: reason mandatory" },
+    // TEST: stands in for a micro-deposit or open-banking check. A second person confirms it.
+    verify: { label: "Verify bank account", from: ["PENDING_VERIFICATION"], to: "ACTIVE", deciders: CHECKERS, separation: true, reasonRequired: false, stepUp: false,
+      source: `Bank account verification: the person who linked it cannot verify it. ${NOTICE}`,
+      effect: (f) => ({ ...f, notice: "Verified (TEST). Payouts can now be sent to this account." }) },
+    reject_account: { label: "Reject bank account", from: ["PENDING_VERIFICATION"], to: "DISCONNECTED", deciders: CHECKERS, separation: true, reasonRequired: true, stepUp: false,
+      source: "Bank account verification: reason mandatory for refusal" },
   },
   create: request("Link bank account", "fca", [
     { key: "institution", label: "Bank name", type: "text", required: true },

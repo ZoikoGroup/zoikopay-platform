@@ -15,6 +15,38 @@ describe('reference dashboard permissions and evidence', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'Review Refunds' })).toBeNull();
   });
+  it('shows Stripe quick filters by role and sends the chosen one to the server', async () => {
+    const fetchMock = vi.fn(async (_url: string) => envelope({ items: [], total: 0, page: 1, pageSize: 25 }));vi.stubGlobal('fetch', fetchMock);
+    const chips = () => screen.getAllByRole('group', { name: 'Quick filter' })[0]!.querySelectorAll('button');
+    const { unmount } = render(withSession(<PaymentsWorkspace />, me(['area.payment_operations', 'payments.read']), '/payments?view=transactions'));
+    expect([...chips()].map((b) => b.textContent)).toEqual(['All', 'Succeeded', 'Failed', 'Uncaptured']);
+    fireEvent.click(screen.getByRole('button', { name: 'Uncaptured' }));
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('view=uncaptured'))).toBe(true));
+    unmount();
+    render(withSession(<PaymentsWorkspace />, me(['area.payment_operations', 'payments.read', 'area.refunds_disputes', 'risk.read']), '/payments?view=transactions'));
+    expect([...chips()].map((b) => b.textContent)).toEqual(['All', 'Succeeded', 'Refunded', 'Disputed', 'Failed', 'Uncaptured', 'Blocked']);
+  });
+  it('lists payments and money movements together in All activity, newest first, in the selected currency', async () => {
+    const gbp = (minor: string) => ({ minor, currency: 'GBP' });
+    const payment = { id: 'pi_test_1', merchantId: 'mer_a', merchantName: 'Alder Books', legalEntityId: 'cell_uk_01', environment: 'TEST', amountMinor: '1250', currency: 'GBP', status: 'SUCCEEDED', attemptStatus: 'x', createdAt: '2026-11-16T09:00:00Z', updatedAt: '2026-11-16T09:00:00Z', method: null, customerEmailMasked: 'a•••@x', risk: null, connector: 'mockpsp' };
+    const screens: Record<string, unknown[]> = {
+      'ZP-STR-010': [
+        { id: 'tu_new', status: 'SUCCEEDED', merchantId: 'mer_a', fields: { merchant: 'Alder Books', amount: gbp('800') }, updatedAt: '2026-11-17T09:00:00Z', actions: [] },
+        { id: 'tu_eur', status: 'SUCCEEDED', merchantId: 'mer_b', fields: { merchant: 'Kestrel EU', amount: { minor: '900', currency: 'EUR' } }, updatedAt: '2026-11-18T09:00:00Z', actions: [] },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = String(url);
+      if (u.includes('/payments')) return envelope({ items: [payment], total: 1, page: 1, pageSize: 100 });
+      return envelope({ summary: [], statuses: [], total: 0, items: screens[Object.keys(screens).find((id) => u.includes(id)) ?? ''] ?? [] });
+    }));
+    render(withSession(<PaymentsWorkspace />, me(['area.payment_operations', 'payments.read', 'area.finance']), '/payments?view=activity'));
+    expect(await screen.findByText('tu_new')).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
+    expect(rows[0]).toContain('Top-up');
+    expect(rows[1]).toContain('Payment');
+    expect(screen.queryByText('tu_eur')).toBeNull();
+  });
   it('sums settlement fields exactly in the selected currency and does not request unauthorized payouts', async () => {
     const fetchMock = vi.fn(async () => envelope({ summary: [], items: [
       { id: 'gbp', status: 'CLOSED', fields: { settlementCurrency: 'GBP', statementDate: '2026-11-17', bankReceived: { minor: '12345', currency: 'GBP' }, expectedNet: { minor: '12445', currency: 'GBP' }, residual: { minor: '100', currency: 'GBP' } }, updatedAt: '2026-11-17T10:00:00Z' },

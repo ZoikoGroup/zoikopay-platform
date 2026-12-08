@@ -1,11 +1,13 @@
-import { Activity, ArrowLeftRight, KeyRound, Lightbulb, PencilLine, X, ArrowRight, Banknote, BarChart3, CheckCircle2, CircleAlert, Clock3, Code2, CreditCard, FileCheck2, Globe2, Info, Layers3, ListChecks, PlusCircle, ShieldCheck, TriangleAlert, Undo2, Wallet, Webhook, Zap } from 'lucide-react';
+import { Activity, ArrowLeftRight, Copy, KeyRound, Lightbulb, PencilLine, X, ArrowRight, Banknote, BarChart3, CheckCircle2, CircleAlert, Clock3, Code2, CreditCard, FileCheck2, Globe2, Info, Layers3, ListChecks, PlusCircle, ShieldCheck, TriangleAlert, Undo2, Wallet, Webhook, Zap } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Card } from '../components/Card';
 import { FieldDisplay } from '../components/ScreenView';
 import { PaymentDrawer } from '../components/payments';
 import { TodayVsYesterday } from '../components/DemoExtras';
+import { TestWalkthrough } from '../components/TestWalkthrough';
 import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../components/States';
+import { showToast } from '../components/LocalDrafts';
 import { StatusBadge } from '../components/StatusBadge';
 import { useApi } from '../hooks/useApi';
 import { useSession } from '../hooks/useSession';
@@ -89,13 +91,18 @@ const TIPS: { key: string; title: string; text: string; to: string; label: strin
   { key: 'payouts', title: 'Review your payout schedule', text: 'Choose how often available funds are paid out to your bank.', to: '/money?screen=ZP-STR-014', label: 'Payout schedule', permission: 'area.finance' },
 ];
 
-/** Stripe home "API keys": the caller's keys, masked, from the Developer Hub screen. */
+/** Stripe home "API keys": the caller's active keys from the API Keys screen (ZP-STR-034). Secrets stay masked; publishable keys can be copied. */
 function ApiKeysCard({ rows, error }: { rows?: RecordView[]; error: boolean }) {
-  const keys = (rows ?? []).filter((row) => row.fields.kind === 'API key');
-  return <Card title={<span className="row"><KeyRound size={16} />API keys</span>} actions={<ReadMore to="/developers?screen=ZP-BRW-013">Go to API keys</ReadMore>}>
+  const keys = (rows ?? []).filter((row) => row.status === 'ACTIVE');
+  const copy = (token: string) => { void navigator.clipboard?.writeText(token).then(() => showToast('Publishable key copied')); };
+  return <Card title={<span className="row"><KeyRound size={16} />API keys</span>} actions={<ReadMore to="/workbench?screen=ZP-STR-034">Go to API keys</ReadMore>}>
     {error ? <p className="cc-panel-note">API keys could not be loaded.</p> : !rows ? <Skeleton height={60} /> : !keys.length ? <p className="cc-panel-note">No API keys in your scope.</p> :
-      <div>{keys.slice(0, 4).map((item) => <div key={item.id} className="key-row"><span><strong>{String(item.fields.name ?? 'Key')}</strong><small className="subtle" style={{ display: 'block' }}>{String(item.fields.merchant ?? '')}</small></span><span className="mono">{String(item.fields.value ?? '••••')}</span><StatusBadge status={item.status} /></div>)}</div>}
-    <p className="cc-panel-note">Secret keys are shown masked. A full key is shown once, when it is created.</p>
+      <div>{keys.slice(0, 4).map((item) => {
+        const token = String(item.fields.token ?? '••••');
+        const publishable = token.startsWith('pk_') && !token.includes('•');
+        return <div key={item.id} className="key-row"><span><strong>{String(item.fields.name ?? 'Key')}</strong><small className="subtle" style={{ display: 'block' }}>{String(item.fields.merchant ?? '')}</small></span><span className="mono">{token}</span>{publishable ? <button className="icon-btn" aria-label={'Copy ' + String(item.fields.name ?? 'key')} title="Copy" onClick={() => copy(token)}><Copy size={14} /></button> : <StatusBadge status={item.status} />}</div>;
+      })}</div>}
+    <p className="cc-panel-note">Secret keys are shown masked. A full key is shown once, when it is created or rolled.</p>
   </Card>;
 }
 
@@ -133,7 +140,7 @@ export function OverviewPage() {
   const topups = useApi(can('area.finance') ? (signal) => api.screen('ZP-STR-010', {}, signal) : null, 'cc-topups-' + key);
   const transfers = useApi(can('area.finance') ? (signal) => api.screen('ZP-STR-011', {}, signal) : null, 'cc-transfers-' + key);
   const recent = useApi((signal) => api.recentActivity(signal), 'cc-recent');
-  const devHub = useApi(can('area.developers') ? (signal) => api.screen('ZP-BRW-013', {}, signal) : null, 'cc-keys-' + key);
+  const devHub = useApi(can('area.developers') ? (signal) => api.screen('ZP-STR-034', {}, signal) : null, 'cc-keys-' + key);
   const [hidden, setHidden] = useState<string[]>(() => readList(HIDDEN_KEY));
   const [editing, setEditing] = useState(false);
   const show = (widget: WidgetKey) => !hidden.includes(widget);
@@ -182,6 +189,7 @@ export function OverviewPage() {
       <Figure label="Balance (Test)" value={!canSettlements ? '—' : closedBalance !== undefined ? formatMoney(closedBalance, selection.currency) : '—'} hint={!canSettlements ? 'Balance source is not connected' : incoming !== undefined ? 'Incoming ' + formatMoney(incoming, selection.currency) + ' · TEST statements' : 'Closed TEST statement batches'} icon={Wallet} />
     </div>
     {params.get('view') === 'activity' && <Card className="cc-feed" title="Activity Feed" actions={<button className="btn btn-sm" onClick={() => setParams({})}>Back to Dashboard</button>}>{recent.error ? <ErrorState error={recent.error} /> : <ul className="dash-list">{recent.data?.map((item) => <li key={item.id}><span><strong>{item.title}</strong><small>{formatRelative(item.at)}</small></span>{item.resource.type === 'payment' && can('payments.read') && <button className="btn btn-sm" onClick={() => setOpenedPayment(item.resource.id)}>Inspect</button>}</li>)}</ul>}</Card>}
+    {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
     {show('today') && <TodayVsYesterday />}
     {(show('keys') && can('area.developers')) || show('tips') ? <div className="cc-side-cards">{show('keys') && can('area.developers') && <ApiKeysCard rows={devHub.data?.items} error={!!devHub.error} />}{show('tips') && <Recommendations />}</div> : null}
     <div className="cc-grid">

@@ -16,6 +16,7 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
   { label: 'Command Center', items: [
     { label: 'Dashboard', to: '/', icon: House, permission: 'overview.view' },
     { label: 'Activity Feed', to: '/?view=activity', icon: Activity, permission: 'overview.view', badge: 'activity' },
+    { label: 'Test Walkthrough', to: '/?view=guide', icon: ListChecks, permission: 'overview.view' },
   ] },
   { label: 'Payments', items: [
     { label: 'Create Payment', to: '/payments?screen=ZP-BRW-004', icon: ArrowLeftRight, permission: 'area.payment_operations' },
@@ -55,6 +56,7 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
   { label: 'Reports & Analytics', items: [
     { label: 'Reports', to: '/reports', icon: BarChart3, permission: 'overview.view' },
     { label: 'Analytics & Insights', to: '/reports?view=performance', icon: ChartNoAxesCombined, permission: 'overview.view' },
+    { label: 'Balance Summary', to: '/reports?view=balance', icon: Wallet, permission: 'area.finance' },
     { label: 'Exports', to: '/reports?view=exports', icon: ArrowDownToLine, permission: 'overview.view' },
     { label: 'Reporting Tools', to: '/reporting', icon: ChartNoAxesCombined, permission: 'area.finance' },
     { label: 'Audit Trail', to: '/audits', icon: FileText, permission: 'area.audits' },

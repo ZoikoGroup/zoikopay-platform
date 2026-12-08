@@ -132,5 +132,12 @@ describe("refund from a payment (TEST fixtures)", () => {
     const done = await reviewer.post(`/api/v1/screens/ZP-BRW-008/records/${r.id}/actions/approve`).set("Origin", ORIGIN).send({ version: r.version });
     expect(done.status).toBe(200);
     expect(done.body.data.status).toBe("APPROVED");
+
+    // TEST: the approved refund now shows on the payment (Refunded view and its timeline).
+    expect(done.body.data.fields.refunded).toEqual({ minor: p.amountMinor, currency: p.currency });
+    const detail = (await request(t.app).get(`/api/v1/payments/${p.id}`).set("Cookie", ops)).body.data as { timeline: { type: string }[] };
+    expect(detail.timeline.some((e) => e.type === "refund.approved")).toBe(true);
+    const refunded = (await request(t.app).get("/api/v1/payments?view=refunded&pageSize=100").set("Cookie", ops)).body.data.items as Pay[];
+    expect(refunded.some((x) => x.id === p.id)).toBe(true);
   });
 });

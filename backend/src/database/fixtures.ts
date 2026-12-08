@@ -36,6 +36,35 @@ export const MERCHANTS: Merchant[] = [
   { id: "mer_kestrel_eu", tenantId: "ten_kestrel", legalEntityId: "cell_eu_01", displayName: "Kestrel Studio EU", currencies: ["EUR"], environment: "TEST" },
 ];
 
+/** Id prefix of merchants onboarded in the console (approved KYB applications). */
+export const ONBOARDED_PREFIX = "mer_new_";
+
+/** Merchants onboarded in the console (TEST). Kept apart from MERCHANTS, which seeds the fixtures. */
+const ONBOARDED: Merchant[] = [];
+
+/** Every merchant: the fixture merchants, then those onboarded in the console. Use for lookups. */
+export function allMerchants(): Merchant[] {
+  return [...MERCHANTS, ...ONBOARDED];
+}
+
+/** Merchants onboarded in the console, oldest first. */
+export function onboardedMerchants(): Merchant[] {
+  return [...ONBOARDED];
+}
+
+/**
+ * TEST only: adds a merchant onboarded in the console (an approved KYB
+ * application), so it can be picked in scope filters and create forms. Fixture
+ * generators keep using MERCHANTS only, so no sample data is invented for it.
+ */
+export function registerTestMerchant(m: Merchant): Merchant {
+  if (m.environment !== "TEST") throw new Error("Only TEST merchants can be onboarded in the console");
+  const existing = allMerchants().find((x) => x.id === m.id);
+  if (existing) return existing;
+  ONBOARDED.push(m);
+  return m;
+}
+
 const STATUS_WEIGHTS: [IntentStatus, number][] = [
   ["SUCCEEDED", 78], ["FAILED", 8], ["PROCESSING", 3], ["REQUIRES_CAPTURE", 3], ["CANCELED", 3],
   ["REQUIRES_CUSTOMER_ACTION", 2], ["EXPIRED", 1], ["PARTIALLY_CAPTURED", 1], ["REQUIRES_CONFIRMATION", 1],

@@ -4,16 +4,17 @@
  * customers, standalone 3DS, identity checks, business profiles, climate
  * contributions and company formation, for the TEST environment.
  *
- * DEVELOPMENT FIXTURES ONLY (ADR 0003). The console never creates or changes a
- * payment (backend/src/database/dataSource.ts: "it does not create payments"):
- * a completed checkout session or a simulated card tap is recorded on its own
- * screen only and does not appear as a payment in Transactions.
+ * DEVELOPMENT FIXTURES ONLY (ADR 0003). A simulated checkout payment (Payment or
+ * Subscription mode) adds a fictional SUCCEEDED TEST payment to Transactions
+ * (see dataSource.ts recordTestPayment). Setup mode saves a card only, so it
+ * adds none; a simulated card tap is recorded on its own screen only.
  */
 import { MERCHANTS } from "../database/fixtures.js";
 import type { Persona } from "../authorization/permissions.js";
 import type { Merchant } from "../types/domain.js";
 import { DAY, HOUR, count, iso, money, people, rng, scope } from "./fixtureKit.js";
-import type { ActionRule, CreateRule, ScreenDef, ScreenRecord } from "./types.js";
+import type { ActionRule, CreateRule, Money, ScreenDef, ScreenRecord } from "./types.js";
+import { disputeRecord } from "./testCards.js";
 
 const AREA = "area.payment_operations" as const;
 const MAKERS: Persona[] = ["MOPS", "MFIN", "POR"];
@@ -48,7 +49,33 @@ const checkout: ScreenDef = {
   ]),
   summary: (rows) => [{ label: "Open", value: count(rows, "OPEN") }, { label: "Completed", value: count(rows, "COMPLETE") }, { label: "Expired", value: count(rows, "EXPIRED") }],
   actions: {
-    simulate_payment: routine("Simulate customer payment", ["OPEN"], "COMPLETE", { effect: (f) => ({ ...f, notice: `Completed with a test card. ${NOT_A_PAYMENT}` }) }),
+    simulate_payment: routine("Simulate customer payment", ["OPEN"], "COMPLETE", {
+      source: "Completes the session with a test card and adds a TEST payment to Transactions (Setup mode: none). No money moves.",
+      effect: (f) => ({ ...f, notice: f.mode === "Setup" ? `Card saved with a test card. ${NOT_A_PAYMENT}` : "Completed with a test card. A TEST payment was added to Transactions; no money moves." }),
+      pays: (r) => (r.fields.mode === "Setup" ? null : { amount: r.fields.amount as Money, source: `checkout session ${r.id}` }) }),
+    // Test card 4000 0000 0000 0002: a FAILED payment is recorded and the session stays open for another try.
+    simulate_decline: routine("Simulate declined card", ["OPEN"], "OPEN", {
+      source: "Pays with test card 4000 0000 0000 0002, which is always declined. A FAILED TEST payment is added to Transactions; the session stays open. No money moves.",
+      guard: (r) => (r.fields.mode === "Setup" ? "Setup sessions take no payment." : null),
+      effect: (f) => ({ ...f, notice: "Last attempt declined (test card 4000 0000 0000 0002). The customer can try another card." }),
+      pays: (r) => ({ amount: r.fields.amount as Money, source: `checkout session ${r.id}`, declined: true }) }),
+    // Stripe test card 4000 0000 0000 0259: the customer's bank opens a dispute on the paid
+    // session's payment. The case appears in Refunds & Disputes; the amount is held.
+    simulate_dispute: routine("Simulate customer dispute", ["COMPLETE"], "COMPLETE", {
+      quiet: false,
+      guard: (r) => (!r.fields.paymentId ? "This session has no payment to dispute." : r.fields.disputeId ? "This payment is already disputed." : null),
+      source: "Opens a TEST dispute (reason: product not received) on this session's payment, as the customer's bank would. No money moves.",
+      effect: (f) => ({ ...f, notice: "The customer disputed this payment (TEST). Answer it in Refunds & Disputes." }),
+      emits: (r, { at, seq }) => {
+        const amount = r.fields.amount as Money;
+        const paymentId = String(r.fields.paymentId);
+        const id = `dp_new_${seq("ZP-BRW-008")}`;
+        r.fields = { ...r.fields, disputeId: id };
+        return [{ screenId: "ZP-BRW-008", record: disputeRecord({ id, paymentId, amount, merchant: String(r.fields.merchant ?? ""), at,
+          tenantId: r.tenantId, merchantId: r.merchantId, legalEntityId: r.legalEntityId }) }];
+      },
+      notesPayment: (r) => ({ paymentId: String(r.fields.paymentId), type: "dispute.opened", note: "The customer's bank opened a dispute: product not received (TEST)." }),
+      event: (r) => ({ type: "charge.dispute.created", resource: String(r.fields.disputeId ?? "") }) }),
     expire: routine("Expire session", ["OPEN"], "EXPIRED"),
   },
   create: make("Create checkout session", "cs", "OPEN", [
