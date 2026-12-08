@@ -89,7 +89,11 @@ export class ScreenStore {
   /** Called after every change, e.g. to save the snapshot to disk. */
   onChange?: () => void;
 
-  constructor(private readonly base: FixtureDataset, now: number) {
+  /**
+   * @param soloLimitMinor TEST only, Stripe-like: a requester may finish their own
+   * money request alone when its amount is at most this (minor units). 0: never.
+   */
+  constructor(private readonly base: FixtureDataset, now: number, private readonly soloLimitMinor = 0) {
     for (const d of SCREEN_DEFS) this.records.set(d.id, d.generate({ now, base }));
   }
 
@@ -132,11 +136,25 @@ export class ScreenStore {
     return !r.legalEntityId || p.scope.legalEntityIds.includes(r.legalEntityId);
   }
 
+  /**
+   * TEST only, Stripe-like: the caller requested this money record and its amount
+   * is within the single-person limit, so they may finish it alone (approve,
+   * reject, simulate the bank or card step). Records without an amount (KYB,
+   * bank account checks, capabilities) never qualify: they keep two people.
+   */
+  private solo(p: Principal, r: ScreenRecord): boolean {
+    if (this.soloLimitMinor <= 0 || r.environment !== "TEST" || !r.requestedBySub || r.requestedBySub !== p.sub) return false;
+    const amount = r.fields.amount as Partial<Money> | undefined;
+    if (!amount || typeof amount.minor !== "string" || !/^\d{1,18}$/.test(amount.minor)) return false;
+    return BigInt(amount.minor) <= BigInt(this.soloLimitMinor);
+  }
+
   /** Why the caller may not perform the action on this record, or null when allowed. */
   private check(p: Principal, rule: ActionRule, r: ScreenRecord): AppError | null {
-    if (!rule.deciders.some((x) => p.personas.includes(x))) return new AppError(403, "FORBIDDEN", "Not permitted", "Your role cannot perform this action.");
+    const solo = this.solo(p, r);
+    if (!solo && !rule.deciders.some((x) => p.personas.includes(x))) return new AppError(403, "FORBIDDEN", "Not permitted", "Your role cannot perform this action.");
     if (!rule.from.includes(r.status)) return new AppError(409, "INVALID_STATE", "Action not available", `Not available while the record is ${r.status}.`);
-    if (rule.separation && r.requestedBySub === p.sub) {
+    if (rule.separation && r.requestedBySub === p.sub && !solo) {
       return new AppError(403, "SELF_APPROVAL_PROHIBITED", "You raised this request", "An independent person must decide it (requester cannot final-approve).");
     }
     const g = rule.guard?.(r);
@@ -294,15 +312,19 @@ export class ScreenStore {
     if (action === "simulate") r.fields = { ...r.fields, simulation: `Deterministic: 1,000 sample intents → mockpsp 100%, 0 unroutable (run ${at})` };
     r.version += 1;
     r.updatedAt = at;
-    r.timeline = [...r.timeline, { at, event: rule.label, actor: ctx.principal.displayName, ...(input.reason ? { note: input.reason.trim() } : {}) }];
+    const solo = this.solo(ctx.principal, r);
+    const soloNote = solo && (rule.separation || !rule.deciders.some((x) => ctx.principal.personas.includes(x)))
+      ? "Done by the requester alone: amount within the TEST single-person limit" : undefined;
+    const note = [input.reason?.trim(), soloNote].filter(Boolean).join(" · ");
+    r.timeline = [...r.timeline, { at, event: rule.label, actor: ctx.principal.displayName, ...(note ? { note } : {}) }];
     const spec = rule.pays?.(r);
     if (spec) {
       const paid = this.recordTestPayment(s, id, r, spec, at);
       r.fields = { ...r.fields, paymentId: paid.id };
       r.timeline = [...r.timeline, { at, event: spec.declined ? `TEST payment ${paid.id} declined (test card 4000 0000 0000 0002)` : `TEST payment ${paid.id} added to Transactions`, actor: "console simulation" }];
     }
-    const note = rule.notesPayment?.(r);
-    if (note) this.notePayment(s, note, at);
+    const paymentNote = rule.notesPayment?.(r);
+    if (paymentNote) this.notePayment(s, paymentNote, at);
     const seq = (screenId: string) => { const n = (this.created.get(screenId) ?? 0) + 1; this.created.set(screenId, n); return n; };
     const emitted = rule.emits?.(r, { at, actor: ctx.principal.displayName, seq }) ?? [];
     for (const e of emitted) {
@@ -314,7 +336,7 @@ export class ScreenStore {
     if (ev && r.merchantId) this.recordEvent(r.merchantId, ev.type, ev.resource, at);
     this.onChange?.();
     s.audit.append({ ...auditActor(ctx), action: audit, outcome: "SUCCEEDED", resource: { type: id, id: recordId },
-      detail: { to: r.status, version: input.version, stepUp: rule.stepUp, ...(emitted.length ? { emitted: emitted.map((e) => `${e.screenId}:${e.record.id}`).join(",") } : {}) } });
+      detail: { to: r.status, version: input.version, stepUp: rule.stepUp, ...(soloNote ? { solo: true } : {}), ...(emitted.length ? { emitted: emitted.map((e) => `${e.screenId}:${e.record.id}`).join(",") } : {}) } });
     return { ...this.view(s, ctx, d, r, true), ...(once ? { revealOnce: once } : {}) };
   }
 

@@ -24,6 +24,7 @@ export const testConfig: Config = {
   sessionSecret: SECRET,
   goServices: [],
   dataSource: "fixtures",
+  soloApprovalLimitMinor: 0, // two people for every approval; solo.test.ts turns the TEST limit on
 };
 
 /** Accepts every directory user with PASSWORD; records logouts. */

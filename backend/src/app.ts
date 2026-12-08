@@ -45,7 +45,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   const services: Services = {
     data: deps.data ?? new FixtureDataSource(startedAt),
     // Same seed and start time as the data source, so screens and dashboard agree.
-    screens: new ScreenStore(generateFixtures(startedAt), startedAt),
+    screens: new ScreenStore(generateFixtures(startedAt), startedAt, config.soloApprovalLimitMinor),
     audit: new AuditLog(() => new Date(now())),
     directory: deps.directory ?? access,
     access,
