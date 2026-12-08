@@ -101,13 +101,14 @@ export function publicApiRoutes(s: Services): Router {
   });
 
   // Every route below needs a valid TEST secret or restricted key.
-  r.use((req: KeyedRequest, _res: Response, next: NextFunction) => {
+  r.use((req: KeyedRequest, res: Response, next: NextFunction) => {
     const secret = bearerSecret(req);
     if (!secret) return next(keyError("Send your secret key as `Authorization: Bearer sk_test_…`."));
     if (secret.startsWith("pk_")) return next(keyError("Publishable keys cannot call this API. Use your secret key (sk_test_…)."));
     if (/^(sk|rk)_live_/.test(secret)) return next(keyError("Live keys are not accepted. This is the TEST API."));
     const k = s.screens.apiKey(secret, s.now());
     if (!k) return next(keyError("Unknown, rolled or revoked key. In Developers → API keys, click “Roll key” to get a secret you can use, and copy it when it is shown."));
+    logRequest(s, req, res, k);
     if (k.restricted && req.method !== "GET") return next(new AppError(403, "API_KEY_PERMISSION", "This restricted key cannot make changes", `It has “${k.restricted.permission}”. Use a secret key for POST requests.`));
     if (k.restricted && !/read/i.test(k.restricted.permission)) return next(new AppError(403, "API_KEY_PERMISSION", "This restricted key cannot read payments", `It has “${k.restricted.permission}”.`));
     req.apiKey = k;
@@ -174,6 +175,26 @@ export function publicApiRoutes(s: Services): Router {
   });
 
   return r;
+}
+
+/**
+ * Adds one line to Developers → Logs when the response is sent: method, path,
+ * status and, for errors, the problem's detail. Never the body or the secret.
+ */
+function logRequest(s: Services, req: Request, res: Response, k: ApiKeyMatch): void {
+  let error: string | undefined;
+  const json = res.json.bind(res);
+  res.json = (body: unknown) => {
+    if (res.statusCode >= 400 && body && typeof body === "object") {
+      const b = body as { title?: unknown; detail?: unknown };
+      error = [b.title, b.detail].filter((x): x is string => typeof x === "string").join(": ") || undefined;
+    }
+    return json(body);
+  };
+  res.on("finish", () => {
+    s.screens.recordApiRequest({ merchantId: k.merchant.id, keyId: k.keyId, keyName: k.name, method: req.method, path: `${req.baseUrl}${req.path}`,
+      code: res.statusCode, ...(error ? { error } : {}), requestId: req.requestId, at: new Date(s.now()).toISOString() });
+  });
 }
 
 function refundObject(id: string, status: string, f: Record<string, unknown>) {

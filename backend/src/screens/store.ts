@@ -85,6 +85,9 @@ export interface ApiKeyMatch {
 }
 
 const API_KEYS = "ZP-STR-034";
+const REQUEST_LOGS = "ZP-STR-033";
+/** Request logs kept from the TEST API (newest first); older ones are dropped. */
+const MAX_API_LOGS = 500;
 const digestOf = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
 
 /**
@@ -553,6 +556,33 @@ export class ScreenStore {
     }
     const restricted = secret.startsWith("rk_") ? { permission: String(r.fields.permissions ?? "") } : undefined;
     return { keyId: r.id, name: String(r.fields.name ?? r.id), merchant, ...(restricted ? { restricted } : {}) };
+  }
+
+  /**
+   * TEST API: one line in Developers → Logs (ZP-STR-033) for a call made with a
+   * merchant's key. Method, path, response code, key and error message only:
+   * never the request body (it may hold a card number) or the key's secret.
+   */
+  recordApiRequest(e: { merchantId: string; keyId: string; keyName: string; method: string; path: string; code: number; error?: string; requestId: string; at: string }): void {
+    const m = allMerchants().find((x) => x.id === e.merchantId);
+    if (!m) return;
+    const seq = (this.created.get(REQUEST_LOGS) ?? 0) + 1;
+    this.created.set(REQUEST_LOGS, seq);
+    const ok = e.code < 400;
+    const r: ScreenRecord = {
+      id: `req_new_${seq}`, status: ok ? "SUCCEEDED" : "FAILED", version: 1, tenantId: m.tenantId, merchantId: m.id, legalEntityId: m.legalEntityId, environment: "TEST",
+      fields: { merchant: m.displayName, method: e.method, path: e.path.slice(0, 120), code: String(e.code), key: `${e.keyName} (${e.keyId})`,
+        error: e.error ? e.error.slice(0, 200) : "—", requestId: e.requestId },
+      timeline: [{ at: e.at, event: `${e.method} ${e.path.slice(0, 120)} → ${e.code}`, actor: `API key ${e.keyName} (TEST)`, ...(e.error ? { note: e.error.slice(0, 200) } : {}) }],
+      updatedAt: e.at,
+    };
+    const rows = [r, ...(this.records.get(REQUEST_LOGS) ?? [])];
+    const fromApi = rows.filter((x) => x.id.startsWith("req_new_"));
+    const drop = new Set(fromApi.slice(MAX_API_LOGS).map((x) => x.id));
+    for (const id of drop) this.touched.delete(`${REQUEST_LOGS} ${id}`);
+    this.records.set(REQUEST_LOGS, drop.size ? rows.filter((x) => !drop.has(x.id)) : rows);
+    this.touched.add(`${REQUEST_LOGS} ${r.id}`);
+    this.onChange?.();
   }
 
   /** TEST state to save: see TestStateSnapshot. */

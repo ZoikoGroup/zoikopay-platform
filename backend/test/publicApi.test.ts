@@ -101,6 +101,35 @@ describe("TEST API with sk_test_ keys (Stripe-like)", () => {
     expect(write.body.code).toBe("API_KEY_PERMISSION");
   });
 
+  it("shows each keyed call in Developers → Logs, errors included, without bodies or secrets", async () => {
+    const t = makeTestApp();
+    const dev = await developer(t);
+    const { secret, keyId } = await rollSecret(t, dev);
+    const auth = { Authorization: `Bearer ${secret}` };
+    const made = await request(t.app).post("/v1/payment_intents").set(auth).send({ amount_minor: "700" });
+    await request(t.app).post(`/v1/payment_intents/${made.body.id}/confirm`).set(auth).send({ card_number: "4242 4242 4242 4242" });
+    const bad = await request(t.app).post("/v1/payment_intents").set(auth).send({ amount_minor: "-1" });
+    expect(bad.status).toBe(400);
+
+    const logs = ((await dev.get("/api/v1/screens/ZP-STR-033")).body.data.items as Row[]).filter((r) => r.id.startsWith("req_new_"));
+    expect(logs.map((r) => [r.fields.method, r.fields.path, r.fields.code])).toEqual([
+      ["POST", "/v1/payment_intents", "400"],
+      ["POST", `/v1/payment_intents/${made.body.id}/confirm`, "200"],
+      ["POST", "/v1/payment_intents", "201"],
+    ]);
+    expect(logs[0]?.status).toBe("FAILED");
+    expect(String(logs[0]?.fields.error)).toMatch(/Invalid request/);
+    expect(String(logs[1]?.fields.key)).toContain(keyId);
+    const all = JSON.stringify(t.services.screens.rawRows("ZP-STR-033"));
+    expect(all).not.toContain("4242 4242 4242 4242");
+    expect(all).not.toContain("4242424242424242");
+    expect(all).not.toContain(secret);
+
+    // Calls without a known key belong to no merchant and are not logged.
+    await request(t.app).get("/v1/payment_intents").set("Authorization", "Bearer sk_test_unknownKey12345678");
+    expect(t.services.screens.rawRows("ZP-STR-033").filter((r) => r.id.startsWith("req_new_"))).toHaveLength(3);
+  });
+
   it("is not served in production", async () => {
     const t = makeTestApp({ config: { production: true } });
     expect((await request(t.app).get("/v1/payment_intents").set("Authorization", "Bearer sk_test_whatever12345")).status).toBe(404);
