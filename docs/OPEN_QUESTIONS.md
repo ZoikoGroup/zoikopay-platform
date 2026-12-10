@@ -49,6 +49,7 @@ also still open.
 | Q38 | Where does the business audit log live, and how do other deployables write to it? (Raised as question 9 of the authentication plan; not the same as Q9 above, which is about the S3 evidence store) | ADR 0005 §6 "Business audit belongs to governance"; 03-03 `evidence-audit` in D; 03-05 §14; 04-06 has no audit event | **Decided, lead said choose the best place (2026-11-25).** Answered item by item in [Q38 decisions](#q38-decisions-2026-11-25-audit-log) below | Plan step 7 | Security, Compliance |
 | Q39 | How does the admin console get roles and scope from merchant.memberships instead of its in-memory list, and what happens to its TEST data, cell scope, staff users and the Access screen, which the specs do not cover? | 03-05 §11.2; 02-02 §2.3, WF-002; ADR 0003; Q36 36.1, 36.17, 36.19 | **Decided by default, pending lead review (2026-11-26).** Items 39.1–39.3 were chosen by the developer from options; the rest follow the safest option. Answered item by item in [Q39 decisions](#q39-decisions-2026-11-26-console-roles-from-memberships) below | Plan step 8 | Security, Product, API Council |
 | Q40 | How do owners invite people and grant, approve and revoke their roles (02-02 WF-002, TENANT.USERS.INVITE, TENANT.ROLE.GRANT, TENANT.ROLE.REVOKE), where the specs leave the API, states, lifetimes, delivery and owner lifecycle open, and 02-02 JRN-03 conflicts with maker ≠ member? | 02-02 §2.4, §3, §6.1, §6.3, WF-002, JRN-01, JRN-03, AT-012–AT-022; 03-05 §9.2, §13.1, §14; Q36 36.10–36.15 | **Decided by default, pending lead review (2026-11-26).** Items 40.1–40.5 were chosen by the developer from options; the rest follow the safest option. Answered item by item, with what was left out, in [Q40 decisions](#q40-decisions-2026-11-26-grant-administration) below | Gap list item 3 | Security, Product, API Council |
+| Q41 | One sign-in page for every user (merchants and Zoiko staff): where is it hosted, how do create account, verify email, forgot password and step-up work, and what do the specs leave open (session length, MFA, SSO, legal links, brute-force values)? | 02-02 §2.4, ZP-PER-WF-001, §6.1; 03-05 §7.1, §7.2; ADR 0003; Q36 36.5, 36.10 | **Decided by default, pending lead review (2026-12-10).** Items 41.1–41.7 were chosen by the developer from options; the rest follow the safest option. Answered item by item in [Q41 decisions](#q41-decisions-2026-12-10-one-sign-in-page) below; ADR 0008 | Before production identity (Zoiko iD) | Security, Product, Legal |
 | Q25 | 02-02 §03 grants `PAYMENT.READ` only to MOWN, MOPS, MFIN, MVIEW, POR. Should Finance (PFIN), Reconciliation (PRECON) and Risk (PRISK) also open individual payment records, e.g. to investigate a reconciliation break or a risk alert? | 02-02 §03 register vs the roles' stated intent ("approve reconciliations", "review risk alerts") | Follow the register: these roles see counts (and amounts for PFIN/PRECON), the payout queue and settlement where their own register rows allow, but no payment records. Risk details on a payment need `RISK.CASE.READ` (PRISK, PCOMP, POR); payout counts need `PAYOUT.READ` (MFIN, PRECON, PFIN); settlement needs `LEDGER.READ` (MFIN, MVIEW, PRECON, PFIN). Pinned by `backend/test/dashboard.test.ts` | Console | Product, Security, Financial Engineering |
 | Q24 | Should Super Admin see the Overview dashboard? With aggregate-count access it could filter Overview to one merchant and see that merchant's fraud rate, success rate, settlement status and pending payouts | 03-05 §10.1 ("default dashboard shows service health, counts and redacted tenant metadata") vs 01-05 §07 Overview | No. Super Admin holds only `area.platform` and `health.view`, lands on the Super Admin page, and `/overview/*` returns 403. Platform counts follow the selected environment; LIVE returns 503 (ADR 0003) | Console | Security, Product |
 | Q18 | The §07 side rail lists 12 items, but 03-05 §10.1 gives Super Admin a coordination view (health, counts, redacted tenant metadata) and 02-02 WF-002 a role-administration screen; neither fits a §07 item | 01-05 §07 vs 03-05 §10.1 and 02-02 WF-002 | Add two items after the 12: "Access" (MOWN, PIAM, PSEC; `area.access`; WF-002) "Exceptional access" (PSUP, PSRE, PSEC; ADR 0004) and "Super Admin" (Super Admin only; `area.platform`; alongside the Overview dashboard) | Console | Product, Security |
@@ -205,6 +206,43 @@ decision follows; **Default** marks a choice where the specs are silent. Items
 | 40.L9 | Email delivery of invitations | BC-09 notifications |
 | 40.L10 | Wiring the console Access screen | A later piece (40.5) |
 | 40.L11 | Ending sessions when a grant is revoked (SESSION.REVOKE) | Gap list item 4; grants are re-read on every request already (36.19) |
+
+## Q41 decisions (2026-12-10): one sign-in page
+
+The console login was redesigned as one sign-in page for everyone, recorded in
+[ADR 0008](adr/0008-one-sign-in-page.md). Every item is **decided by default,
+pending lead review**. **Spec** marks text the decision follows; **Default**
+marks a choice where the specs are silent. Items 41.1 to 41.7 are the options
+the developer chose (2026-12-10).
+
+| # | Topic | Decision | Basis |
+|---|---|---|---|
+| 41.1 | Where the page lives | Zoiko iD's own page: a Keycloak login theme (`deploy/compose/keycloak/themes/zoikopay`), authorization code + PKCE through the BFF. The console never receives a password. The password grant and the `zoikopay-console-admin` service account are removed; one client remains. | **Default** (developer's choice); ADR 0008 |
+| 41.2 | Single sign-on buttons | Hidden until a provider is connected in Keycloak; then the theme lists it with no console change. A brokered identity grants nothing by itself. | **Spec:** 03-05 §7.1 "A group login/SCIM import does not grant payment permissions". **Default** (developer's choice) |
+| 41.3 | What people type | "Email or username" on one field; new accounts use their email as the username. Identity stays keyed on the verified (issuer, subject), never on the email. | **Spec:** 02-02 §6.1. **Default** (developer's choice) |
+| 41.4 | Verify email | Required before a new account can sign in. Local email goes to Mailpit (`http://localhost:8025`); SMTP is reachable only inside the compose network. | **Default** (developer's choice) |
+| 41.5 | Step-up | Redirect to Zoiko iD with `prompt=login`, `max_age=0` and the user's own `login_hint`. The callback must carry the same subject and a fresh `auth_time`; then 5 minutes, as before. Someone else's sign-in is refused and their Zoiko iD session ended. | **Spec:** 02-02 §2.4 fresh step-up. **Default** (developer's choice) |
+| 41.6 | Country on Create account | Not asked. Create account asks for email, full name and password only. | **Default** (developer's choice) |
+| 41.7 | Remember me | Remembers the **email only**, in that browser (`localStorage`); the session length does not change (Keycloak's own "remember me" is off). Longer sessions are Security's decision. | **Spec:** 02-02 §2.4 "target … established by Security". **Default** |
+| 41.8 | MFA | **Not switched on.** 02-02 §2.4 asks for strong MFA for privileged and financial approvals, assigned by risk assessment; 03-05 §7.2 makes phishing-resistant MFA preferred. Keycloak can add OTP or WebAuthn to the same page later without console changes. **This is a gap against 02-02 §2.4.** | **Spec:** 02-02 §2.4, 03-05 §7.2. **Default:** wait for Security's assurance decision |
+| 41.9 | Privacy and Terms links | Placeholders (`#`) in the footer of both pages until Legal publishes the pages. | **Default** |
+| 41.10 | New accounts | Have no grant and see "You don't have access yet" until an owner invites them or a role request is approved. | **Spec:** Q36 36.5, 36.10 |
+| 41.11 | Error wording | Sign-in and reset never say whether an account exists ("Email or password is incorrect."; "If an account exists…"). **Limit:** Create account with an email already registered must refuse, so it can reveal that the email exists; the text is neutral but the refusal itself is visible. | **Spec:** 02-02 ZP-PER-WF-001 "no tenant enumeration". **Default:** wording |
+| 41.12 | Lockout | Keycloak brute-force protection: temporary lockout after 10 failures, waits from 1 to 15 minutes, never permanent. Values are placeholders for Security. | **Spec:** 02-02 §2.4 "initial target must be established by Security". **Default:** values |
+| 41.13 | Accessibility | Labels on every field, `autocomplete` for password managers, paste never blocked, visible focus, 44 px targets, reduced motion, error text in words and linked to the field. Checked by tests, not yet by an assistive-technology audit. | **Spec:** 02-02 §2.4 "WCAG 2.2 AA including paste and password manager support" |
+| 41.14 | Identity-provider events | Keycloak records LOGIN, LOGIN_ERROR, REGISTER, VERIFY_EMAIL, password reset and update, and LOGOUT events (local retention 7 days). The console still audits `auth.login`, `auth.step_up` and `account.password_change` (Q38). | **Default** |
+| 41.15 | TEST and LIVE | "One page" means one page per environment's identity realm. TEST and LIVE keep distinct principals and consoles; the local realm is TEST only. | **Spec:** 02-02 §2.4 "Sandbox and production require distinct principals, secrets and consoles" |
+
+**Open, and what each waits for:**
+
+| # | Open | Waits for |
+|---|---|---|
+| 41.L1 | Production Zoiko iD must offer an equivalent branded page, or host this theme; issuer and protocol are still unverified (03-05 §7.1) | Zoiko iD team, Security |
+| 41.L2 | MFA and its assurance level (41.8) | Security's risk assessment |
+| 41.L3 | Step-up bound to one operation, amount or beneficiary, as 03-05 §7.2 asks, instead of a 5-minute window (unchanged by this work) | Security; gap list item 2 |
+| 41.L4 | WF-001 shows the organisation's logo and a workspace switcher on the identity screen; the page shows Zoiko Pay's logo, and the workspace choice happens after sign-in | Product |
+| 41.L5 | Session length and lockout values (41.7, 41.12) | Security |
+| 41.L6 | Real Privacy and Terms pages (41.9) | Legal |
 
 ## Missing documents
 

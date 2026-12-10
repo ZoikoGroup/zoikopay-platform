@@ -16,8 +16,12 @@ Screenshots: [docs/preview/](docs/preview/). Design notes: [docs/DESIGN.md](docs
 
 ## What it does
 
-1. **Sign-in page.** Zoiko Pay's own form (username, password). The backend
-   checks the password with Keycloak; you never see the Keycloak page.
+1. **One sign-in page for everyone** (merchants and Zoiko staff). The console
+   sends you to Zoiko iD's page (locally Keycloak with the Zoiko Pay theme):
+   email or username, then password, show/hide, remember my email, forgot
+   password, and Create account with email verification. The console never
+   sees a password. Your role decides what you see; a new account sees "You
+   don't have access yet" (ADR 0008, OPEN_QUESTIONS Q41).
 2. **Dashboard** (after sign-in):
    - welcome panel with a dotted world map;
    - six key indicators: payment volume, successful transactions, success
@@ -105,7 +109,7 @@ cd frontend && npm run build && npm start      # vite preview of dist/ on 5173, 
 
 ## Users (local development)
 
-Every user's password is **`Zoiko@123`**. On the sign-in page you can also **create an account** (it has no role until an administrator assigns one) or **change a password**. Passwords need 8+ characters with upper case, lower case, a digit and a symbol, and must not contain the username.
+Every user's password is **`Zoiko@123`**. Type the username or the email (`<username>@example.test`). On the sign-in page you can also **create an account** (it has no access until an owner invites it or a role request is approved) or use **Forgot your password?**; the emails go to Mailpit at http://localhost:8025. Signed in, **Settings → Change password** opens Zoiko iD's own password page. Passwords need 8+ characters with upper case, lower case, a digit and a symbol, and must not be the username.
 
 | Username | Role | Overview dashboard shows (02-02 §03 read permissions) |
 |---|---|---|
@@ -151,11 +155,13 @@ npm run lint && npm run typecheck && npm test   # includes shared brand-palette 
 
 ## Security model
 
-- **Sign-in:** the form posts to `POST /auth/login` on the backend, which
-  checks the password with Keycloak (server to server, confidential client).
-  Tokens never reach the browser. A wrong password and an unknown user get the
-  same message. Attempts are limited to 10 per minute per client and are
-  audited without the password. The session id is regenerated at sign-in.
+- **Sign-in:** a same-origin form POST to `/auth/signin` redirects to Zoiko
+  iD's page (authorization code + PKCE, confidential client); `/auth/callback`
+  checks state, nonce and PKCE, consumes the attempt, and regenerates the
+  session id. Passwords are typed only on Zoiko iD's page; Keycloak's
+  brute-force protection applies. A wrong password and an unknown email get
+  the same message. Step-up (`/auth/reauth`) is a fresh sign-in on the same
+  page. Tokens never reach the browser.
 - **Session:** HttpOnly, SameSite=Lax cookie (`Secure` in production); 30-minute
   idle timeout, 8-hour absolute limit. Sign-out ends the console session and
   revokes the Keycloak session.
@@ -167,10 +173,10 @@ npm run lint && npm run typecheck && npm test   # includes shared brand-palette 
 - **Transport:** strict security headers, an Origin check on every POST/PUT,
   input validation, RFC 9457 error bodies with a request id.
 
-**Trade-off:** checking passwords through the app (the OAuth "password"
-grant) means the console briefly handles the password. OAuth 2.1 discourages
-this; redirecting to the Zoiko iD page is the safer pattern. It was chosen so
-the console has its own sign-in page (ADR 0003).
+**Why a redirect:** the console used to check passwords itself (the OAuth
+"password" grant). ADR 0008 replaced that with Zoiko iD's own page, so the
+console never handles a password and MFA, SSO, email verification and
+password reset come from the identity provider.
 
 ## Gaps and production readiness
 
@@ -186,13 +192,12 @@ Not production-ready:
    "investigate" from the payment explorer (005; use 011 instead).
 3. Sessions, decisions and the audit trail are kept in memory and lost on restart.
 4. The membership directory (who has which role) is a development list.
-5. No multi-factor authentication on the sign-in form yet.
+5. No multi-factor authentication on the sign-in page yet (Q41 41.8).
 6. Phone-width blocking of sensitive approvals is enforced in the UI only.
 7. Manual accessibility audit not done.
 
 ## Single sign-on
 
-Company SSO supports the local Keycloak authorization-code flow. Microsoft,
-Google and Apple controls become available after their broker connections
-are configured. See [SSO setup](../docs/SSO_SETUP.md) for the local setup
-command, provider registration steps, callback URLs and current limitations.
+Single sign-on buttons (Microsoft, Google, a company directory) appear on the
+sign-in page once the provider is connected in Keycloak; nothing changes in
+the console. See [Sign-in and SSO](../docs/SSO_SETUP.md).

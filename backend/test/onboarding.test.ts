@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stepUp } from "./helpers.js";
 import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Row = { id: string; status: string; version: number; merchantId?: string; fields: Record<string, unknown> };
@@ -17,8 +17,8 @@ function setup(testStateFile?: string) {
     request(t.app).post(`/api/v1/screens/${screen}/records/${id}/actions/${action}`).set("Cookie", cookie).set("Origin", ORIGIN).send(body);
   const signedInWithStepUp = async (username: string) => {
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username, password: PASSWORD });
-    expect((await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD })).status).toBe(200);
+    await signIn(agent, username);
+    expect((await stepUp(agent, username)).headers.location).toBe("/");
     return agent;
   };
   return { ...t, list, create, act, signedInWithStepUp };

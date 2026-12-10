@@ -39,7 +39,10 @@ export const routes: RouteObject[] = [
 
 const router = createBrowserRouter(routes);
 
-/** Two screens: the sign-in form and, once signed in, the dashboard. */
+/**
+ * Signed out: the console side of the one sign-in page (ADR 0008, Q41).
+ * Signed in: the workspace the person's role allows, or "no access yet".
+ */
 export function App() {
   const { status, me, error, refresh } = useSession();
   const [reason, setReason] = useState<string>();
@@ -52,7 +55,7 @@ export function App() {
   if (status === "loading") {
     return <div style={{ minHeight: "100%", display: "grid", placeItems: "center" }} role="status" aria-label="Loading console"><div className="skeleton" style={{ width: 160, height: 6 }} /></div>;
   }
-  if (status === "signed-out") return <LoginPage reason={reason} onSignedIn={refresh} />;
+  if (status === "signed-out") return <LoginPage reason={reason} />;
   if (status === "error" && error) {
     return <main style={{ minHeight: "100%", display: "grid", placeItems: "center" }}><div className="card" style={{ width: "min(520px, 100%)" }}><ErrorState error={error} onRetry={refresh} /></div></main>;
   }

@@ -1,6 +1,7 @@
 import type { Membership, SessionUser } from "../src/authorization/principal.js";
 import { FIXTURE_IDS, localUserId as id } from "../src/database/fixtures.js";
 import type { MembershipDirectory } from "../src/integrations/directory.js";
+import { AppError } from "../src/types/errors.js";
 
 /**
  * TEST-ONLY memberships for unit tests of the console's authorization logic.
@@ -68,11 +69,14 @@ export const LOCAL_USERS = TEST_MEMBERSHIPS.map(({ sub, username, displayName })
  */
 export class TestDirectory implements MembershipDirectory {
   calls = 0;
+  /** Simulates the gateway being unreachable: grants cannot be read. */
+  down = false;
   private readonly revoked = new Set<string>();
   constructor(private readonly list: Membership[] = TEST_MEMBERSHIPS) {}
 
   async current(user: SessionUser): Promise<Membership | undefined> {
     this.calls += 1;
+    if (this.down) throw new AppError(503, "MEMBERSHIP_UNAVAILABLE", "Access could not be checked");
     return this.find(user.sub);
   }
   find(sub: string): Membership | undefined {

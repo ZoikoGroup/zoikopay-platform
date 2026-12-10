@@ -1,7 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_IDS } from "../src/database/fixtures.js";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stepUp as stepUpFor } from "./helpers.js";
 
 const M = FIXTURE_IDS.merchants;
 
@@ -18,8 +18,8 @@ function setup(start = Date.parse("2026-11-13T10:00:00Z")) {
   const t = makeTestApp({ now: () => clock.now });
   const agent = async (username: string, stepUp = true) => {
     const a = request.agent(t.app);
-    expect((await a.post("/auth/login").set("Origin", ORIGIN).send({ username, password: PASSWORD })).status).toBe(200);
-    if (stepUp) expect((await a.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD })).status).toBe(200);
+    expect((await signIn(a, username)).headers.location).toBe("/");
+    if (stepUp) expect((await stepUpFor(a, username)).headers.location).toBe("/");
     return a;
   };
   const ask = (a: Agent, body: object = support) => a.post("/api/v1/exceptional-access").set("Origin", ORIGIN).send(body);

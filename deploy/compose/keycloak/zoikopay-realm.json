@@ -1,10 +1,61 @@
 {
   "realm": "zoikopay",
-  "displayName": "ZoikoPay local (Zoiko iD stand-in)",
+  "displayName": "Zoiko Pay",
   "enabled": true,
   "sslRequired": "external",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
   "accessTokenLifespan": 300,
+  "loginTheme": "zoikopay",
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "verifyEmail": true,
+  "resetPasswordAllowed": true,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 60,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "no-reply@zoikopay.example.test",
+    "fromDisplayName": "Zoiko Pay (local TEST)",
+    "auth": "false",
+    "ssl": "false",
+    "starttls": "false"
+  },
+  "identityProviders": [],
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "REGISTER",
+    "REGISTER_ERROR",
+    "VERIFY_EMAIL",
+    "VERIFY_EMAIL_ERROR",
+    "SEND_VERIFY_EMAIL",
+    "SEND_RESET_PASSWORD",
+    "SEND_RESET_PASSWORD_ERROR",
+    "RESET_PASSWORD",
+    "RESET_PASSWORD_ERROR",
+    "UPDATE_PASSWORD",
+    "UPDATE_PASSWORD_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN_ERROR"
+  ],
+  "adminEventsEnabled": false,
+  "passwordPolicy": "length(8) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername()",
   "clients": [
     {
       "clientId": "zoikopay-gateway",
@@ -21,7 +72,7 @@
     {
       "clientId": "zoikopay-console",
       "name": "Zoiko Pay Admin Console (local development)",
-      "description": "Confidential client for the console backend. The console's own sign-in form posts to the backend, which checks the password here (direct access grant, server to server only).",
+      "description": "Confidential client for the console backend. Everyone signs in on the Zoiko Pay login page with the authorization-code flow and PKCE (ADR 0008, OPEN_QUESTIONS Q41). No password grant.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -29,11 +80,11 @@
       "secret": "local-dev-only-console-secret",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": true,
+      "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
       "redirectUris": [
-        "http://localhost:5173/auth/sso/callback"
+        "http://localhost:5173/auth/callback"
       ],
       "webOrigins": [],
       "attributes": {
@@ -53,22 +104,6 @@
           }
         }
       ]
-    },
-    {
-      "clientId": "zoikopay-console-admin",
-      "name": "Zoiko Pay console account service (local development)",
-      "description": "Service account used by the console backend only to create accounts and set passwords. No browser login.",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "local-dev-only-account-admin-secret",
-      "standardFlowEnabled": false,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true,
-      "redirectUris": [],
-      "webOrigins": []
     }
   ],
   "users": [
@@ -394,19 +429,19 @@
         }
       ],
       "requiredActions": []
-    },
-    {
-      "username": "service-account-zoikopay-console-admin",
-      "enabled": true,
-      "serviceAccountClientId": "zoikopay-console-admin",
-      "clientRoles": {
-        "realm-management": [
-          "manage-users",
-          "view-users",
-          "query-users"
-        ]
-      }
     }
   ],
-  "passwordPolicy": "length(8) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername()"
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${fullName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
 }

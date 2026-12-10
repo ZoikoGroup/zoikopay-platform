@@ -47,7 +47,8 @@ IDs to files with `docs/spec/INDEX.md` and cite specs by ID (e.g. "06-01").
 ## Admin console (`frontend/`, `backend/`)
 
 - Two Node.js servers: `frontend/` (React + Vite, 5173) and `backend/` (Express BFF, 4000). ADR 0003.
-- Scope: a sign-in page (own form; backend checks the password with Keycloak), the Overview dashboard, the 12
+- Scope: one sign-in page for everyone (Keycloak login theme in `deploy/compose/keycloak/themes/zoikopay`, code flow +
+  PKCE; the console never sees a password; ADR 0008, Q41), the Overview dashboard, the 12
   §07 side-rail areas, plus Access, Exceptional access and Super Admin (OPEN_QUESTIONS Q18). Decisions on those
   screens act on in-memory TEST fixtures only; nothing moves money or reaches a PSP (ADR 0003).
 - Super Admin has no Overview: they land on the Super Admin page (health, counts, redacted tenant metadata; 03-05 §10.1, Q24).

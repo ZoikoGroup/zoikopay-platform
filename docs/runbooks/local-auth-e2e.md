@@ -20,12 +20,57 @@ this repository are local development values; never reuse them anywhere else.
   (cd frontend && npm ci)
   ```
 
-## 2. Start the local stack
+## 2. Settings: the env files
+
+All settings are local development values for synthetic data. Each real
+`.env` file is gitignored and stays on your machine; a committed
+`.env.example` next to it lists the same settings with placeholder values.
+Never put a real credential in either.
+
+| File | Committed? | Used by | Needed? |
+|---|---|---|---|
+| `backend/.env.example` → `backend/.env` | template yes, `.env` no | console backend (`npm run dev`) | **Yes**: copy it before starting the backend |
+| `deploy/compose/.env.example` → `deploy/compose/.env` | template yes, `.env` no | Docker stack, `make` targets, `scripts/local-env.sh` | Optional: only to change ports or local passwords |
+| `frontend/.env.example` → `frontend/.env` | template yes, `.env` no | frontend dev server | Optional: only if the backend is not on `localhost:4000` |
+
+```sh
+cp backend/.env.example backend/.env
+cp deploy/compose/.env.example deploy/compose/.env   # optional
+cp frontend/.env.example frontend/.env               # optional
+```
+
+The Go services have no `.env` file. `scripts/local-env.sh` sets their
+settings when you run `make run-<service>` (and `make e2e-auth`): it builds the
+database addresses from the compose ports and passwords, and sets the access
+token checks, `ZP_ENVIRONMENT=TEST` and the grant administration lifetimes. The
+gateway refuses to start without `ZP_ENVIRONMENT`, `ZP_INVITATION_TTL` and
+`ZP_ACCESS_REQUEST_TTL`; to change them, set them in `deploy/compose/.env`
+(they are listed there, commented out).
+
+Changing a value in `deploy/compose/.env`:
+
+- Docker and `scripts/local-env.sh` read the file, but the `Makefile` does not:
+  `make migrate` and `make e2e-auth` use the same defaults as the template. If
+  you change `ZP_PG_PORT`, `ZP_MIGRATOR_PASSWORD` or `ZP_APP_PASSWORD`, export
+  the same value in your shell before running `make`.
+- Postgres and Keycloak take their passwords only when their data is created,
+  so recreate the stack afterwards (`make nuke && make up`; this deletes local data).
+
+The client secret in `backend/.env` (`OIDC_CLIENT_SECRET`) must match the
+`zoikopay-console` client in `deploy/compose/keycloak/zoikopay-realm.json`; the
+template's value already does. It is the only Keycloak client the console uses
+(ADR 0008). If an older `backend/.env` still has `ACCOUNT_ADMIN_*` or
+`OIDC_SSO_*` lines, delete them; they are ignored.
+
+`make e2e-auth` reads `backend/.env.example`, never your `backend/.env`, so it
+always runs with the committed local values.
+
+## 3. Start the local stack
 
 From the repository root:
 
 ```sh
-make up            # Postgres, Keycloak, Temporal, MinIO, Grafana; waits until healthy
+make up            # Postgres, Keycloak (with the Zoiko Pay sign-in theme), Mailpit, Temporal, MinIO, Grafana
 make migrate       # applies db/migrations as zp_migrator
 make seed-local    # synthetic tenants, merchants and grants for the merchant users
 ```
@@ -39,7 +84,7 @@ superuser, which stands in for tenant provisioning: only provisioning may
 create owner grants (Q40 40.6). Re-running it is safe; it also replaces expired
 or revoked seed grants.
 
-## 3. Run the gateway and the console
+## 4. Run the gateway and the console
 
 Three terminals, from the repository root:
 
@@ -52,10 +97,17 @@ make run-gateway                  # Go gateway on http://localhost:8080
 For the backend, copy `backend/.env.example` to `backend/.env` first. The
 `.env` file is gitignored and must stay that way.
 
-Open http://localhost:5173 and sign in with a local realm user, for example
-`merchant.owner`, `merchant.ops` or `merchant.viewer`. The password is the
-local realm password your team uses; it is set in
-`deploy/compose/keycloak/zoikopay-realm.json`.
+Open http://localhost:5173. The console sends you to the one sign-in page
+(Keycloak with the Zoiko Pay theme, http://localhost:8180). Type a local realm
+user's email or username, for example `merchant.owner`, `merchant.ops` or
+`merchant.viewer`, then the password. The password is the local realm password
+your team uses; it is set in `deploy/compose/keycloak/zoikopay-realm.json`.
+
+**Create account** on that page asks for email, full name and password, then
+sends a verification email. Local email never leaves the machine: open
+Mailpit at http://localhost:8025 and select the link. A new account signs in
+with **no access** until an owner invites it or a role request is approved
+(Q36 36.5, 36.10). **Forgot your password?** sends its link to Mailpit too.
 
 What you should see:
 
@@ -64,7 +116,7 @@ What you should see:
 - `merchant.viewer`: Alder only.
 - `super.admin` and other staff: the "no access" page.
 
-## 4. Run the end-to-end check
+## 5. Run the end-to-end check
 
 ```sh
 make e2e-auth
@@ -72,8 +124,8 @@ make e2e-auth
 
 It **deletes all local stack data** (`make nuke`), starts the stack clean,
 migrates, seeds, starts its own gateway, console backend and frontend, runs
-the checks, then stops those three servers. It takes about 4 minutes, most of
-which is two 61-second waits for the console's sign-in rate limit.
+the checks, then stops those three servers. It takes about 3 minutes, mostly
+one 61-second wait for a short-lived token to expire.
 
 Before you run it:
 
@@ -90,14 +142,16 @@ What it checks:
 
 | Area | Checks |
 |---|---|
-| Valid login | Real Keycloak tokens; the gateway's `GET /v1/principal` and the console show only the grants in `merchant.memberships`; staff get nothing |
+| Sign-in page | The console redirects to the Zoiko Pay sign-in page (PKCE, no password in the console); the password grant and the old `/auth/login` routes are gone; a wrong password and an unknown email get the same words |
+| Valid login | Real Keycloak tokens from the sign-in page; the gateway's `GET /v1/principal` and the console show only the grants in `merchant.memberships`; staff get nothing |
 | Bad tokens | Missing, empty, wrong scheme, garbage, `alg: none`, tampered payload, attacker-signed, algorithm confusion, embedded key, ID token, refresh token, wrong audience, other issuer and expired: all **401** with one identical body |
 | Tenant isolation | Another tenant's merchant, a sibling merchant without a grant, an unknown or malformed ID: identical **404**. Own merchant without the permission: **403** |
 | Forged authority | Forged headers and query values; real Keycloak-signed tokens carrying forged tenant, persona, realm-role and user-metadata claims: nothing changes |
 | Revocation | A grant an owner revokes through the gateway is denied on the next request, for the same token and the same console session; a new grant restores access |
 | Grant administration | Invite, accept, request, approve, access works, revoke, denied, with a fresh synthetic user; maker ≠ checker ≠ member, never above the delegator, single-use invitations, stale versions, owner roles refused, a grant event for every change, and the database refusing a grant the runtime role writes directly (Q40) |
+| Accounts | Create account (no username, no country; weak password refused), verify email through Mailpit, no access for the new account, change password on Keycloak's page, forgot password (same answer for an unknown email) and reset; step-up by a fresh sign-in that returns to the same page |
 | Audit | Every gateway request has exactly one entry in `governance.audit_events` with the right status and outcome; 401s have no actor, 404s no tenant; every console request is audited through the gateway |
-| Logs | No token in the gateway, console backend, frontend, Keycloak or Postgres logs, or in the audit table |
+| Logs | No token, authorization code, email link or password in the gateway, console backend, frontend, Keycloak or Postgres logs, or in the audit table |
 
 The check briefly changes the local realm (a 5-second token lifespan, extra
 claims and roles) and puts every change back. It refuses non-local URLs.
@@ -109,7 +163,7 @@ Options:
 - `npm --prefix backend run test:e2e` runs only the checks, against servers
   you started yourself. The log-file checks are then skipped (`SKIP`).
 
-## 5. Notes and troubleshooting
+## 6. Notes and troubleshooting
 
 **Windows: integration tests and `DOCKER_HOST`.** Run the full Go integration
 suite with Docker's pipe set for that one command:
@@ -151,9 +205,14 @@ volume is new. If `make migrate` fails because a role such as `zp_audit` is
 missing, run `make nuke && make up && make migrate` (this deletes local data)
 or create just that role with the statement from the init script.
 
-**Sign-in rate limit.** The console allows 10 password checks a minute per
-address (sign-in, password re-entry, registration and password change
-together). A script that signs in more often gets `429`.
+**Sign-in limits.** Passwords are checked only by Keycloak, which locks an
+account for 1 to 15 minutes after 10 wrong passwords (never permanently;
+OPEN_QUESTIONS Q41 41.12). The console allows 30 sign-in starts and 30
+callbacks a minute per address; a script that goes faster gets `429`.
+
+**No email arrives.** Check Mailpit at http://localhost:8025. If it is
+empty, check that the `mailpit` container runs (`make up` starts it) and that
+Keycloak was recreated after the realm change (below).
 
 **A staff user has access.** Access is exactly the user's live rows in
 `merchant.memberships`. If a staff user has a role, a merchant grant exists for

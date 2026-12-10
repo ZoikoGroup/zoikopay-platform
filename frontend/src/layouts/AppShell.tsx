@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router";
+import { AuthResultBanner } from "../components/AuthForms";
 import { useMediaQuery } from "../hooks/ui";
 import { Sidebar } from "../navigation/Sidebar";
 import { Header, ScopeBar } from "./Header";
@@ -51,6 +52,7 @@ export function AppShell() {
         <Header onOpenMenu={() => setMobileOpen(true)} />
         <ScopeBar />
         <main id="main" className="content" tabIndex={-1}>
+          <AuthResultBanner />
           <Outlet />
         </main>
         <DeveloperBar />

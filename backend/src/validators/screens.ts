@@ -29,7 +29,6 @@ export const actionBody = z
   })
   .strict();
 
-export const reauthBody = z.object({ password: z.string().min(1).max(256) }).strict();
 
 export const searchQuery = z.object({ q: z.string().trim().min(2).max(80) });
 

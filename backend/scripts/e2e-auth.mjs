@@ -11,8 +11,14 @@
 // (scripts/seed-local.sql) and tokens minted here. Refuses any non-local URL.
 // It changes the local realm for a few seconds (a short token lifespan, extra
 // claims and roles) and puts every change back. Tokens are never printed.
+//
+// Sign-in works like a browser (ADR 0008, OPEN_QUESTIONS Q41): the console
+// redirects to the Zoiko Pay login page (Keycloak theme), the script fills in
+// that page's form, and Keycloak redirects back to the console with a one-time
+// code. No password grant exists any more. Verify-email and forgot-password
+// messages are read from the local mail catcher (Mailpit).
 
-import { createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,16 +28,21 @@ const env = process.env;
 const CONSOLE = env.E2E_CONSOLE_URL ?? "http://localhost:5173";
 const GATEWAY = env.E2E_GATEWAY_URL ?? "http://localhost:8080";
 const KEYCLOAK = env.E2E_KEYCLOAK_URL ?? "http://localhost:8180";
+const MAILPIT = env.E2E_MAILPIT_URL ?? "http://localhost:8025";
 const ISSUER = `${KEYCLOAK}/realms/zoikopay`;
 const PASSWORD = env.E2E_PASSWORD ?? "Zoiko@123"; // local realm users only
 const CONSOLE_CLIENT = { id: "zoikopay-console", secret: env.OIDC_CLIENT_SECRET ?? "local-dev-only-console-secret" };
-const SERVICE_CLIENT = { id: "zoikopay-console-admin", secret: env.ACCOUNT_ADMIN_CLIENT_SECRET ?? "local-dev-only-account-admin-secret" };
+const CALLBACK = `${CONSOLE}/auth/callback`;
+// A client that is not the console: its tokens lack the gateway audience.
+const SERVICE_CLIENT = { id: "zoikopay-gateway", secret: env.E2E_GATEWAY_CLIENT_SECRET ?? "local-dev-only-gateway-secret" };
 const KEYCLOAK_ADMIN_PASSWORD = env.ZP_KEYCLOAK_ADMIN_PASSWORD ?? "local-dev-only-admin";
 const LOG_DIR = env.E2E_LOG_DIR; // set by scripts/e2e-auth.sh
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const COMPOSE = ["compose", "-f", join(REPO, "deploy", "compose", "compose.yaml")];
+// Synthetic passwords for accounts this run creates (local realm only); the logs must not contain them.
+const NEW_PASSWORDS = { first: "First#Pass1", second: "Second#Pass2", reset: "Third#Pass3", member: "Member#Pass1" };
 
-for (const u of [CONSOLE, GATEWAY, KEYCLOAK]) {
+for (const u of [CONSOLE, GATEWAY, KEYCLOAK, MAILPIT]) {
   if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(u).hostname)) throw new Error(`refusing non-local URL ${u}: synthetic local stack only`);
 }
 
@@ -69,10 +80,102 @@ async function tokenRequest(realmUrl, params) {
   for (const k of ["access_token", "id_token", "refresh_token"]) keep(body[k]);
   return body;
 }
-/** A user's tokens from the console client (the same grant the console uses). */
-const userTokens = (username) => tokenRequest(ISSUER, {
-  grant_type: "password", client_id: CONSOLE_CLIENT.id, client_secret: CONSOLE_CLIENT.secret, username, password: PASSWORD, scope: "openid profile",
-});
+
+// --- a browser on the Zoiko Pay login page (Keycloak theme) ---------------------
+/** One browser's Keycloak cookies. */
+function cookieJar() {
+  const cookies = new Map();
+  return {
+    header: () => [...cookies].map(([k, v]) => `${k}=${v}`).join("; "),
+    store(res) {
+      for (const c of res.headers.getSetCookie?.() ?? []) {
+        const [pair] = c.split(";");
+        const i = pair.indexOf("=");
+        const name = pair.slice(0, i).trim();
+        const value = pair.slice(i + 1).trim();
+        if (!value || /max-age=0|expires=thu, 01 jan 1970/i.test(c)) cookies.delete(name); else cookies.set(name, value);
+      }
+    },
+  };
+}
+const htmlDecode = (s) => s.replace(/&amp;/g, "&").replace(/&#x3D;/gi, "=").replace(/&#61;/g, "=").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+/** A request to Keycloak with this browser's cookies; redirects are returned, not followed. */
+async function browse(jar, url, form) {
+  const res = await fetch(url, {
+    method: form ? "POST" : "GET", redirect: "manual", signal: AbortSignal.timeout(15_000),
+    headers: { cookie: jar.header(), ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+    body: form ? new URLSearchParams(form) : undefined,
+  });
+  jar.store(res);
+  const body = await res.text();
+  const location = res.headers.get("location");
+  return { status: res.status, body, location: location ? new URL(location, url).href : null };
+}
+/** The action URL of the form with this id on a Keycloak page. */
+function formAction(page, id) {
+  const tag = page.body.match(new RegExp(`<form[^>]*\\bid="${id}"[^>]*>`))?.[0];
+  const action = tag?.match(/\baction="([^"]+)"/)?.[1];
+  return action ? htmlDecode(action) : null;
+}
+/** The alert text Keycloak shows on its page, without tags. */
+const pageError = (page) => (page.body.match(/class="zp-alert zp-alert--error"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+/** The first message box on a Keycloak page (error, warning or info), as plain text. */
+const pageText = (page) => (page?.body?.match(/class="zp-alert[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+/** Follows Keycloak's redirects (in this browser) until a page is shown or the browser is sent to the console. */
+async function followToConsole(jar, start) {
+  let step = start;
+  for (let hops = 0; step.location && hops < 10; hops++) {
+    if (step.location.startsWith(CONSOLE)) return { ...step, toConsole: step.location };
+    step = await browse(jar, step.location);
+  }
+  return step;
+}
+/**
+ * Fills in the Zoiko Pay sign-in form on the page at `url`. Returns the
+ * console URL Keycloak redirects to (with the one-time code), or the page
+ * that was shown instead (for example a wrong-password error).
+ */
+async function signInOnPage(jar, url, username, password) {
+  const page = await followToConsole(jar, await browse(jar, url));
+  if (page.toConsole) return page; // already signed in at Keycloak (single sign-on)
+  const action = formAction(page, "kc-form-login");
+  if (!action) return { ...page, toConsole: null };
+  const done = await followToConsole(jar, await browse(jar, action, { username, password }));
+  return { ...done, toConsole: done.toConsole ?? null, page };
+}
+const codeOf = (url) => (url ? keep(new URL(url).searchParams.get("code")) : null);
+
+/** A user's tokens for the console client, through the sign-in page (authorization code + PKCE, as the console does). */
+async function userTokens(username, password = PASSWORD) {
+  const verifier = randomBytes(32).toString("base64url");
+  const authorize = new URL(`${ISSUER}/protocol/openid-connect/auth`);
+  authorize.search = new URLSearchParams({ client_id: CONSOLE_CLIENT.id, response_type: "code", scope: "openid profile email", redirect_uri: CALLBACK,
+    state: randomBytes(16).toString("hex"), nonce: randomBytes(16).toString("hex"),
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" }).toString();
+  const result = await signInOnPage(cookieJar(), authorize.href, username, password);
+  const code = codeOf(result.toConsole);
+  if (!code) throw new Error(`sign-in page did not return a code for ${username}`);
+  return tokenRequest(ISSUER, { grant_type: "authorization_code", client_id: CONSOLE_CLIENT.id, client_secret: CONSOLE_CLIENT.secret,
+    code, redirect_uri: CALLBACK, code_verifier: verifier });
+}
+
+// --- Mailpit (local mail catcher) ------------------------------------------------
+/** The newest message to `to` whose subject matches, waiting up to 15 s. */
+async function mailTo(to, subject) {
+  for (let i = 0; i < 30; i++) {
+    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`, { signal: AbortSignal.timeout(5_000) });
+    const list = res.ok ? await res.json() : { messages: [] };
+    const hit = (list.messages ?? []).find((m) => subject.test(m.Subject ?? ""));
+    if (hit) return (await fetch(`${MAILPIT}/api/v1/message/${hit.ID}`, { signal: AbortSignal.timeout(5_000) })).json();
+    await sleep(500);
+  }
+  return null;
+}
+/** The Keycloak action link in a message (verify email, reset password). Treated as a secret. */
+const actionLink = (message) => {
+  const link = (message?.Text ?? "").match(/https?:\/\/\S*\/login-actions\/action-token\?\S+/)?.[0];
+  return link ? keep(link.replace(/[>)\].,]+$/, "")) : null;
+};
 
 let adminToken;
 const adminSignIn = async () => (adminToken = (await tokenRequest(`${KEYCLOAK}/realms/master`,
@@ -135,24 +238,43 @@ const masked = (b) => JSON.stringify({ ...b, trace_id: undefined, request_id: un
 // --- console (a browser-like client) --------------------------------------------
 function client() {
   let cookie = "";
-  async function call(method, path, body, origin = CONSOLE, extra = {}) {
-    const res = await fetch(`${CONSOLE}${path}`, {
+  const kc = cookieJar(); // this browser's Keycloak cookies
+  async function call(method, path, body, origin = CONSOLE, extra = {}, form = false) {
+    const res = await fetch(new URL(path, CONSOLE), {
       method, redirect: "manual",
-      headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(origin && method !== "GET" ? { origin } : {}), ...extra },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": form ? "application/x-www-form-urlencoded" : "application/json" } : {}),
+        ...(origin && method !== "GET" ? { origin } : {}), ...extra },
+      body: body !== undefined ? (form ? new URLSearchParams(body) : JSON.stringify(body)) : undefined,
     });
     const set = res.headers.getSetCookie?.() ?? [];
     for (const c of set) if (c.startsWith("zp_console_sid=")) cookie = c.split(";")[0];
     const raw = await res.text();
     let json = null;
     try { json = JSON.parse(raw); } catch { /* not JSON */ }
-    return { status: res.status, body: json, raw, setCookie: set.join("; ") };
+    const location = res.headers.get("location");
+    return { status: res.status, body: json, raw, setCookie: set.join("; "), location: location ? new URL(location, CONSOLE).href : null };
   }
+  /** Starts a console flow (POST /auth/…, like the console's forms); returns the console's redirect. */
+  const start = (path, fields) => call("POST", path, fields ?? {}, CONSOLE, {}, true);
+  /** Keycloak sent the browser back to the console: the console finishes it. */
+  const back = (url) => call("GET", url);
   return {
+    kc,
     get: (p, extra) => call("GET", p, undefined, CONSOLE, extra),
     post: (p, b, origin) => call("POST", p, b, origin),
     put: (p, b) => call("PUT", p, b),
-    login: (username, password = PASSWORD) => call("POST", "/auth/login", { username, password }),
+    start,
+    back,
+    /** Signs in through the console and the Zoiko Pay sign-in page. `status` is the console's final answer. */
+    async login(username, password = PASSWORD) {
+      const begin = await start("/auth/signin");
+      if (begin.status !== 303 || !begin.location?.startsWith(ISSUER)) return { status: begin.status, begin };
+      const kcResult = await signInOnPage(kc, begin.location, username, password);
+      if (!kcResult.toConsole) return { status: 401, begin, page: kcResult, error: pageError(kcResult) };
+      codeOf(kcResult.toConsole);
+      const done = await back(kcResult.toConsole);
+      return { status: done.status === 303 && done.location === `${CONSOLE}/` ? 200 : done.status, begin, done };
+    },
   };
 }
 const merchantsOf = (res) => new Set(res.body?.data?.items?.map((p) => p.merchantId));
@@ -189,17 +311,37 @@ check("gateway: merchant.owner holds tenant-wide MOWN on Northwind", ownerPrinci
 const staffPrincipal = await gw("/v1/principal", bearer(t.superAdmin.access_token));
 check("gateway: super.admin signs in but holds no grant (no staff wildcard)", staffPrincipal.status === 200 && staffPrincipal.body?.grants?.length === 0);
 
+const grant = await fetch(`${ISSUER}/protocol/openid-connect/token`, { method: "POST", signal: AbortSignal.timeout(10_000), body: new URLSearchParams({
+  grant_type: "password", client_id: CONSOLE_CLIENT.id, client_secret: CONSOLE_CLIENT.secret, username: "merchant.ops", password: PASSWORD, scope: "openid" }) });
+const grantBody = await grant.json().catch(() => ({}));
+keep(grantBody.access_token);
+check("Keycloak refuses the password grant for the console client (sign-in page only, Q41)", grant.status >= 400 && !grantBody.access_token, `HTTP ${grant.status} ${grantBody.error ?? ""}`);
+for (const path of ["/auth/login", "/auth/change-password", "/auth/sso/google"]) {
+  const r = await client().post(path, { username: "merchant.ops", password: PASSWORD });
+  check(`console: ${path} no longer exists (no endpoint accepts a password)`, r.status === 404, `HTTP ${r.status}`);
+}
+
 const bad = client();
-check("console: wrong password is rejected by Keycloak", (await bad.login("merchant.ops", "wrong-password")).body?.code === "INVALID_CREDENTIALS");
-check("console: unknown user gets the same answer", (await bad.login("no.such.user")).body?.code === "INVALID_CREDENTIALS");
+// Only load the page here: two wrong passwords within a second would trip Keycloak's quick-login lockout (Q41 41.12).
+const layoutJar = cookieJar();
+const page = { page: await followToConsole(layoutJar, await browse(layoutJar, (await bad.start("/auth/signin")).location)) };
+check("sign-in page: Zoiko Pay's own page (logo, card, footer)", /alt="Zoiko Pay"/.test(page.page?.body ?? "") && /class="zp-card"/.test(page.page?.body ?? "")
+  && /&copy;|©/.test(page.page?.body ?? "") && !/stripe/i.test(page.page?.body ?? ""));
+const wrongPassword = await bad.login("merchant.ops", "wrong-password");
+const unknownUser = await bad.login("no.such.user@example.test");
+check("sign-in page: a wrong password is refused, in words", wrongPassword.status === 401 && wrongPassword.error === "Email or password is incorrect.", wrongPassword.error);
+check("sign-in page: an unknown email gets exactly the same answer (no account enumeration)", unknownUser.status === 401 && unknownUser.error === wrongPassword.error);
 check("console: no session after a failed sign-in", (await bad.get("/api/v1/me")).status === 401);
-const csrf = await client().post("/auth/login", { username: "merchant.ops", password: PASSWORD }, "https://evil.example");
-check("console: sign-in posted from another site is refused", csrf.status === 403 && csrf.body?.code === "ORIGIN_REJECTED");
+const csrf = await client().post("/auth/signin", {}, "https://evil.example");
+check("console: sign-in started from another site is refused", csrf.status === 403 && csrf.body?.code === "ORIGIN_REJECTED");
 
 const mops = client();
 const opsLogin = await mops.login("merchant.ops");
-check("console: merchant.ops signs in with the console's own form", opsLogin.status === 200);
-check("console: no token reaches the browser at sign-in", !/eyJ|refresh|access_token/i.test(opsLogin.raw + opsLogin.setCookie));
+check("console: merchant.ops signs in on the one sign-in page", opsLogin.status === 200);
+check("console: the console sends the browser to Keycloak with PKCE, never with a password",
+  /code_challenge_method=S256/.test(opsLogin.begin?.location ?? "") && !/password/i.test(opsLogin.begin?.location ?? ""));
+check("console: no token reaches the browser at sign-in", !/eyJ|refresh_token|access_token/i.test(
+  [opsLogin.begin, opsLogin.done].map((r) => (r?.raw ?? "") + (r?.setCookie ?? "") + (r?.location ?? "")).join("")));
 const opsMe = await mops.get("/api/v1/me");
 check("console: merchant.ops resolves to MOPS in TEST", opsMe.body?.data?.personas?.join() === "MOPS" && opsMe.body?.data?.environment === "TEST");
 check("console: /me carries no token", !/eyJ/.test(opsMe.raw));
@@ -217,7 +359,7 @@ check("console: merchant.owner sees both Northwind merchants and nothing else",
 const access = await owner.get("/api/v1/access/members");
 check("console: Access screen refuses grant administration (Q39 39.6)", access.status === 503 && access.body?.code === "GRANT_ADMINISTRATION_UNAVAILABLE");
 
-const viewer = client(); // exactly three console requests: sign-in, payments, audit (counted in section 7)
+const viewer = client(); // exactly three console requests that read grants: sign-in callback, payments, audit (counted in section 7)
 await viewer.login("merchant.viewer");
 const viewerPays = await viewer.get("/api/v1/payments?pageSize=100");
 check("console: merchant.viewer sees Alder only", same(merchantsOf(viewerPays), new Set([M.alderBooks, M.alderTravel])));
@@ -313,7 +455,7 @@ check("console: merchant.ops asking for another tenant's merchant → 404", (awa
 check("console: merchant.ops opening another tenant's payment → 404", !!alderPayment && (await mops.get(`/api/v1/payments/${alderPayment}`)).status === 404);
 
 // =============================================================================
-console.log("\n(waiting 61 s: the console allows 10 password checks a minute; the 5 s token also expires)");
+console.log("\n(waiting 61 s: the 5 s token expires, and the console's per-minute sign-in limit resets)");
 await sleep(Math.max(61_000, expiredAt - Date.now()));
 check("gateway: the expired token → 401", (await gw(`/v1/merchants/${M.northwindUk}`, bearer(shortLived))).status === 401);
 
@@ -399,13 +541,13 @@ check("a new grant restores access on the next request (gateway and console)",
 // =============================================================================
 section("5b. Grant administration: invite, accept, request, approve, access works, revoke, denied");
 // A fresh synthetic person, created in the local realm for this run only.
-const memberName = `e2e.member${Date.now().toString().slice(-6)}`;
-const memberPassword = "Member#Pass1"; // synthetic, local realm only
-await admin("POST", "/users", { username: memberName, enabled: true, email: `${memberName}@example.test`, emailVerified: true,
+// The realm uses the email as the username (Q41 41.3), so the person signs in with it.
+const memberName = `e2e.member${Date.now().toString().slice(-6)}@example.test`;
+const memberPassword = NEW_PASSWORDS.member; // synthetic, local realm only
+await admin("POST", "/users", { username: memberName, enabled: true, email: memberName, emailVerified: true,
   firstName: "E2E", lastName: "Member", credentials: [{ type: "password", value: memberPassword, temporary: false }] });
 const memberSub = (await admin("GET", `/users?username=${encodeURIComponent(memberName)}&exact=true`))?.[0]?.id;
-const memberToken = bearer(keep((await tokenRequest(ISSUER, { grant_type: "password", client_id: CONSOLE_CLIENT.id,
-  client_secret: CONSOLE_CLIENT.secret, username: memberName, password: memberPassword, scope: "openid profile" })).access_token));
+const memberToken = bearer((await userTokens(memberName, memberPassword)).access_token);
 const ownerBToken = bearer((await userTokens("merchant.owner.b")).access_token);
 const tenantPath = `/v1/tenants/${T.northwind}`;
 
@@ -481,26 +623,98 @@ check("the database itself refuses a grant the runtime role writes directly", /o
 const noToken = asSuperuser(`SELECT count(*) FROM merchant.invitations WHERE position('zpinv_' in encode(token_hash, 'escape')) > 0;`);
 check("only the invitation token's hash is stored", noToken === "0");
 
-// Screens and step-up with real password re-entry.
+// Screens and step-up: Keycloak asks for the password again on its own page (02-02 §2.4, Q41).
 const refunds = await mops.get("/api/v1/screens/ZP-BRW-008");
 check("console: merchant.ops opens Refunds (ZP-BRW-008), own merchant's records only", refunds.status === 200 && (refunds.body?.data?.items ?? []).every((r) => r.merchantId === M.northwindUk));
 check("console: merchant.ops cannot open Payouts (ZP-BRW-010)", [403, 404].includes((await mops.get("/api/v1/screens/ZP-BRW-010")).status));
-check("console: wrong password at re-entry is refused by Keycloak", (await mops.post("/auth/reauth", { password: "wrong" })).status === 401);
-check("console: password re-entry succeeds through Keycloak", (await mops.post("/auth/reauth", { password: PASSWORD })).status === 200);
+check("console: step-up no longer accepts a posted password", (await mops.post("/auth/reauth", { password: PASSWORD })).status === 303
+  && (await mops.get("/api/v1/me")).body?.data?.stepUpValidUntil === null);
+const reauth = await mops.start("/auth/reauth", { return_to: "/refunds?view=open" });
+const reauthUrl = new URL(reauth.location ?? CONSOLE);
+check("console: step-up sends merchant.ops to Keycloak for a fresh sign-in", reauth.status === 303 && reauth.location?.startsWith(ISSUER)
+  && reauthUrl.searchParams.get("prompt") === "login" && reauthUrl.searchParams.get("max_age") === "0" && reauthUrl.searchParams.get("login_hint") === "merchant.ops");
+const reauthWrong = await signInOnPage(mops.kc, reauth.location, "merchant.ops", "wrong-password");
+check("step-up: a wrong password is refused on the sign-in page", !reauthWrong.toConsole && (await mops.get("/api/v1/me")).body?.data?.stepUpValidUntil === null);
+const reauthAgain = await mops.start("/auth/reauth", { return_to: "/refunds?view=open" });
+const reauthOk = await signInOnPage(mops.kc, reauthAgain.location, "merchant.ops", PASSWORD);
+codeOf(reauthOk.toConsole);
+const reauthBack = reauthOk.toConsole ? await mops.back(reauthOk.toConsole) : { status: 0 };
+check("step-up: the right password brings merchant.ops back to the same page", reauthBack.status === 303 && reauthBack.location === `${CONSOLE}/refunds?view=open`, reauthBack.location ?? "");
+const until = (await mops.get("/api/v1/me")).body?.data?.stepUpValidUntil;
+check("step-up: sensitive actions are allowed for 5 minutes", !!until && Math.abs(Date.parse(until) - Date.now() - 300_000) < 30_000);
 
 // =============================================================================
-console.log("\n(waiting 61 s for the console's sign-in rate limit)");
-await sleep(61_000);
-section("6. Account creation and password change (real Keycloak)");
-const uname = `e2e.user${Date.now().toString().slice(-6)}`;
-check("create account succeeds", (await client().post("/auth/register", { username: uname, firstName: "E2E", lastName: "User", email: `${uname}@example.test`, password: "First#Pass1" })).status === 201, uname);
-check("weak password is refused", (await client().post("/auth/register", { username: `${uname}x`, firstName: "E2E", lastName: "User", email: `${uname}x@example.test`, password: "weak" })).status === 400);
+section("6. Create account, verify email, change and reset password (real Keycloak and Mailpit)");
+const email = `e2e.user${Date.now().toString().slice(-6)}@example.test`;
 const fresh = client();
-check("new account can sign in", (await fresh.login(uname, "First#Pass1")).status === 200);
-check("new account has no grant, so no access (deny by default)", (await fresh.get("/api/v1/me")).body?.data?.hasAccess === false && (await fresh.get("/api/v1/overview/kpis")).status === 403);
-check("change password succeeds", (await client().post("/auth/change-password", { username: uname, currentPassword: "First#Pass1", newPassword: "Second#Pass2" })).status === 200);
-check("old password no longer works", (await client().login(uname, "First#Pass1")).status === 401);
-check("new password works", (await client().login(uname, "Second#Pass2")).status === 200);
+const register = await fresh.start("/auth/register");
+check("console: Create account opens Keycloak's create-account page", register.status === 303 && new URL(register.location ?? CONSOLE).searchParams.get("prompt") === "create");
+const registerPage = await followToConsole(fresh.kc, await browse(fresh.kc, register.location));
+const registerAction = formAction(registerPage, "kc-register-form");
+check("create-account page: asks for email, full name and password only (no username, no country)", !!registerAction
+  && /id="email"/.test(registerPage.body) && /id="firstName"/.test(registerPage.body) && /data-zp-strength/.test(registerPage.body)
+  && !/name="username"/.test(registerPage.body) && !/country/i.test(registerPage.body));
+const weak = await browse(fresh.kc, registerAction, { email, firstName: "E2E New User", password: "weak", "password-confirm": "weak" });
+check("create-account page: a weak password is refused, in words", weak.status === 200
+  // Keycloak names the first rule that fails, in its own order.
+  && /Use at least \d+ characters|Include at least \d+ (upper-case letter|lower-case letter|number|symbol)/.test(weak.body), pageText(weak) || weak.body.match(/class="zp-field-error"[^>]*>([^<]*)/)?.[1]?.trim());
+const created = await browse(fresh.kc, formAction(weak, "kc-register-form") ?? registerAction,
+  { email, firstName: "E2E New User", password: NEW_PASSWORDS.first, "password-confirm": NEW_PASSWORDS.first });
+const verifyPage = await followToConsole(fresh.kc, created);
+check("create account: Keycloak shows 'Verify your email' before any session exists", !verifyPage.toConsole && /Verify your email/.test(verifyPage.body)
+  && verifyPage.body.includes(email) && (await fresh.get("/api/v1/me")).status === 401);
+const verifyMail = await mailTo(email, /verif/i);
+const verifyLink = actionLink(verifyMail);
+check("Mailpit: the verification email arrived (local mail catcher only)", !!verifyLink);
+let verified = verifyLink ? await followToConsole(fresh.kc, await browse(fresh.kc, verifyLink)) : {};
+for (let i = 0; !verified.toConsole && verified.body && i < 3; i++) {
+  // Keycloak may show a "proceed" link to finish the same sign-in.
+  const next = verified.body.match(/href="([^"]*login-actions[^"]*)"/)?.[1];
+  if (!next) break;
+  verified = await followToConsole(fresh.kc, await browse(fresh.kc, new URL(htmlDecode(next), KEYCLOAK).href));
+}
+codeOf(verified.toConsole);
+const freshBack = verified.toConsole ? await fresh.back(verified.toConsole) : { status: 0 };
+check("verify email: the link finishes creating the account and signs the person in", freshBack.status === 303 && freshBack.location === `${CONSOLE}/`);
+const freshMe = (await fresh.get("/api/v1/me")).body?.data;
+check("new account has no grant, so no access (Q36 36.5, 36.10)", freshMe?.hasAccess === false && freshMe?.personas?.length === 0
+  && (await fresh.get("/api/v1/overview/kpis")).status === 403 && (await fresh.get("/api/v1/payments")).status === 403);
+
+const change = await fresh.start("/auth/password");
+check("console: Change password opens Keycloak's own password page", change.status === 303 && new URL(change.location ?? CONSOLE).searchParams.get("kc_action") === "UPDATE_PASSWORD");
+const changePage = await followToConsole(fresh.kc, await browse(fresh.kc, change.location));
+const changed = await followToConsole(fresh.kc, await browse(fresh.kc, formAction(changePage, "kc-passwd-update-form") ?? CONSOLE,
+  { "password-new": NEW_PASSWORDS.second, "password-confirm": NEW_PASSWORDS.second }));
+codeOf(changed.toConsole);
+const changedBack = changed.toConsole ? await fresh.back(changed.toConsole) : { status: 0 };
+check("change password: back in Settings with a confirmation", changedBack.status === 303 && changedBack.location === `${CONSOLE}/settings?auth_notice=PASSWORD_CHANGED`, changedBack.location ?? "");
+check("old password no longer works", (await client().login(email, NEW_PASSWORDS.first)).status === 401);
+check("new password works", (await client().login(email, NEW_PASSWORDS.second)).status === 200);
+
+const forgetful = client();
+const loginPage = await followToConsole(forgetful.kc, await browse(forgetful.kc, (await forgetful.start("/auth/signin")).location));
+const resetHref = loginPage.body?.match(/href="([^"]*login-actions\/reset-credentials[^"]*)"/)?.[1];
+const resetPage = resetHref ? await browse(forgetful.kc, new URL(htmlDecode(resetHref), KEYCLOAK).href) : { body: "" };
+const resetAction = formAction(resetPage, "kc-reset-password-form");
+const sentKnown = resetAction ? await followToConsole(forgetful.kc, await browse(forgetful.kc, resetAction, { username: email })) : { body: "" };
+check("forgot password: the sign-in page links to it and it says 'If an account exists'", /If an account exists/.test(sentKnown.body ?? ""));
+const other = client();
+const otherLogin = await followToConsole(other.kc, await browse(other.kc, (await other.start("/auth/signin")).location));
+const otherHref = otherLogin.body?.match(/href="([^"]*login-actions\/reset-credentials[^"]*)"/)?.[1];
+const otherReset = otherHref ? await browse(other.kc, new URL(htmlDecode(otherHref), KEYCLOAK).href) : { body: "" };
+const otherAction = formAction(otherReset, "kc-reset-password-form");
+const sentUnknown = otherAction ? await followToConsole(other.kc, await browse(other.kc, otherAction, { username: "nobody@example.test" })) : { body: "" };
+check("forgot password: an unknown email gets the same answer (no account enumeration)", pageText(sentUnknown) === pageText(sentKnown) && pageText(sentKnown) !== "");
+const resetLink = actionLink(await mailTo(email, /reset|password/i));
+check("Mailpit: the reset email arrived", !!resetLink);
+const newPasswordPage = resetLink ? await followToConsole(forgetful.kc, await browse(forgetful.kc, resetLink)) : { body: "" };
+const resetDone = await followToConsole(forgetful.kc, await browse(forgetful.kc, formAction(newPasswordPage, "kc-passwd-update-form") ?? CONSOLE,
+  { "password-new": NEW_PASSWORDS.reset, "password-confirm": NEW_PASSWORDS.reset }));
+codeOf(resetDone.toConsole);
+const resetBack = resetDone.toConsole ? await forgetful.back(resetDone.toConsole) : { status: 0 };
+check("forgot password: the link lets the person choose a new password and signs them in", resetBack.status === 303 && resetBack.location === `${CONSOLE}/`);
+check("the reset password works and the old one does not", (await client().login(email, NEW_PASSWORDS.reset)).status === 200
+  && (await client().login(email, NEW_PASSWORDS.second)).status === 401);
 const out = await mops.post("/auth/logout", {});
 check("sign-out succeeds and ends the session", out.status === 200 && (await mops.get("/api/v1/me")).status === 401);
 
@@ -540,8 +754,8 @@ if (!LOG_DIR) {
     const file = join(LOG_DIR, name);
     const text = existsSync(file) ? readFileSync(file, "utf8") : "";
     const lines = text.split("\n").filter(Boolean).length;
-    check(`${name}: not empty (${lines} lines), no token, no "eyJ", no password`,
-      lines > 0 && !tokenIn(text) && !text.includes("eyJ") && !text.includes(PASSWORD) && !text.includes("Second#Pass2"));
+    check(`${name}: not empty (${lines} lines), no token, code or email link, no "eyJ", no password`,
+      lines > 0 && !tokenIn(text) && !text.includes("eyJ") && !text.includes(PASSWORD) && Object.values(NEW_PASSWORDS).every((p) => !text.includes(p)));
   }
   const gwLog = readFileSync(join(LOG_DIR, "gateway.log"), "utf8");
   check("gateway.log has one line per direct request (the scan saw real traffic)", traced.every((c) => gwLog.includes(c.trace)));

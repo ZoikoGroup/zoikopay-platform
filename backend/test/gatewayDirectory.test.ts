@@ -4,7 +4,7 @@ import { FIXTURE_IDS } from "../src/database/fixtures.js";
 import { FixtureDataSource } from "../src/database/dataSource.js";
 import { GatewayDirectory } from "../src/integrations/directory.js";
 import { FakeGateway, wireGrant } from "./fakeGateway.js";
-import { accessTokenFor, FakeIdp, makeTestApp, ORIGIN, PASSWORD, testConfig } from "./helpers.js";
+import { accessTokenFor, FakeIdp, makeTestApp, signIn, testConfig } from "./helpers.js";
 
 /**
  * Plan step 8 (OPEN_QUESTIONS Q39): the console reads roles and scope only
@@ -48,7 +48,7 @@ describe("roles come only from merchant.memberships through the gateway (Q39)", 
   it("production configuration needs an explicit https gateway URL", async () => {
     const { loadConfig } = await import("../src/config.js");
     const env = { NODE_ENV: "production", OIDC_ISSUER: "https://idp.test/realms/zoikopay", OIDC_CLIENT_ID: "console", OIDC_CLIENT_SECRET: "s",
-      SESSION_SECRET: "a-valid-testing-secret-of-at-least-32-characters", ACCOUNT_ADMIN_CLIENT_SECRET: "rotated-test-only-secret" };
+      SESSION_SECRET: "a-valid-testing-secret-of-at-least-32-characters" };
     expect(() => loadConfig(env)).toThrow(/GATEWAY_URL/);
     expect(() => loadConfig({ ...env, GATEWAY_URL: "http://gateway.test" })).toThrow(/GATEWAY_URL/);
     expect(loadConfig({ ...env, GATEWAY_URL: "https://gateway.test/" }).gatewayUrl).toBe("https://gateway.test");
@@ -245,8 +245,8 @@ describe("sign-in reads grants from the gateway", () => {
     const t = setup();
     t.gateway.set("merchant.owner", [wireGrant(T.northwind, undefined, "mown")]);
     const agent = request.agent(t.app);
-    const login = await agent.post("/auth/login").set("Origin", ORIGIN).send({ username: "merchant.owner", password: PASSWORD });
-    expect(login.status).toBe(200);
+    const login = await signIn(agent, "merchant.owner");
+    expect(login.headers.location).toBe("/");
     const raw = JSON.stringify({ body: login.body, headers: login.headers });
     expect(raw).not.toContain(accessTokenFor("merchant.owner"));
     expect(raw).not.toContain("rt-merchant.owner");
@@ -260,9 +260,9 @@ describe("sign-in reads grants from the gateway", () => {
     const t = setup();
     t.gateway.down = true;
     const agent = request.agent(t.app);
-    const login = await agent.post("/auth/login").set("Origin", ORIGIN).send({ username: "merchant.owner", password: PASSWORD });
-    expect(login.status).toBe(503);
-    expect(login.body.code).toBe("MEMBERSHIP_UNAVAILABLE");
+    const login = await signIn(agent, "merchant.owner");
+    expect(login.headers.location).toBe("/?auth_error=SIGN_IN_UNAVAILABLE");
+    expect(t.services.audit.list({ action: "auth.login", outcome: "FAILED" })[0]?.detail).toMatchObject({ reason: "membership_unavailable" });
     expect(t.idp.loggedOut).toEqual(["rt-merchant.owner"]); // the Keycloak session is ended too
     expect((await agent.get("/api/v1/me")).status).toBe(401);
   });
@@ -270,7 +270,7 @@ describe("sign-in reads grants from the gateway", () => {
   it("a staff sign-in succeeds with no access", async () => {
     const t = setup();
     const agent = request.agent(t.app);
-    expect((await agent.post("/auth/login").set("Origin", ORIGIN).send({ username: "super.admin", password: PASSWORD })).status).toBe(200);
+    expect((await signIn(agent, "super.admin")).headers.location).toBe("/");
     expect((await agent.get("/api/v1/me")).body.data).toMatchObject({ hasAccess: false, personas: [] });
     expect(t.services.audit.list().find((e) => e.action === "auth.login")?.detail).toMatchObject({ membership: "none" });
   });

@@ -11,6 +11,9 @@ import { defineConfig, loadEnv } from "vite";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "CONSOLE_");
   const backend = env.CONSOLE_BACKEND_URL ?? "http://localhost:4000";
+  // Sign-in forms post to /auth/* and are redirected to Zoiko iD's page, so the
+  // identity provider must be an allowed form target (ADR 0008).
+  const idpOrigin = new URL(env.CONSOLE_IDP_URL ?? "http://localhost:8180").origin;
   const proxy = {
     "/api": { target: backend, changeOrigin: false },
     "/auth": { target: backend, changeOrigin: false },
@@ -19,7 +22,7 @@ export default defineConfig(({ mode }) => {
   };
   const securityHeaders = {
     "Content-Security-Policy":
-      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' " + idpOrigin,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",

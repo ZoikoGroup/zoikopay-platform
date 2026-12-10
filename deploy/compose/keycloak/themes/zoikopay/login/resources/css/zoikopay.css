@@ -1,0 +1,559 @@
+/*
+ * Zoiko Pay login theme. Colours are copied from the console's approved
+ * palette (frontend/src/styles/tokens.css); frontend/src/test/brand.test.ts
+ * checks that they stay the same and readable (WCAG 2.2 AA).
+ */
+:root {
+  --zp-navy: #031b36;
+  --zp-brand: #008333;
+  --zp-brand-dark: #006b29;
+  --zp-brand-soft: #eaf8ee;
+  --zp-bg: #f3f7fd;
+  --zp-surface-1: #ffffff;
+  --zp-line: #dfe6ef;
+  --zp-text: #101a35;
+  --zp-text-2: #44546b;
+  --zp-text-3: #607087;
+  --zp-red: #c52c42;
+  --zp-red-soft: #fdecef;
+  --zp-amber: #bb6c06;
+  /* Darker amber for small text: 6.5:1 on white. */
+  --zp-amber-text: #8a4f04;
+  --zp-focus: #031b36;
+  --zp-radius: 10px;
+  --zp-radius-lg: 14px;
+  --zp-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html.zp-html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body.zp-body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--zp-font);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--zp-text);
+  background-color: var(--zp-bg);
+  /* Zoiko Pay's own soft gradient: navy and green tints over the page colour. */
+  background-image:
+    radial-gradient(1200px 600px at 0% 0%, rgba(0, 131, 51, 0.10), transparent 60%),
+    radial-gradient(1000px 700px at 100% 100%, rgba(3, 27, 54, 0.10), transparent 60%),
+    linear-gradient(180deg, #f7fafe 0%, var(--zp-bg) 100%);
+  background-attachment: fixed;
+}
+
+.zp-skip {
+  position: absolute;
+  left: 16px;
+  top: -100px;
+  padding: 8px 12px;
+  background: var(--zp-navy);
+  color: #ffffff;
+  border-radius: var(--zp-radius);
+  z-index: 10;
+}
+
+.zp-skip:focus {
+  top: 16px;
+}
+
+.zp-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 32px;
+}
+
+.zp-logo {
+  display: block;
+  height: 35px;
+  width: auto;
+}
+
+.zp-env {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--zp-amber-text);
+  border: 1px solid var(--zp-amber-text);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.zp-main {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 16px 48px;
+}
+
+.zp-main:focus {
+  outline: none;
+}
+
+.zp-card {
+  width: 100%;
+  max-width: 440px;
+  margin-top: 4vh;
+  background: var(--zp-surface-1);
+  border: 1px solid var(--zp-line);
+  border-radius: var(--zp-radius-lg);
+  box-shadow: 0 1px 2px rgba(16, 26, 53, 0.06), 0 12px 32px rgba(16, 26, 53, 0.08);
+  padding: 40px;
+}
+
+.zp-title {
+  margin: 0 0 24px;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 650;
+  color: var(--zp-text);
+}
+
+.zp-lead {
+  margin: -12px 0 20px;
+  color: var(--zp-text-2);
+}
+
+.zp-hint {
+  margin: 16px 0;
+  font-size: 14px;
+  color: var(--zp-text-2);
+}
+
+.zp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.zp-step {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.zp-step[hidden],
+[hidden] {
+  display: none !important;
+}
+
+.zp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zp-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.zp-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--zp-text);
+}
+
+.zp-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--zp-text);
+  background: var(--zp-surface-1);
+  /* Field edges need 3:1 against white (WCAG 1.4.11). */
+  border: 1px solid var(--zp-text-3);
+  border-radius: var(--zp-radius);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.zp-input:hover {
+  border-color: var(--zp-text-2);
+}
+
+.zp-input[aria-invalid="true"] {
+  border-color: var(--zp-red);
+  border-width: 2px;
+}
+
+.zp-password {
+  position: relative;
+  display: flex;
+}
+
+.zp-password .zp-input {
+  padding-right: 76px;
+}
+
+.zp-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-height: 36px;
+  min-width: 64px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--zp-brand);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.zp-toggle:hover {
+  background: var(--zp-brand-soft);
+}
+
+.zp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--zp-radius);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.zp-button--primary {
+  color: #ffffff;
+  background: var(--zp-brand);
+}
+
+.zp-button--primary:hover {
+  background: var(--zp-brand-dark);
+}
+
+.zp-button--secondary {
+  color: var(--zp-text);
+  background: var(--zp-surface-1);
+  border-color: var(--zp-text-3);
+}
+
+.zp-button--secondary:hover {
+  background: var(--zp-bg);
+}
+
+.zp-button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.zp-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zp-link,
+.zp-link-button {
+  color: var(--zp-brand);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.zp-link-button {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  min-height: 24px;
+}
+
+.zp-label-row .zp-link {
+  font-size: 14px;
+}
+
+.zp-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+
+.zp-checkbox {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--zp-brand);
+}
+
+.zp-identity {
+  margin: 0 0 4px;
+  padding: 12px;
+  border-radius: var(--zp-radius);
+  background: var(--zp-bg);
+  color: var(--zp-text-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.zp-identity strong {
+  color: var(--zp-text);
+}
+
+.zp-alert {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border-radius: var(--zp-radius);
+  border: 1px solid var(--zp-line);
+  border-left-width: 4px;
+  background: var(--zp-surface-1);
+  color: var(--zp-text);
+}
+
+.zp-alert--error {
+  border-color: var(--zp-red);
+  background: var(--zp-red-soft);
+}
+
+.zp-alert--warning {
+  border-color: var(--zp-amber);
+}
+
+.zp-alert--success,
+.zp-alert--info {
+  border-color: var(--zp-brand);
+  background: var(--zp-brand-soft);
+}
+
+.zp-field-error {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--zp-red);
+}
+
+.zp-strength {
+  margin-top: 6px;
+}
+
+.zp-strength-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--zp-line);
+  overflow: hidden;
+}
+
+.zp-strength-bar {
+  height: 100%;
+  width: 0;
+  background: var(--zp-red);
+  transition: width 160ms ease;
+}
+
+.zp-strength[data-level="1"] .zp-strength-bar { width: 25%; background: var(--zp-red); }
+.zp-strength[data-level="2"] .zp-strength-bar { width: 50%; background: var(--zp-amber); }
+.zp-strength[data-level="3"] .zp-strength-bar { width: 75%; background: var(--zp-brand); }
+.zp-strength[data-level="4"] .zp-strength-bar { width: 100%; background: var(--zp-brand); }
+
+.zp-strength-text {
+  margin: 6px 0 0;
+  min-height: 1.5em;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--zp-text-2);
+}
+
+.zp-rules {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--zp-text-2);
+}
+
+.zp-rules li::before {
+  content: "\2022";
+  display: inline-block;
+  width: 1.25em;
+  color: var(--zp-text-3);
+}
+
+.zp-rules li[data-ok="true"] {
+  color: var(--zp-text);
+}
+
+.zp-rules li[data-ok="true"]::before {
+  content: "\2713";
+  color: var(--zp-brand);
+}
+
+.zp-match {
+  margin: 0;
+  min-height: 1.5em;
+  font-size: 14px;
+  color: var(--zp-text-2);
+}
+
+.zp-match[data-ok="false"] {
+  color: var(--zp-red);
+  font-weight: 600;
+}
+
+.zp-switch {
+  margin: 24px 0 0;
+  text-align: center;
+  color: var(--zp-text-2);
+}
+
+.zp-info {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--zp-line);
+  color: var(--zp-text-2);
+}
+
+.zp-info .zp-switch {
+  margin: 0;
+}
+
+.zp-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 16px;
+  color: var(--zp-text-2);
+  font-size: 14px;
+}
+
+.zp-divider::before,
+.zp-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--zp-line);
+}
+
+.zp-social {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zp-required {
+  color: var(--zp-red);
+}
+
+.zp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 20px 32px 28px;
+  font-size: 14px;
+  color: var(--zp-text-2);
+}
+
+.zp-copyright {
+  margin: 0;
+}
+
+.zp-legal {
+  display: flex;
+  gap: 20px;
+}
+
+.zp-legal .zp-link {
+  color: var(--zp-text-2);
+  font-weight: 500;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Keyboard focus is always visible (WCAG 2.4.7, 2.4.11). */
+:focus-visible {
+  outline: 3px solid var(--zp-focus);
+  outline-offset: 2px;
+}
+
+.zp-input:focus-visible {
+  outline: 3px solid var(--zp-focus);
+  outline-offset: 1px;
+  border-color: var(--zp-navy);
+}
+
+.zp-button--primary:focus-visible {
+  box-shadow: 0 0 0 2px var(--zp-surface-1);
+}
+
+@media (max-width: 520px) {
+  .zp-header {
+    padding: 16px;
+  }
+
+  .zp-main {
+    padding: 8px 16px 32px;
+  }
+
+  .zp-card {
+    margin-top: 0;
+    padding: 28px 20px;
+  }
+
+  .zp-title {
+    font-size: 22px;
+  }
+
+  .zp-footer {
+    padding: 16px;
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .zp-button,
+  .zp-input,
+  .zp-card {
+    border: 1px solid CanvasText;
+  }
+
+  .zp-strength-bar {
+    background: Highlight;
+  }
+}

@@ -1,7 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_IDS } from "../src/database/fixtures.js";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stateOf, stepUp } from "./helpers.js";
 
 const M = FIXTURE_IDS.merchants;
 
@@ -12,12 +12,11 @@ function setup() {
   const list = async (cookie: string, screen: string, q = "") => request(t.app).get(`/api/v1/screens/${screen}${q}`).set("Cookie", cookie);
   const act = (cookie: string, screen: string, id: string, action: string, body: object) =>
     request(t.app).post(`/api/v1/screens/${screen}/records/${id}/actions/${action}`).set("Cookie", cookie).set("Origin", ORIGIN).send(body);
-  /** Signs in through the real form and confirms the password (step-up). */
+  /** Signs in through the real redirect flow and confirms it is them (step-up). */
   const signedInWithStepUp = async (username: string) => {
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username, password: PASSWORD });
-    const r = await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD });
-    expect(r.status).toBe(200);
+    await signIn(agent, username);
+    expect((await stepUp(agent, username)).headers.location).toBe("/");
     return agent;
   };
   return { ...t, list, act, signedInWithStepUp };
@@ -101,12 +100,14 @@ describe("console screens (Business Requirements §07)", () => {
     expect(res.body.code).toBe("LIVE_DATA_UNAVAILABLE");
   });
 
-  it("rejects a wrong password at step-up", async () => {
+  it("confirms nothing when step-up sign-in fails", async () => {
     const t = setup();
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username: "ops.agent", password: PASSWORD });
-    const r = await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: "wrong" });
-    expect(r.status).toBe(401);
+    await signIn(agent, "ops.agent");
+    t.idp.fail = true; // e.g. a wrong password: Zoiko iD never issues a valid code
+    const start = await agent.post("/auth/reauth").set("Origin", ORIGIN).type("form").send({ return_to: "/" });
+    const r = await agent.get("/auth/callback").query({ state: stateOf(start.headers.location), code: "code-for:ops.agent" });
+    expect(r.headers.location).toBe("/?auth_error=STEP_UP_FAILED");
     expect((await agent.get("/api/v1/me")).body.data.stepUpValidUntil).toBeNull();
   });
 });

@@ -11,7 +11,6 @@ import { ScreenStore } from "./screens/store.js";
 import { GatewayDirectory, type MembershipDirectory } from "./integrations/directory.js";
 import { persistTestState } from "./services/testState.js";
 import { ExceptionalAccessStore } from "./services/exceptional.js";
-import { KeycloakAccountAdmin, type AccountAdmin } from "./integrations/accounts.js";
 import type { IdentityProvider } from "./integrations/oidc.js";
 import { errorHandler, notFoundRoute, originCheck, requestContext } from "./middleware/http.js";
 import { apiRoutes, authRoutes } from "./routes/index.js";
@@ -27,7 +26,6 @@ export interface AppDeps {
   config: Config;
   log: Logger;
   idp: IdentityProvider;
-  accounts?: AccountAdmin;
   sessionStore?: Store;
   data?: ConsoleDataSource;
   directory?: MembershipDirectory;
@@ -39,7 +37,6 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   const { config, log } = deps;
   const now = deps.now ?? Date.now;
   const startedAt = now();
-  const accounts = deps.accounts ?? new KeycloakAccountAdmin(config);
   const data = deps.data ?? new FixtureDataSource(startedAt);
   const services: Services = {
     data,
@@ -63,8 +60,9 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(requestContext);
   app.use(pinoHttp({
     logger: log,
-    serializers: { req: (request) => typeof request.url === 'string' && request.url.startsWith('/auth/sso/callback')
-      ? { ...request, url: '/auth/sso/callback', query: undefined } : request },
+    // The callback carries the one-time code and state: log the path only.
+    serializers: { req: (request) => typeof request.url === 'string' && request.url.startsWith('/auth/callback')
+      ? { ...request, url: '/auth/callback', query: undefined } : request },
     genReqId: (req) => (req as express.Request).requestId,
     redact: ["req.headers.cookie", "req.headers.authorization", "req.headers.referer", 'res.headers["set-cookie"]', 'res.headers.location'],
     customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
@@ -93,7 +91,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   }));
   app.use(originCheck(config.publicOrigin));
 
-  app.use("/auth", authRoutes(services, deps.idp, accounts, config));
+  app.use("/auth", authRoutes(services, deps.idp, config));
   app.use("/api/v1", apiRoutes(services, health));
   app.use(notFoundRoute);
   app.use(errorHandler(log));

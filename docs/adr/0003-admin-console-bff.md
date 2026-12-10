@@ -18,11 +18,10 @@ console only. It is not a bounded context and owns no business data.
 
 It may:
 - verify sign-in against Zoiko iD (Keycloak locally) and hold tokens
-  server-side (the browser only ever has an HttpOnly session cookie). The
-  console has its own sign-in form, so the BFF uses the OAuth password grant
-  with a confidential client. OAuth 2.1 discourages that grant because the app
-  sees the password; the redirect (authorization code + PKCE) flow is the
-  safer option if a separate sign-in page is acceptable;
+  server-side (the browser only ever has an HttpOnly session cookie). Sign-in
+  uses Zoiko iD's own page with the authorization-code flow and PKCE; the BFF
+  never sees a password. **Amended by [ADR 0008](0008-one-sign-in-page.md)**
+  (2026-12-10), which replaced the console's own form and the password grant;
 - decide and enforce console authorization: persona → permissions, plus
   tenant, legal-entity, merchant and environment scope on every record;
 - record audit evidence for console actions;

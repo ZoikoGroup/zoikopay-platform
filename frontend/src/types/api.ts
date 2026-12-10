@@ -440,9 +440,6 @@ export interface SandboxConfirm {
   notice: string;
 }
 
-export type SsoProviderId = 'microsoft' | 'google' | 'apple' | 'company';
-export interface SsoProviderOption { id: SsoProviderId; enabled: boolean }
-
 /** Reports → Balance summary: one merchant's TEST balance in its main currency. Amounts in minor units. */
 export interface BalanceSummary {
   merchantId: string;

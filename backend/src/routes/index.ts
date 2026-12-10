@@ -1,10 +1,8 @@
 import type { Config } from "../config.js";
-import { ssoController } from "../controllers/ssoController.js";
-import { Router } from "express";
+import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { apiController } from "../controllers/apiController.js";
 import { authController } from "../controllers/authController.js";
-import type { AccountAdmin } from "../integrations/accounts.js";
 import type { IdentityProvider } from "../integrations/oidc.js";
 import { authenticate, requireAny } from "../middleware/auth.js";
 import type { Services } from "../services/context.js";
@@ -16,20 +14,26 @@ const limiterProblem = {
   title: "Too many requests", status: 429, code: "RATE_LIMITED", detail: "Slow down and retry shortly.",
 };
 
-export function authRoutes(s: Services, idp: IdentityProvider, accounts: AccountAdmin, config: Config): Router {
+/**
+ * One sign-in page for everyone (ADR 0008, Q41). These routes only redirect to
+ * Zoiko iD and back; passwords are typed on Zoiko iD's page, never here.
+ * Password guessing is limited by Zoiko iD's brute-force protection; these
+ * limits stop the console being used to flood it with attempts.
+ */
+export function authRoutes(s: Services, idp: IdentityProvider, config: Config): Router {
   const r = Router();
-  const c = authController(s, idp, accounts);
-  const sso = ssoController(config, idp, s);
-  // Slows password guessing: 10 password checks per minute per client IP.
-  r.use(["/login", "/reauth", "/register", "/change-password", "/sso"], rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
-    handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } }));
-  r.get('/providers', sso.providers);
-  r.post('/sso/:provider', sso.start);
-  r.get('/sso/callback', sso.callback);
-  r.post("/login", c.login);
-  r.post("/reauth", c.reauth);
+  const c = authController(s, idp, config);
+  const limit = () => rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false,
+    handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } });
+  r.use(["/signin", "/register", "/reauth", "/password"], limit());
+  r.use("/callback", limit());
+  // Step-up posts a plain HTML form (return_to) so the browser follows the redirect.
+  r.use(express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 5 }));
+  r.post("/signin", c.signIn);
   r.post("/register", c.register);
-  r.post("/change-password", c.changePassword);
+  r.post("/reauth", c.reauth);
+  r.post("/password", c.changePassword);
+  r.get("/callback", c.callback);
   r.post("/logout", c.logout);
   return r;
 }

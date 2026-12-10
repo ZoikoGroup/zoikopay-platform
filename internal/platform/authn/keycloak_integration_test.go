@@ -4,13 +4,19 @@ package authn_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -70,6 +76,7 @@ func (r realm) user(t *testing.T, username string) (id, password string) {
 func TestKeycloakTokens(t *testing.T) {
 	ctx := context.Background()
 	realmFile := filepath.Join(dbtest.RepoRoot(t), "deploy", "compose", "keycloak", "zoikopay-realm.json")
+	themeDir := filepath.Join(dbtest.RepoRoot(t), "deploy", "compose", "keycloak", "themes", "zoikopay")
 	raw, err := os.ReadFile(realmFile) //nolint:gosec // G304: repository file in a test.
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +90,9 @@ func TestKeycloakTokens(t *testing.T) {
 		testcontainers.WithCmd("start-dev", "--import-realm"),
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			HostFilePath: realmFile, ContainerFilePath: "/opt/keycloak/data/import/zoikopay-realm.json", FileMode: 0o644,
+		}, testcontainers.ContainerFile{
+			// The Zoiko Pay login theme, as Docker Compose mounts it (OPEN_QUESTIONS Q41).
+			HostFilePath: themeDir, ContainerFilePath: "/opt/keycloak/themes/zoikopay", FileMode: 0o755,
 		}),
 		testcontainers.WithExposedPorts("8080/tcp"),
 		// Keycloak can take over a minute while the rest of the integration
@@ -127,9 +137,18 @@ func TestKeycloakTokens(t *testing.T) {
 
 	consoleSecret := rlm.secret(t, "zoikopay-console")
 	userID, password := rlm.user(t, "ops.agent")
-	tokens := tokenRequest(ctx, t, issuer, url.Values{
-		"grant_type": {"password"}, "client_id": {"zoikopay-console"}, "client_secret": {consoleSecret},
-		"username": {"ops.agent"}, "password": {password}, "scope": {"openid"},
+	// The console signs people in on Zoiko iD's own page (authorization code
+	// and PKCE); it never sends a password to the token endpoint (Q41).
+	tokens := signInWithCode(ctx, t, issuer, "zoikopay-console", consoleSecret, "ops.agent", password)
+
+	t.Run("the console client refuses the password grant", func(t *testing.T) {
+		status := tokenStatus(ctx, t, issuer, url.Values{
+			"grant_type": {"password"}, "client_id": {"zoikopay-console"}, "client_secret": {consoleSecret},
+			"username": {"ops.agent"}, "password": {password}, "scope": {"openid"},
+		})
+		if status == http.StatusOK {
+			t.Fatalf("password grant accepted; the console client must allow only the authorization-code flow")
+		}
 	})
 
 	t.Run("an access token for the gateway verifies", func(t *testing.T) {
@@ -198,6 +217,108 @@ type tokenSet struct {
 
 // testClient talks to the Keycloak test container only.
 var testClient = &http.Client{Timeout: 30 * time.Second}
+
+// consoleCallback is the console's only registered redirect URI. The test
+// never follows it: it reads the code from the redirect, as the console does.
+const consoleCallback = "http://localhost:5173/auth/callback"
+
+var loginFormAction = regexp.MustCompile(`<form[^>]*\bid="kc-form-login"[^>]*\baction="([^"]+)"`)
+
+// signInWithCode signs a user in the way a browser and the console do: it
+// opens Zoiko iD's sign-in page (the Zoiko Pay theme), posts the form, takes
+// the one-time code from the redirect and exchanges it with the PKCE verifier.
+func signInWithCode(ctx context.Context, t *testing.T, issuer, clientID, secret, username, password string) tokenSet {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := &http.Client{Timeout: 30 * time.Second, Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+		if strings.HasPrefix(req.URL.String(), consoleCallback) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	verifier := base64.RawURLEncoding.EncodeToString(buf)
+	sum := sha256.Sum256([]byte(verifier))
+	authorize := issuer + "/protocol/openid-connect/auth?" + url.Values{
+		"client_id": {clientID}, "response_type": {"code"}, "scope": {"openid"}, "redirect_uri": {consoleCallback},
+		"state": {"integration-state"}, "nonce": {"integration-nonce"},
+		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
+	}.Encode()
+
+	signInPage := browse(ctx, t, browser, http.MethodGet, authorize, nil)
+	if signInPage.StatusCode != http.StatusOK {
+		t.Fatalf("sign-in page: status %d", signInPage.StatusCode)
+	}
+	if !strings.Contains(signInPage.Body, `alt="Zoiko Pay"`) {
+		t.Fatalf("the sign-in page is not the Zoiko Pay theme")
+	}
+	m := loginFormAction.FindStringSubmatch(signInPage.Body)
+	if m == nil {
+		t.Fatalf("the sign-in page has no sign-in form")
+	}
+	posted := browse(ctx, t, browser, http.MethodPost, html.UnescapeString(m[1]), url.Values{"username": {username}, "password": {password}})
+	if posted.StatusCode != http.StatusFound {
+		t.Fatalf("sign-in form: status %d; want a redirect to the console", posted.StatusCode)
+	}
+	back, err := url.Parse(posted.Location)
+	if err != nil || !strings.HasPrefix(posted.Location, consoleCallback) || back.Query().Get("state") != "integration-state" {
+		t.Fatalf("redirect is not the console callback with the same state")
+	}
+	return tokenRequest(ctx, t, issuer, url.Values{
+		"grant_type": {"authorization_code"}, "client_id": {clientID}, "client_secret": {secret},
+		"code": {back.Query().Get("code")}, "redirect_uri": {consoleCallback}, "code_verifier": {verifier},
+	})
+}
+
+type page struct {
+	StatusCode int
+	Body       string
+	Location   string
+}
+
+// browse sends one browser request (GET, or POST of a form) and keeps cookies in the client's jar.
+func browse(ctx context.Context, t *testing.T, c *http.Client, method, u string, form url.Values) page {
+	t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page{StatusCode: resp.StatusCode, Body: string(raw), Location: resp.Header.Get("Location")}
+}
+
+// tokenStatus posts to the token endpoint and returns only the status code.
+func tokenStatus(ctx context.Context, t *testing.T, issuer string, form url.Values) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, issuer+"/protocol/openid-connect/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	var ignored map[string]any
+	return do(t, req, &ignored)
+}
 
 func tokenRequest(ctx context.Context, t *testing.T, issuer string, form url.Values) tokenSet {
 	t.Helper()
