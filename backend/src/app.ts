@@ -1,3 +1,4 @@
+import { PreferenceStore } from "./services/preferences.js";
 import express, { type Express } from "express";
 import session, { MemoryStore, type Store } from "express-session";
 import helmet from "helmet";
@@ -8,11 +9,13 @@ import { FixtureDataSource, type ConsoleDataSource } from "./database/dataSource
 import { generateFixtures } from "./database/fixtures.js";
 import { ScreenStore } from "./screens/store.js";
 import { GatewayDirectory, type MembershipDirectory } from "./integrations/directory.js";
+import { persistTestState } from "./services/testState.js";
 import { ExceptionalAccessStore } from "./services/exceptional.js";
 import { KeycloakAccountAdmin, type AccountAdmin } from "./integrations/accounts.js";
 import type { IdentityProvider } from "./integrations/oidc.js";
 import { errorHandler, notFoundRoute, originCheck, requestContext } from "./middleware/http.js";
 import { apiRoutes, authRoutes } from "./routes/index.js";
+import { publicApiRoutes } from "./routes/publicApi.js";
 import { AuditLog } from "./services/audit.js";
 import type { Services } from "./services/context.js";
 import { HealthMonitor } from "./services/health.js";
@@ -41,13 +44,15 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   const services: Services = {
     data,
     // Same seed and start time as the data source, so screens and dashboard agree.
-    screens: new ScreenStore(generateFixtures(startedAt), startedAt),
+    screens: new ScreenStore(generateFixtures(startedAt), startedAt, config.soloApprovalLimitMinor),
     audit: new AuditLog(() => new Date(now())),
     // Roles come only from merchant.memberships through the Go gateway (Q39).
     directory: deps.directory ?? new GatewayDirectory({ baseUrl: config.gatewayUrl, issuer: config.oidc.issuer, idp: deps.idp, data, now }),
     exceptional: new ExceptionalAccessStore(now),
+    preferences: new PreferenceStore(),
     now,
   };
+  if (config.testStateFile && !config.production) persistTestState(config.testStateFile, services.screens, services.data, now, log);
   const health = deps.health ?? new HealthMonitor(config.goServices, config.oidc.issuer, log);
 
   const app = express();
@@ -75,6 +80,8 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     next();
   });
   app.use(express.json({ limit: "32kb" }));
+  // TEST API for merchants' servers (sk_test_ keys, no session, no browser origin). Never in production.
+  if (!config.production) app.use("/v1", publicApiRoutes(services, config.publicOrigin));
   app.use(session({
     name: SESSION_COOKIE,
     secret: config.sessionSecret,

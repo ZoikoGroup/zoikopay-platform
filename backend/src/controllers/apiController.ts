@@ -1,3 +1,4 @@
+import { setupProgress } from "../services/preferences.js";
 import type { Request, Response } from "express";
 import { parse } from "../middleware/http.js";
 import { auditActor, type Services } from "../services/context.js";
@@ -9,11 +10,13 @@ import { activitySeries, overviewKpis, recentActivity } from "../services/overvi
 import { getPayment, listPayments } from "../services/payments.js";
 import { me, scopeOptions } from "../services/session.js";
 import { platformSummary } from "../services/platform.js";
+import { guide } from "../services/guide.js";
+import { balanceReport } from "../services/reports.js";
 import { xaAction, xaActionBody, xaId, xaListQuery, xaPaymentsQuery, xaRequestBody } from "../validators/exceptional.js";
 import { paymentId as paymentIdSchema } from "../validators/payments.js";
 import { AppError } from "../types/errors.js";
 import { paymentId, paymentListQuery } from "../validators/payments.js";
-import { actionBody, actionName, auditQuery, recordId, sandboxBody, screenId, screenQuery, searchQuery } from "../validators/screens.js";
+import { actionBody, actionName, auditQuery, balanceReportQuery, confirmBody, intentId, createBody, preferenceBody, preferenceSection, recordId, sandboxBody, screenId, screenQuery, searchQuery } from "../validators/screens.js";
 import { environmentBody, overviewQuery } from "../validators/session.js";
 import { ctxOf, ok } from "./respond.js";
 
@@ -51,12 +54,23 @@ export function apiController(s: Services, health: HealthMonitor, notifications:
       ok(req, res, s.screens.list(s, ctxOf(req), parse(screenId, req.params.screen), parse(screenQuery, req.query)), "fixture", asOf()),
     screenRecord: (req: Request, res: Response) =>
       ok(req, res, s.screens.get(s, ctxOf(req), parse(screenId, req.params.screen), parse(recordId, req.params.id)), "fixture", asOf()),
+    preferences: (req: Request, res: Response) => ok(req, res, s.preferences.get(ctxOf(req)), "console"),
+    setPreferences: (req: Request, res: Response) =>
+      ok(req, res, s.preferences.set(s, ctxOf(req), parse(preferenceSection, req.params.section), parse(preferenceBody, req.body)), "console"),
+    setupProgress: (req: Request, res: Response) => ok(req, res, setupProgress(s, ctxOf(req)), "console"),
+    screenCreate: (req: Request, res: Response) =>
+      ok(req, res, s.screens.create(s, ctxOf(req), parse(screenId, req.params.screen), parse(createBody, req.body)), "fixture", asOf(), 201),
     screenAction: (req: Request, res: Response) =>
       ok(req, res, s.screens.act(s, ctxOf(req), parse(screenId, req.params.screen), parse(recordId, req.params.id),
         parse(actionName, req.params.action), parse(actionBody, req.body)), "fixture", asOf()),
 
     sandboxIntent: (req: Request, res: Response) =>
       ok(req, res, sandbox.preview(s, ctxOf(req), req.get("idempotency-key"), parse(sandboxBody, req.body)), "fixture", undefined, 201),
+
+    guide: (req: Request, res: Response) => ok(req, res, guide(s, ctxOf(req)), "fixture", asOf()),
+    balanceReport: (req: Request, res: Response) => ok(req, res, balanceReport(s, ctxOf(req), parse(balanceReportQuery, req.query)), "fixture", asOf()),
+    sandboxConfirm: (req: Request, res: Response) =>
+      ok(req, res, sandbox.confirm(s, ctxOf(req), parse(intentId, req.params.id), parse(confirmBody, req.body)), "fixture", undefined, 201),
 
     search: (req: Request, res: Response) => ok(req, res, search(s, ctxOf(req), parse(searchQuery, req.query).q), "fixture", asOf()),
     notifications: (req: Request, res: Response) => ok(req, res, notifications.list(s, ctxOf(req)), "fixture", asOf()),

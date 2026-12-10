@@ -1,10 +1,13 @@
 import { Activity, ArrowDownToLine, ArrowRight, BarChart3, BookOpen, CalendarDays, CheckCircle2, CircleAlert, Clock3, CreditCard, FileCheck2, Flag, Globe2, Layers3, Network, Plus, RefreshCw, Search, Server, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { Card } from '../components/Card';
 import { ActivityChart } from '../components/charts';
 import { FieldDisplay, ScreenView } from '../components/ScreenView';
+import { ParityScreen } from '../components/ModuleView';
 import { PaymentDrawer, PaymentsTable } from '../components/payments';
+import { AllActivity } from '../components/AllActivity';
+import { BalanceSummary } from '../components/BalanceSummary';
 import { SandboxIntent } from '../components/SandboxIntent';
 import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../components/States';
 import { StatusBadge } from '../components/StatusBadge';
@@ -66,6 +69,26 @@ function ExportMetrics({ kpis }: { kpis: Kpi[] }) {
   return <button className="btn btn-sm" onClick={download} disabled={!kpis.length}><ArrowDownToLine size={14} />Export metrics</button>;
 }
 
+/** Stripe "Automatic payouts": the schedule. Only a local draft exists until a payouts service provides it. */
+/** Stripe "Automatic payouts": the payout schedule, from the console server's TEST records (ZP-STR-014). */
+function AutomaticPayoutsCard() {
+  const { can, selection } = useSession();
+  const res = useApi(can('area.finance') ? (signal) => api.screen('ZP-STR-014', {}, signal) : null, 'funds-payout-schedule-' + selection.merchantId);
+  const rows = (res.data?.items ?? []).filter((row) => !selection.merchantId || row.merchantId === selection.merchantId);
+  return <Card title="Automatic Payouts" actions={can('area.finance') ? <ViewLink to="/money?screen=ZP-STR-014">Manage</ViewLink> : undefined}>
+    {!can('area.finance') ? <p className="subtle">The payout schedule is outside your role.</p>
+      : res.error ? <ErrorState error={res.error} onRetry={res.refetch} />
+      : !res.data ? <Skeleton height={60} />
+      : !rows.length ? <EmptyState title="No payout schedule">No schedule in your current scope.</EmptyState>
+      : <ul className="dash-list">{rows.slice(0, 4).map((row) => <li key={row.id}><span>{String(row.fields.schedule ?? 'Schedule')}<small>{String(row.fields.merchant ?? '')} · delay {String(row.fields.delay ?? '—')} · TEST</small></span><StatusBadge status={row.status} /></li>)}</ul>}
+  </Card>;
+}
+
+/** Exact sum of minor-unit strings (BigInt, no floats). */
+function addMinor(...values: string[]): string {
+  return values.reduce((total, value) => total + BigInt(value), 0n).toString();
+}
+
 function sumMoney(rows: RecordView[], field: string, currency: string): string {
   return rows.reduce((total, row) => {
     const value = row.fields[field];
@@ -106,17 +129,17 @@ export function PaymentsWorkspace({ reports = false }: { reports?: boolean }) {
   const icons = [Layers3, CheckCircle2, Activity, ShieldCheck, Clock3];
   const setView = (value: string) => setParams((current) => { current.set('view', value);current.delete('screen');return current; });
   const terminal = ['SUCCEEDED', 'FAILED', 'PROCESSING', 'REQUIRES_CAPTURE'];
-  const tabs = [{ id: 'overview', label: 'Overview', icon: Layers3 }, { id: 'transactions', label: 'Transactions', icon: CreditCard }, ...(can('area.refunds_disputes') ? [{ id: 'refunds', label: 'Refunds & Disputes', icon: RefreshCw }] : []), { id: 'performance', label: 'Performance', icon: BarChart3 }];
-  if (view === 'links' || view === 'recurring') return <>
-    <Heading title={view === 'links' ? 'Payment Links' : 'Recurring Payments'} description="Payment workspace" /><SandboxNote />
-    <Card title={view === 'links' ? 'Payment links are not connected' : 'Recurring payment schedules are not connected'}><p className="muted">This capability has no configured backend yet. You can create a sandbox payment intent or inspect existing transactions.</p><div className="row" style={{ marginTop: 18 }}><Action to="/payments?screen=ZP-BRW-004" icon={Plus} primary>Create Payment</Action><Action to="/payments" icon={CreditCard}>Payment Explorer</Action></div></Card>
-  </>;
+  const tabs = [{ id: 'overview', label: 'Overview', icon: Layers3 }, { id: 'transactions', label: 'Transactions', icon: CreditCard }, ...(can('area.refunds_disputes') ? [{ id: 'refunds', label: 'Refunds & Disputes', icon: RefreshCw }] : []), ...(can('area.payouts') && !reports ? [{ id: 'payouts', label: 'Payouts', icon: ArrowRight }] : []), ...(can('area.finance') && !reports ? [{ id: 'topups', label: 'Top-ups', icon: Wallet }, { id: 'fees', label: 'Collected Fees', icon: Layers3 }, { id: 'transfers', label: 'Transfers', icon: ArrowRight }] : []), ...(!reports ? [{ id: '3ds', label: 'Standalone 3DS', icon: ShieldCheck }, { id: 'activity', label: 'All activity', icon: Activity }] : []), ...(reports && can('area.finance') ? [{ id: 'balance', label: 'Balance summary', icon: Wallet }] : []), { id: 'performance', label: 'Performance', icon: BarChart3 }];
+  // Stripe's Transactions tabs with no backend yet: demo values (screens/parity.ts).
+  const moneyTab = ({ topups: 'ZP-STR-010', fees: 'ZP-STR-012', transfers: 'ZP-STR-011' } as Record<string, string>)[view];
+  // Old links (/payments?view=links|recurring) now open the Customers & Billing screens.
+  if (view === 'links' || view === 'recurring') return <Navigate to={'/commerce?screen=' + (view === 'links' ? 'ZP-COM-003' : 'ZP-COM-004')} replace />;
   if (reports && view === 'exports') return <><Heading title="Exports" description="Download only the scoped metrics your role may access." /><SandboxNote /><Card title="Payment Metrics" actions={<ExportMetrics kpis={kpis.data?.kpis ?? []} />}>{kpis.error ? <ErrorState error={kpis.error} onRetry={kpis.refetch} /> : <ul className="dash-list">{kpis.data?.kpis.map((item) => <li key={item.key}><span>{item.label}</span><strong>{kpiValue(item)}</strong></li>)}</ul>}</Card></>;
   return <>
     <Heading title={reports ? 'Reports & Analytics' : 'Payments – Payment Explorer'} description={reports ? 'Inspect scoped payment metrics and export the information your role permits.' : 'Search, monitor, and manage payment transactions across channels and payment methods.'}><ExportMetrics kpis={kpis.data?.kpis ?? []} /></Heading>
     <SandboxNote />
     <Tabs items={tabs} active={view} onChange={setView} />
-    {view === 'refunds' && can('area.refunds_disputes') ? <ScreenView screenId="ZP-BRW-008" /> : <>
+    {reports && view === 'balance' && can('area.finance') ? <BalanceSummary merchantId={selection.merchantId || undefined} /> : moneyTab && can('area.finance') ? <ParityScreen id={moneyTab} /> : view === 'refunds' && can('area.refunds_disputes') ? <ScreenView screenId="ZP-BRW-008" /> : view === 'payouts' && can('area.payouts') ? <ScreenView screenId="ZP-BRW-010" /> : view === '3ds' && !reports ? <ParityScreen id="ZP-STR-019" /> : view === 'activity' && !reports ? <Card title="All activity" flush><AllActivity onOpenPayment={setPayment} /></Card> : <>
       {kpis.error && <div className="dash-error"><ErrorState error={kpis.error} onRetry={kpis.refetch} /></div>}
       <Metrics items={Array.from({ length: 5 }, (_, i) => ({ label: metrics[i]?.label ?? ['Total Payment Volume', 'Successful Transactions', 'Success Rate', 'Fraud Rate', 'Pending Approvals'][i] ?? 'Metric', value: kpiValue(metrics[i]), hint: metrics[i]?.restricted ? 'Not included in your role' : 'Selected currency · ' + period.toUpperCase(), icon: icons[i] ?? Layers3, tone: ['green', 'blue', 'green', 'red', 'amber'][i] }))} />
       {view === 'transactions' ? <Card title="All Transactions" flush>{can('payments.read') ? <PaymentsTable onOpen={setPayment} selectedId={selectedPayment} /> : <NoPermission />}</Card> : <div className="dash-layout"><div className="dash-left">
@@ -138,12 +161,55 @@ export function FundsWorkspace({ payoutsOnly = false }: { payoutsOnly?: boolean 
   const view = params.get('view') ?? 'overview';
   const settlement = useApi(can('area.finance') ? (signal) => api.screen('ZP-BRW-009', {}, signal) : null, 'funds-settlements');
   const payouts = useApi(can('area.payouts') ? (signal) => api.screen('ZP-BRW-010', {}, signal) : null, 'funds-payouts');
+  // TEST money movement from the console server: approved top-ups add to Available, paid transfers subtract from it.
+  const onBalances = view === 'balances' && can('area.finance');
+  const topups = useApi(onBalances ? (signal) => api.screen('ZP-STR-010', {}, signal) : null, 'funds-topups');
+  const transfers = useApi(onBalances ? (signal) => api.screen('ZP-STR-011', {}, signal) : null, 'funds-transfers');
   const source = payoutsOnly ? payouts : settlement;
   const rows = source.data?.items ?? [];
   const groups = new Map<string, number>();rows.forEach((row) => groups.set(humanize(row.status), (groups.get(humanize(row.status)) ?? 0) + 1));
   const tabs = [{ id: 'overview', label: 'Overview', icon: Layers3 }, ...(can('area.finance') ? [{ id: 'settlements', label: 'Settlements', icon: CalendarDays }, { id: 'reconciliation', label: 'Reconciliation', icon: Layers3 }, { id: 'investigations', label: 'Unknown Outcomes', icon: Search }] : []), ...(can('area.payouts') ? [{ id: 'payouts', label: 'Payouts', icon: ArrowRight }] : [])];
   const screenId = view === 'payouts' ? 'ZP-BRW-010' : view === 'investigations' ? 'ZP-BRW-011' : 'ZP-BRW-009';
-  if (view === 'balances') return <><Heading title="Balances & Accounts" description="Account evidence and funds availability for your authorized workspace." /><SandboxNote /><Card title="Authoritative balances are not connected"><p className="muted">A bank or ledger balance source has not been integrated. Statement receipts and settlement records do not establish an available balance.</p><div style={{ marginTop: 18 }}><Action to="/finance" icon={BookOpen}>View Settlement Evidence</Action></div></Card></>;
+  if (view === 'balances') {
+    // Stripe "Balances": incoming (open statement batches) and available (closed, bank-received), per currency.
+    const settled = settlement.data?.items ?? [];
+    const currencies = [...new Set(settled.map((row) => String(row.fields.settlementCurrency)))].sort();
+    const open = settled.filter((row) => row.status !== 'CLOSED');
+    const closed = settled.filter((row) => row.status === 'CLOSED');
+    const payoutRows = payouts.data?.items ?? [];
+    const paidOut = sumMoney(payoutRows.filter((row) => row.status === 'SUCCEEDED'), 'amount', selection.currency);
+    const pendingOut = sumMoney(payoutRows.filter((row) => ['REQUIRES_APPROVAL', 'READY', 'PROCESSING', 'PROVIDER_ACCEPTED'].includes(row.status)), 'amount', selection.currency);
+    const topupRows = topups.data?.items ?? [];
+    const transferRows = transfers.data?.items ?? [];
+    const toppedUp = (currency: string) => sumMoney(topupRows.filter((row) => row.status === 'SUCCEEDED'), 'amount', currency);
+    const transferred = (currency: string) => sumMoney(transferRows.filter((row) => row.status === 'PAID'), 'amount', currency);
+    const available = (currency: string) => addMinor(sumMoney(closed, 'bankReceived', currency), toppedUp(currency), '-' + transferred(currency));
+    const waiting = topupRows.filter((row) => row.status === 'REQUIRES_APPROVAL').length + transferRows.filter((row) => row.status === 'REQUIRES_APPROVAL').length;
+    const allCurrencies = [...new Set([...currencies, ...[...topupRows, ...transferRows].map((row) => { const v = row.fields.amount; return v && typeof v === 'object' && !Array.isArray(v) && 'currency' in v ? String(v.currency) : ''; }).filter(Boolean)])].sort();
+    return <>
+      <Heading title="Balances & Accounts" description="Incoming and available funds, and payouts to the bank, for your authorized workspace."><div className="row" style={{ flexWrap: 'wrap' }}>{can('area.payouts') && <Action to="/payouts?screen=ZP-BRW-010" icon={ArrowRight} primary>Pay out</Action>}{can('area.finance') && <><Action to="/money?screen=ZP-STR-010&create=1" icon={Plus}>Add funds</Action><Action to="/money?screen=ZP-STR-011&create=1" icon={ArrowRight}>Transfer</Action><Action to="/money?screen=ZP-STR-014" icon={CalendarDays}>Manage payouts</Action><Action to="/money?screen=ZP-STR-013&create=1" icon={Globe2}>Add settlement currency</Action></>}<Action to="/finance?screen=ZP-BRW-009" icon={BookOpen}>Statements</Action></div></Heading>
+      <SandboxNote />
+      {settlement.error && <ErrorState error={settlement.error} onRetry={settlement.refetch} />}
+      <Metrics items={[
+        { label: 'Available (Test)', value: settlement.data ? formatMoney(available(selection.currency), selection.currency) : '—', hint: 'Bank received + approved top-ups − paid transfers', icon: Wallet },
+        { label: 'Incoming', value: settlement.data ? formatMoney(sumMoney(open, 'expectedNet', selection.currency), selection.currency) : '—', hint: waiting ? `Open batches · ${waiting} money request${waiting === 1 ? '' : 's'} awaiting approval` : 'Open batches · expected net', icon: Clock3, tone: 'blue' },
+        { label: 'Paid Out', value: payouts.data ? formatMoney(paidOut, selection.currency) : can('area.payouts') ? '—' : 'Restricted', hint: 'Succeeded payouts · ' + selection.currency, icon: ArrowRight },
+        { label: 'Payouts in Progress', value: payouts.data ? formatMoney(pendingOut, selection.currency) : can('area.payouts') ? '—' : 'Restricted', hint: 'Awaiting approval or bank', icon: CalendarDays, tone: 'amber' },
+      ]} />
+      <div className="dash-layout"><div className="dash-left">
+        <Card title="Balance Summary" eyebrow="Per currency · TEST statements and money movement" flush>{!settlement.data ? <Skeleton height={140} /> : !allCurrencies.length ? <EmptyState title="No balances">There are no statement batches in your scope.</EmptyState> : <div className="table-wrap"><table className="table"><caption className="sr-only">Balance summary by currency</caption><thead><tr><th>Currency</th><th>Incoming</th><th>Bank received</th><th>Top-ups</th><th>Transfers</th><th>Available</th><th>Unresolved variance</th></tr></thead><tbody>{allCurrencies.map((currency) => <tr key={currency}><td><strong>{currency}</strong></td><td className="num">{formatMoney(sumMoney(open, 'expectedNet', currency), currency)}</td><td className="num">{formatMoney(sumMoney(closed, 'bankReceived', currency), currency)}</td><td className="num">+{formatMoney(toppedUp(currency), currency)}</td><td className="num">−{formatMoney(transferred(currency), currency)}</td><td className="num"><strong>{formatMoney(available(currency), currency)}</strong></td><td className="num">{formatMoney(sumMoney(settled, 'residual', currency), currency)}</td></tr>)}</tbody></table></div>}</Card>
+        <div style={{ marginTop: 16 }}><Card title="Recent Payouts" flush actions={can('area.payouts') ? <ViewLink to="/payouts?screen=ZP-BRW-010">View all</ViewLink> : undefined}>{can('area.payouts') ? <Queue data={payouts.data} to="/payouts?screen=ZP-BRW-010" kind="Payout" /> : <NoPermission />}</Card></div>
+      </div><aside className="dash-side">
+        <AutomaticPayoutsCard />
+        {can('area.finance') && <Card title="Money Movement" actions={<ViewLink to="/money">Open</ViewLink>}><ul className="dash-list">
+          <li><span>Top-ups awaiting approval<small>Approved top-ups add to Available</small></span><strong className="num">{topups.data ? topupRows.filter((row) => row.status === 'REQUIRES_APPROVAL').length : '—'}</strong></li>
+          <li><span>Transfers awaiting approval<small>Paid transfers subtract from Available</small></span><strong className="num">{transfers.data ? transferRows.filter((row) => row.status === 'REQUIRES_APPROVAL').length : '—'}</strong></li>
+        </ul></Card>}
+        <Card title="Evidence & Controls"><ul className="dash-list"><li><span>Balance source<small>TEST statements and TEST money movement, not a ledger balance</small></span><StatusBadge status="UNVERIFIED" /></li><li><span>Payout approval<small>Maker ≠ checker, password re-entry</small></span><ShieldCheck size={18} /></li><li><span>Production payouts<small>Not enabled by this dashboard</small></span><StatusBadge status="DISABLED" /></li></ul></Card>
+        <Card title="Reports"><div className="stack"><ViewLink to="/finance?screen=ZP-BRW-009">Statements and reconciliation</ViewLink><ViewLink to="/reports?view=exports">Export metrics</ViewLink></div></Card>
+      </aside></div>
+    </>;
+  }
   return <>
     <Heading title="Funds & Payouts – Balances, Settlements & Payouts" description="Review settlement evidence, payout approvals, and reconciliation across your authorized scope." />
     <SandboxNote /><Tabs items={tabs} active={view} onChange={(value) => setParams({ view: value })} />
@@ -222,5 +288,5 @@ export function RiskWorkspace() {
 }
 
 export function CreatePaymentWorkspace() {
-  return <><Heading title="Create Payment" description="Create a scoped sandbox payment intent with duplicate-request protection." /><SandboxNote /><SandboxIntent /></>;
+  return <><Heading title="Create Payment" description="Step 1: create a payment intent. Step 2: pay it with a test card. The TEST payment then appears in Transactions." /><SandboxNote /><SandboxIntent /></>;
 }

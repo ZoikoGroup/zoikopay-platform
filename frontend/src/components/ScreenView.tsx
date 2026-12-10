@@ -6,15 +6,18 @@ import { useDebounced } from "../hooks/ui";
 import { LAYOUTS, type Column } from "../screens/config";
 import { api } from "../services/api";
 import { formatDateTime, formatDateTimeFull, formatMoney, humanize } from "../services/format";
+import { byTotalSpent, CREATE_FORMS, QUICK_VIEWS } from "../screens/parity";
 import type { ActionView, FieldValue, MoneyValue, RecordView } from "../types/api";
 import { ActionDialog } from "./ActionDialogs";
+import { LocalActionButtons, useDemoStatus } from "./DemoExtras";
+import { CreateButton, CreateDialog, DraftsTable, type CreateSpec } from "./LocalDrafts";
 import { Money } from "./Money";
-import { Drawer } from "./Overlay";
+import { Dialog, Drawer } from "./Overlay";
 import { EmptyState, ErrorState, SourceBadge, StaleIndicator, TableSkeleton } from "./States";
 import { StatusBadge, StatusGlyph } from "./StatusBadge";
 
 /** Affirmative actions get the primary (white) button; refusals and holds stay outlined. */
-const PRIMARY_ACTIONS = new Set(["approve", "activate", "certify", "close", "promote", "go", "resolve", "approve_change", "submit"]);
+const PRIMARY_ACTIONS = new Set(["approve", "activate", "certify", "close", "promote", "go", "resolve", "approve_change", "submit", "finalize", "unarchive", "resume"]);
 
 const isMoney =(v: FieldValue): v is MoneyValue => !!v && typeof v === "object" && !Array.isArray(v) && "minor" in v && "currency" in v;
 
@@ -67,11 +70,28 @@ function exportCsv(screenId: string, columns: Column[], rows: RecordView[]) {
   URL.revokeObjectURL(a.href);
 }
 
-function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string; onClose: () => void }) {
+/** Shows a new TEST secret key once, Stripe-style: copy it now, it is never shown again. */
+function RevealOnceDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => { void navigator.clipboard?.writeText(secret).then(() => setCopied(true)); };
+  return (
+    <Dialog title="Copy your key now" description="This TEST key is shown only once. After you close this window only the last four characters are kept. If you lose it, roll the key."
+      onClose={onClose}
+      footer={<><button className="btn" onClick={copy}>{copied ? "Copied" : "Copy key"}</button><button className="btn btn-primary" onClick={onClose}>I have saved it</button></>}>
+      <code className="mono" style={{ display: "block", padding: "10px 12px", border: "1px solid var(--border, #ccc)", borderRadius: 6, wordBreak: "break-all", userSelect: "all" }}>{secret}</code>
+      <p className="subtle" style={{ fontSize: "var(--fs-xs)", marginTop: 10 }}>Fictional TEST key: it does not work against any real provider.</p>
+    </Dialog>
+  );
+}
+
+/** `onChanged` lets the list behind the drawer reload after an action, so its row shows the new status. */
+function RecordDrawer({ screenId, id, onClose, onChanged }: { screenId: string; id: string; onClose: () => void; onChanged?: () => void }) {
   const layout = LAYOUTS[screenId];
   const res = useApi((s) => api.record(screenId, id, s), `${screenId}/${id}`);
   const [action, setAction] = useState<ActionView>();
   const [done, setDone] = useState<string>();
+  const [secret, setSecret] = useState<string>();
+  const statusOf = useDemoStatus(screenId);
   const r = res.data;
   return (
     <>
@@ -101,7 +121,7 @@ function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string;
           <>
             {done && <div className="banner" role="status"><span><strong>{done}.</strong> Recorded in the audit log.</span></div>}
             <div className="row-between">
-              <StatusBadge status={r.status} />
+              <StatusBadge status={statusOf(r.id, r.status)} />
               <span className="subtle" style={{ fontSize: "var(--fs-xs)" }}>
                 {r.requestedByName ? `Raised by ${r.isOwnRequest ? "you" : r.requestedByName}` : ""} · updated {formatDateTime(r.updatedAt)}
               </span>
@@ -119,6 +139,7 @@ function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string;
                 </dl>
               </section>
             ))}
+            <LocalActionButtons screenId={screenId} id={r.id} status={statusOf(r.id, r.status)} fields={r.fields} />
             {r.timeline && (
               <section className="stack" style={{ gap: 10 }}>
                 <h3>History and evidence</h3>
@@ -141,8 +162,9 @@ function RecordDrawer({ screenId, id, onClose }: { screenId: string; id: string;
       </Drawer>
       {r && action && (
         <ActionDialog screenId={screenId} record={r} action={action} onClose={() => setAction(undefined)}
-          onDone={() => { setDone(action.label); setAction(undefined); res.refetch(); }} />
+          onDone={(updated) => { setDone(action.label); setAction(undefined); setSecret(updated.revealOnce); res.refetch(); onChanged?.(); }} />
       )}
+      {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </>
   );
 }
@@ -153,9 +175,31 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState("");
   const [q, setQ] = useState(initialQuery);
+  const [viewKey, setViewKey] = useState("all");
+  const views = QUICK_VIEWS[screenId];
+  const quick = views?.find((v) => v.key === viewKey);
+  const demoStatus = useDemoStatus(screenId);
+  const [createOpen, setCreating] = useState(false);
+  const closeCreate = () => {
+    setCreating(false);
+    setParams((p) => { p.delete("create"); return p; }, { replace: true });
+  };
   const dq = useDebounced(q);
   const query = { status: status || undefined, q: dq || undefined };
   const res = useApi((s) => api.screen(screenId, query, s), `${screenId}${JSON.stringify(query)}`);
+  // A server create form (TEST fixtures) wins over a browser-only local draft form.
+  const server = res.data?.create;
+  const createSpec: CreateSpec | undefined = server
+    ? { label: server.label, prefix: screenId, status: "", fields: server.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, hint: f.hint })) }
+    : CREATE_FORMS[screenId];
+  const canCreate = !server || server.allowed;
+  const creating = !!createSpec && canCreate && (createOpen || (params.get("screen") === screenId && params.get("create") === "1"));
+  const [secret, setSecret] = useState<string>();
+  const saveOnServer = server ? async (merchantId: string, values: Record<string, string>) => {
+    const created = await api.create(screenId, { merchantId, values });
+    setSecret(created.data.revealOnce);
+    res.refetch();
+  } : undefined;
   const open = params.get("screen") === screenId ? params.get("record") ?? undefined : undefined;
   const setOpen = (id?: string) => setParams((p) => {
     if (id) { p.set("screen", screenId); p.set("record", id); } else { p.delete("screen"); p.delete("record"); }
@@ -163,6 +207,9 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
   });
   if (!layout) return null;
   const d = res.data;
+  const all = !d ? [] : d.items.map((r) => { const status = demoStatus(r.id, r.status); return status === r.status ? r : { ...r, status }; });
+  const items = quick?.match ? all.filter(quick.match) : all;
+  const shown = quick?.key === "top" ? [...items].sort(byTotalSpent) : items;
 
   return (
     <div className="stack" style={{ gap: "var(--s-4)" }}>
@@ -176,7 +223,18 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
           ))}
         </div>
       )}
+      {createSpec && !server && <DraftsTable screenId={screenId} columns={layout.columns} noun={layout.recordNoun} />}
       <div className="card">
+        {views && (
+          <div className="tabs" role="tablist" aria-label={`${layout.recordNoun} views`} style={{ padding: "0 var(--s-4)" }}>
+            {views.map((v) => (
+              <button key={v.key} role="tab" className="tab" aria-selected={v.key === viewKey} disabled={!!v.unavailable} title={v.unavailable}
+                onClick={() => setViewKey(v.key)}>
+                {v.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="filters" role="search" aria-label={`Filter ${layout.recordNoun}s`}>
           <div className="search">
             <Search size={14} className="lead" aria-hidden="true" />
@@ -189,12 +247,13 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
           <div className="row" style={{ marginLeft: "auto" }}>
             <SourceBadge source={res.meta?.source} />
             <StaleIndicator stale={res.stale} loadedAt={res.loadedAt} onRefresh={res.refetch} />
-            <button className="btn btn-sm" disabled={!d?.items.length} onClick={() => d && exportCsv(screenId, layout.columns, d.items)}>
+            <button className="btn btn-sm" disabled={!shown.length} onClick={() => exportCsv(screenId, layout.columns, shown)}>
               <Download size={13} aria-hidden="true" /> Export CSV
             </button>
+            {createSpec && (canCreate ? <CreateButton spec={createSpec} onClick={() => setCreating(true)} /> : <span className="subtle" style={{ fontSize: "var(--fs-xs)" }} title={server?.blockedReason}>{server?.blockedReason}</span>)}
           </div>
         </div>
-        {res.error ? <ErrorState error={res.error} onRetry={res.refetch} /> : !d ? <TableSkeleton /> : d.items.length === 0 ? (
+        {res.error ? <ErrorState error={res.error} onRetry={res.refetch} /> : !d ? <TableSkeleton /> : shown.length === 0 ? (
           <EmptyState title={`No ${layout.recordNoun}s match`}>Try another status or search, or widen the merchant scope in the header.</EmptyState>
         ) : (
           <div className="table-wrap">
@@ -208,8 +267,8 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
                 </tr>
               </thead>
               <tbody>
-                {d.items.map((r) => {
-                  const actionable = r.actions.filter((a) => a.allowed);
+                {shown.map((r) => {
+                  const actionable = r.actions.filter((a) => a.allowed && !a.quiet);
                   return (
                     <tr key={r.id} className="clickable" aria-selected={r.id === open} onClick={() => setOpen(r.id)}>
                       <td><button className="btn btn-sm btn-ghost mono" style={{ padding: 0 }} onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>{r.id}</button></td>
@@ -223,9 +282,11 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
             </table>
           </div>
         )}
-        {d && <div className="table-foot"><span>{d.total} {layout.recordNoun}{d.total === 1 ? "" : "s"}</span><span>Actions are checked again by the server</span></div>}
+        {d && <div className="table-foot"><span>{shown.length} {layout.recordNoun}{shown.length === 1 ? "" : "s"}</span><span>Actions are checked again by the server</span></div>}
       </div>
-      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} />}
+      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} onChanged={res.refetch} />}
+      {creating && createSpec && <CreateDialog spec={createSpec} screenId={screenId} onClose={closeCreate} submit={saveOnServer} />}
+      {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </div>
   );
 }

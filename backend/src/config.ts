@@ -15,6 +15,19 @@ export interface Config {
   /** Go gateway (D1) base URL. Roles come from its GET /v1/principal (OPEN_QUESTIONS Q39). */
   gatewayUrl: string;
   dataSource: "fixtures";
+  /**
+   * TEST records made in the console (onboarded merchants, payments, payouts…)
+   * are saved to this JSON file and loaded again at startup. Unset: memory only.
+   * Never used in production.
+   */
+  testStateFile?: string;
+  /**
+   * TEST only, Stripe-like: the person who requested a money record (refund,
+   * payout, top-up, transfer) may finish it alone when its amount is at most
+   * this many minor units. Larger amounts still need a second person. 0: off.
+   * Always 0 in production.
+   */
+  soloApprovalLimitMinor: number;
 }
 
 const schema = z.object({
@@ -36,6 +49,10 @@ const schema = z.object({
   GO_SERVICES: z.string().default(""),
   GATEWAY_URL: z.url().optional(),
   DATA_SOURCE: z.literal("fixtures").default("fixtures"),
+  /** Path of the TEST state file, or "off". Default in development: .data/test-state.json. */
+  TEST_STATE_FILE: z.string().min(1).optional(),
+  /** TEST only: amount (whole units, e.g. 1000 = £1,000.00) a requester may approve alone. 0 turns it off. */
+  SOLO_APPROVAL_LIMIT: z.string().regex(/^\d{1,9}$/, "SOLO_APPROVAL_LIMIT must be a whole number").default("1000"),
 });
 
 export function parseGoServices(raw: string): { name: string; baseUrl: string }[] {
@@ -88,5 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     goServices: parseGoServices(e.GO_SERVICES),
     gatewayUrl: gatewayUrl.replace(/\/$/, ""),
     dataSource: e.DATA_SOURCE,
+    soloApprovalLimitMinor: production ? 0 : Number(e.SOLO_APPROVAL_LIMIT) * 100,
+    ...(!production && e.TEST_STATE_FILE !== "off" ? { testStateFile: e.TEST_STATE_FILE ?? ".data/test-state.json" } : {}),
   };
 }

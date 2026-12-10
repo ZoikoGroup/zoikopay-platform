@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export const screenId = z.string().regex(/^ZP-BRW-0\d\d$/, "unknown screen");
+/** §07 screens (ZP-BRW-0nn), Stripe-parity screens (ZP-COM-0nn) and Stripe-parity finance screens (ZP-STR-0nn). */
+export const screenId = z.string().regex(/^ZP-(BRW|COM|STR)-0\d\d$/, "unknown screen");
 export const recordId = z.string().regex(/^[A-Za-z0-9_-]{2,80}$/, "invalid record id");
 export const actionName = z.string().regex(/^[a-z_]{2,40}$/, "invalid action");
 
@@ -8,6 +9,18 @@ export const screenQuery = z.object({
   status: z.string().regex(/^[A-Z_]{2,40}$/).optional(),
   q: z.string().trim().max(80).optional(),
 });
+
+/** A "create" form: values are strings; each screen's rule validates them on the server. */
+export const createBody = z
+  .object({
+    merchantId: z.string().regex(/^mer_[a-z0-9_]{1,60}$/),
+    values: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,40}$/), z.string().max(500)).refine((v) => Object.keys(v).length <= 30, "too many fields"),
+  })
+  .strict();
+
+/** One settings section: string values only; the section's own rules validate them. */
+export const preferenceSection = z.enum(["personal", "branding", "portal"]);
+export const preferenceBody = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,40}$/), z.string().max(300)).refine((v) => Object.keys(v).length <= 20, "too many fields");
 
 export const actionBody = z
   .object({
@@ -35,3 +48,16 @@ export const sandboxBody = z
     order_ref: z.string().trim().min(1).max(64),
   })
   .strict();
+
+export const intentId = z.string().regex(/^pi_[a-f0-9]{32}$/);
+
+/** "Pay with test card": only Stripe's public test numbers are accepted (checked in SandboxService). */
+export const confirmBody = z
+  .object({
+    card_number: z.string().trim().regex(/^[\d\s-]{12,23}$/, "Enter a card number"),
+    expiry: z.string().trim().regex(/^(0[1-9]|1[0-2])\s*\/\s*\d{2}$/, "Use MM/YY"),
+    cvc: z.string().trim().regex(/^\d{3,4}$/, "Enter 3 or 4 digits"),
+  })
+  .strict();
+
+export const balanceReportQuery = z.object({ merchantId: z.string().regex(/^mer_[a-z0-9_]{1,60}$/).optional() });

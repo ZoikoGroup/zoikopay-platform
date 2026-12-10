@@ -69,6 +69,8 @@ export interface Payment {
   customerEmailMasked: string;
   risk: { score: number; outcome: string } | null;
   connector: string;
+  /** What it was for (TEST simulations), e.g. "Invoice ALDE-N001"; null for seeded fixtures. */
+  description?: string | null;
 }
 
 export interface EvidenceEvent {
@@ -83,6 +85,10 @@ export interface EvidenceEvent {
 
 export interface PaymentDetail extends Payment {
   timeline: EvidenceEvent[];
+  /** Estimated TEST fee and net amount; null when nothing was captured. */
+  fee?: { feeMinor: string; netMinor: string; rule: string } | null;
+  /** Console records this payment came from (checkout session, invoice, link, customer). */
+  links?: { label: string; screenId: string; recordId: string }[];
 }
 
 export interface Page<T> {
@@ -329,6 +335,8 @@ export interface MoneyValue {
 export type FieldValue = string | number | boolean | null | MoneyValue | string[] | Record<string, string>;
 
 export interface ActionView {
+  /** Routine action (archive, pause, …): not shown as a "next step". */
+  quiet?: boolean;
   name: string;
   label: string;
   reasonRequired: boolean;
@@ -351,12 +359,24 @@ export interface RecordView {
   updatedAt: string;
   actions: ActionView[];
   timeline?: { at: string; event: string; actor: string; note?: string }[];
+  /** A one-time value (a new TEST secret key), only in the create/action response; never returned again. */
+  revealOnce?: string;
+}
+
+/** A server-side "create" form (TEST fixtures); the server re-validates every value. */
+export interface CreateFormView {
+  label: string;
+  source: string;
+  allowed: boolean;
+  blockedReason?: string;
+  fields: { key: string; label: string; type: "text" | "money" | "number" | "select" | "date"; required: boolean; options?: string[]; hint?: string }[];
 }
 
 export interface ScreenList {
   screen: { id: string; title: string };
   summary: { label: string; value: string }[];
   statuses: string[];
+  create?: CreateFormView;
   total: number;
   items: RecordView[];
 }
@@ -409,5 +429,54 @@ export interface SandboxIntent {
   idempotent_replay: boolean;
 }
 
+/** "Pay with test card" result: a TEST payment in Transactions. */
+export interface SandboxConfirm {
+  intent_id: string;
+  status: string;
+  payment: { id: string; status: string; brand: string; last4: string; amount_minor: string; currency: string };
+  last_payment_error?: { code: string; message: string };
+  dispute_id?: string;
+  card_label: string;
+  notice: string;
+}
+
 export type SsoProviderId = 'microsoft' | 'google' | 'apple' | 'company';
 export interface SsoProviderOption { id: SsoProviderId; enabled: boolean }
+
+/** Reports → Balance summary: one merchant's TEST balance in its main currency. Amounts in minor units. */
+export interface BalanceSummary {
+  merchantId: string;
+  merchant: string;
+  currency: string;
+  payments: number;
+  failedPayments: number;
+  grossMinor: string;
+  feesMinor: string;
+  netMinor: string;
+  refundedMinor: string;
+  disputesHeldMinor: string;
+  disputesLostMinor: string;
+  payoutsPaidMinor: string;
+  payoutsInProgressMinor: string;
+  availableMinor: string;
+}
+
+export interface BalanceReport {
+  items: BalanceSummary[];
+  notice: string;
+}
+
+/** One step of the TEST walkthrough (GET /sandbox/guide). Done when the console holds a record someone made for it. */
+export interface TestGuideStep {
+  key: string;
+  title: string;
+  text: string;
+  login: string;
+  to: string;
+  permission: Permission;
+  done: boolean;
+}
+export interface TestGuide {
+  steps: TestGuideStep[];
+  notice: string;
+}

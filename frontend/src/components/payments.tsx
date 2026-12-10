@@ -1,13 +1,18 @@
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronLeft, Copy, ChevronRight, Download, Search, ShieldAlert, Undo2 } from "lucide-react";
+import { useState, type FormEvent, type MouseEvent } from "react";
+import { Link } from "react-router";
 import { useApi } from "../hooks/useApi";
 import { useDebounced } from "../hooks/ui";
 import { useSession } from "../hooks/useSession";
+import { areaForScreen } from "../navigation/navConfig";
 import { api, type PaymentQuery } from "../services/api";
 import { formatDateTime, formatDateTimeFull, humanize, shortId } from "../services/format";
 import { INTENT_STATUSES, type EvidenceEvent, type Payment } from "../types/api";
+import { LocalActionButtons, useDemoStatus } from "./DemoExtras";
 import { Money } from "./Money";
-import { Drawer } from "./Overlay";
+import { Dialog, Drawer } from "./Overlay";
+import { showToast } from "./LocalDrafts";
+import { ApiError } from "../services/http";
 import { ErrorState, EmptyState, SourceBadge, StaleIndicator, TableSkeleton } from "./States";
 import { StatusBadge, StatusGlyph } from "./StatusBadge";
 
@@ -44,13 +49,61 @@ function SortHeader({ label, active, order, onClick, align }: { label: string; a
   );
 }
 
+type View = NonNullable<PaymentQuery["view"]>;
+
+/** Copies a full ID (the table shows it shortened). Does not open the row. */
+export function CopyIdButton({ value }: { value: string }) {
+  const [done, setDone] = useState(false);
+  const copy = (e: MouseEvent) => {
+    e.stopPropagation();
+    void navigator.clipboard?.writeText(value).then(
+      () => { setDone(true); showToast("Transaction ID copied"); setTimeout(() => setDone(false), 1500); },
+      () => showToast(value),
+    );
+  };
+  return (
+    <button type="button" className="icon-btn" onClick={copy} title="Copy full ID" aria-label={`Copy ID ${value}`}
+      style={{ marginLeft: 4, verticalAlign: "middle", width: 22, height: 22 }}>
+      {done ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** CSV of payments as the caller sees them (emails masked, restricted fields left empty). Amounts in minor units, exact. */
+function downloadPaymentsCsv(rows: Payment[]) {
+  const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const head = ["id", "created_at", "description", "customer_email_masked", "merchant", "method", "amount_minor", "currency", "status", "environment"];
+  const lines = rows.map((p) => [p.id, p.createdAt, p.description ?? "", p.customerEmailMasked, p.merchantName,
+    p.method ? `${p.method.brand} ${p.method.last4}` : "", p.amountMinor, p.currency, p.status, p.environment].map((v) => cell(String(v))).join(","));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" }));
+  a.download = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 /**
- * Payments table with search, status filter, sorting and pagination. Scope
- * (merchant, legal entity) comes from the header selection; the server applies
- * the caller's real scope regardless.
+ * Stripe's Transactions quick filters. Refunded and Disputed need the Refunds &
+ * Disputes area, Blocked needs risk read; hidden chips are also refused by the server.
+ */
+const VIEWS: { id: View; label: string; needs?: "area.refunds_disputes" | "risk.read" }[] = [
+  { id: "all", label: "All" },
+  { id: "succeeded", label: "Succeeded" },
+  { id: "refunded", label: "Refunded", needs: "area.refunds_disputes" },
+  { id: "disputed", label: "Disputed", needs: "area.refunds_disputes" },
+  { id: "failed", label: "Failed" },
+  { id: "uncaptured", label: "Uncaptured" },
+  { id: "blocked", label: "Blocked", needs: "risk.read" },
+];
+
+/**
+ * Payments table with quick filters, search, status filter, sorting and
+ * pagination. Scope (merchant, legal entity) comes from the header selection;
+ * the server applies the caller's real scope regardless.
  */
 export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boolean; onOpen: (id: string) => void; selectedId?: string }) {
-  const { selection } = useSession();
+  const { selection, can } = useSession();
+  const [view, setView] = useState<View>("all");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string>("");
   const [sort, setSort] = useState<"createdAt" | "amount">("createdAt");
@@ -63,6 +116,7 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
 
   const query: PaymentQuery = {
     q: dq || undefined,
+    view: view === "all" ? undefined : view,
     status: status ? [status] : undefined,
     merchantId: selection.merchantId || undefined,
     legalEntityId: selection.legalEntityId || undefined,
@@ -73,6 +127,26 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
   };
   const key = JSON.stringify(query);
   const res = useApi((s) => api.payments(query, s), key);
+
+  const [exporting, setExporting] = useState(false);
+  /** Exports every payment matching the current filters (not only this page), in pages of 100, up to 5,000 rows. */
+  const exportAll = async () => {
+    setExporting(true);
+    try {
+      const rows: Payment[] = [];
+      for (let p = 1; p <= 50; p++) {
+        const r = await api.payments({ ...query, page: p, pageSize: 100 });
+        rows.push(...r.data.items);
+        if (rows.length >= r.data.total || !r.data.items.length) break;
+      }
+      downloadPaymentsCsv(rows);
+      showToast(`Exported ${rows.length} payments (TEST)`);
+    } catch {
+      showToast("Export failed. Try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const toggleSort = (k: "createdAt" | "amount") => {
     if (sort === k) setOrder(order === "asc" ? "desc" : "asc");
@@ -85,6 +159,15 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
 
   return (
     <div>
+      {!compact && (
+        <div className="filters" style={{ paddingBottom: 0 }}>
+          <div className="segmented" role="group" aria-label="Quick filter">
+            {VIEWS.filter((v) => !v.needs || can(v.needs)).map((v) => (
+              <button key={v.id} aria-pressed={view === v.id} onClick={() => { setView(v.id); setStatus(""); setPage(1); }}>{v.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="filters" role="search" aria-label="Filter payments">
         <div className="search">
           <Search size={14} className="lead" aria-hidden="true" />
@@ -104,6 +187,11 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
         <div style={{ marginLeft: "auto" }} className="row">
           <SourceBadge source={res.meta?.source} />
           <StaleIndicator stale={res.stale} loadedAt={res.loadedAt} onRefresh={res.refetch} />
+          {!compact && (
+            <button className="btn btn-sm" disabled={exporting || !res.data?.total} onClick={() => { void exportAll(); }}>
+              <Download size={13} aria-hidden="true" /> {exporting ? "Exporting…" : "Export CSV"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -122,6 +210,8 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
                 <tr>
                   <SortHeader label="Date & time" active={sort === "createdAt"} order={order} onClick={() => toggleSort("createdAt")} />
                   <th>Transaction ID</th>
+                  {!compact && <th>Description</th>}
+                  {!compact && <th>Customer</th>}
                   <th>Merchant</th>
                   <th>Method</th>
                   <SortHeader label="Amount" active={sort === "amount"} order={order} onClick={() => toggleSort("amount")} align="right" />
@@ -145,14 +235,17 @@ export function PaymentsTable({ compact, onOpen, selectedId }: { compact?: boole
 }
 
 function PaymentRow({ p, compact, selected, onOpen }: { p: Payment; compact?: boolean; selected: boolean; onOpen: () => void }) {
+  const statusOf = useDemoStatus("ZP-BRW-005");
   return (
     <tr className="clickable" aria-selected={selected} onClick={onOpen}>
       <td className="num">{formatDateTime(p.createdAt)}</td>
-      <td><span className="mono" title={p.id}>{shortId(p.id, compact ? 8 : 12)}</span></td>
+      <td style={{ whiteSpace: "nowrap" }}><span className="mono" title={p.id}>{shortId(p.id, compact ? 8 : 12)}</span><CopyIdButton value={p.id} /></td>
+      {!compact && <td>{p.description ?? <span className="subtle">—</span>}</td>}
+      {!compact && <td><span className="mono">{p.customerEmailMasked}</span></td>}
       <td>{p.merchantName}</td>
       <td>{p.method ? <span>{p.method.brand.toUpperCase()} <span className="mono subtle">•• {p.method.last4}</span></span> : <span className="subtle" title="Not available for your role">Restricted</span>}</td>
       <td className="right"><Money minor={p.amountMinor} currency={p.currency} /></td>
-      <td><StatusBadge status={p.status} /></td>
+      <td><StatusBadge status={statusOf(p.id, p.status)} /></td>
       {!compact && <td><span className="badge env-badge" data-env={p.environment}>{p.environment}</span></td>}
       <td className="right">
         <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); onOpen(); }} aria-label={`Investigate payment ${p.id}`}>Investigate</button>
@@ -162,12 +255,72 @@ function PaymentRow({ p, compact, selected, onOpen }: { p: Payment; compact?: bo
 }
 
 /** Evidence drawer: one payment's facts and its evidence timeline, each with provenance. */
+/** "12345" minor units → "123.45" (two-decimal display currency; exact, no floats). */
+function toMajor(minor: string): string {
+  const v = BigInt(minor);
+  return `${v / 100n}.${String(v % 100n).padStart(2, "0")}`;
+}
+
+/**
+ * Stripe's "Refund" on a payment: raises a TEST refund case on the server
+ * (ZP-BRW-008). An independent reviewer approves it with a password; nothing
+ * reaches a provider and no money moves.
+ */
+function RefundDialog({ payment, onClose }: { payment: { id: string; merchantId: string; amountMinor: string; currency: string }; onClose: () => void }) {
+  const [amount, setAmount] = useState(toMajor(payment.amountMinor));
+  const [reason, setReason] = useState("requested_by_customer");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [created, setCreated] = useState<string>();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{1,13}(\.\d{1,2})?$/.test(amount.trim())) { setError("Enter an amount such as 12.50."); return; }
+    setBusy(true);
+    setError(undefined);
+    api.create("ZP-BRW-008", { merchantId: payment.merchantId, values: { paymentId: payment.id, amount: amount.trim(), reason } })
+      .then((r) => { setCreated(r.data.id); showToast("Refund requested (TEST)"); })
+      .catch((err: unknown) => setError(err instanceof ApiError ? `${err.title}. ${err.detail ?? ""}` : "The server refused this request."))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Dialog
+      title="Request refund"
+      description={`Payment ${payment.id}. The refund waits for another person to approve it with their password. TEST only: no provider call, no money moves.`}
+      onClose={onClose}
+      footer={created ? <><Link className="btn" to={`/refunds?screen=ZP-BRW-008&record=${encodeURIComponent(created)}`} onClick={onClose}>Open refund</Link><button className="btn btn-primary" onClick={onClose}>Done</button></>
+        : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="refund-form" disabled={busy} data-autofocus>{busy ? "Requesting…" : "Request refund"}</button></>}
+    >
+      {created ? (
+        <div className="banner" role="status"><span><strong>Refund requested.</strong> Case <span className="mono">{created}</span> is waiting for approval in Refunds &amp; Disputes.</span></div>
+      ) : (
+        <form id="refund-form" className="stack" onSubmit={submit} noValidate>
+          <div className="field" data-invalid={!!error}>
+            <label htmlFor="refund-amount">Refund amount · {payment.currency}</label>
+            <input id="refund-amount" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <span className="subtle" style={{ fontSize: "var(--fs-xs)" }}>At most the amount not yet refunded. The server checks this.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="refund-reason">Reason</label>
+            <select id="refund-reason" className="select" value={reason} onChange={(e) => setReason(e.target.value)}>
+              {["requested_by_customer", "duplicate", "fraudulent", "product_unavailable"].map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
+            </select>
+          </div>
+          {error && <div className="banner" data-tone="strong" role="alert"><span>{error}</span></div>}
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
 export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const res = useApi((s) => api.payment(id, s), id);
+  const statusOf = useDemoStatus("ZP-BRW-005");
+  const { can } = useSession();
+  const [refunding, setRefunding] = useState(false);
   const p = res.data;
   return (
     <Drawer
-      title={<span className="mono">{id}</span>}
+      title={<span className="mono">{id}<CopyIdButton value={id} /></span>}
       subtitle={p ? `${p.merchantName} · ${p.environment} · ${p.legalEntityId}` : "Loading…"}
       onClose={onClose}
       footer={<><SourceBadge source={res.meta?.source} /><span style={{ flex: 1 }} /><button className="btn" onClick={onClose}>Close</button></>}
@@ -181,7 +334,7 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
           <section className="stack" style={{ gap: 12 }} aria-label="Summary">
             <div className="row-between">
               <div className="kpi-value"><Money minor={p.amountMinor} currency={p.currency} /></div>
-              <StatusBadge status={p.status} />
+              <StatusBadge status={statusOf(p.id, p.status)} />
             </div>
             <dl className="kv">
               <dt>Intent status</dt><dd><StatusBadge status={p.status} /> <span className="subtle">(06-01)</span></dd>
@@ -192,10 +345,37 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
               <dt>Payment method</dt><dd>{p.method ? `${p.method.brand.toUpperCase()} •• ${p.method.last4}` : <span className="subtle">Restricted for your role</span>}</dd>
               <dt>Customer</dt><dd className="mono">{p.customerEmailMasked} <span className="subtle">(masked)</span></dd>
               {p.risk && (<><dt>Risk</dt><dd><StatusBadge status={p.risk.outcome} label={`${humanize(p.risk.outcome)} · score ${p.risk.score}`} /></dd></>)}
+              {p.description && (<><dt>Description</dt><dd>{p.description}</dd></>)}
+              {p.fee && (<>
+                <dt>Fee</dt><dd><Money minor={p.fee.feeMinor} currency={p.currency} /> <span className="subtle">({p.fee.rule})</span></dd>
+                <dt>Net</dt><dd><Money minor={p.fee.netMinor} currency={p.currency} /></dd>
+              </>)}
               <dt>Created</dt><dd className="num">{formatDateTimeFull(p.createdAt)}</dd>
               <dt>Last updated</dt><dd className="num">{formatDateTimeFull(p.updatedAt)}</dd>
             </dl>
           </section>
+
+          {!!p.links?.length && (
+            <section className="stack" style={{ gap: 8 }} aria-label="Related records">
+              <h3>Related</h3>
+              <ul className="stack" style={{ gap: 4, listStyle: "none", padding: 0, margin: 0 }}>
+                {p.links.map((l) => {
+                  const area = areaForScreen(l.screenId);
+                  return <li key={l.screenId + l.recordId}>{area
+                    ? <Link to={`${area.path}?screen=${encodeURIComponent(l.screenId)}&record=${encodeURIComponent(l.recordId)}`} onClick={onClose}>{l.label} <span className="mono subtle">{l.recordId}</span></Link>
+                    : <span>{l.label} <span className="mono subtle">{l.recordId}</span></span>}</li>;
+                })}
+              </ul>
+            </section>
+          )}
+
+          {p.status === "SUCCEEDED" && can("area.refunds_disputes") && (
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <button className="btn btn-primary btn-sm" onClick={() => setRefunding(true)}><Undo2 size={13} aria-hidden="true" /> Request refund</button>
+              <span className="subtle" style={{ fontSize: "var(--fs-xs)" }}>A second person approves it in Refunds &amp; Disputes (TEST).</span>
+            </div>
+          )}
+          <LocalActionButtons screenId="ZP-BRW-005" id={p.id} status={statusOf(p.id, p.status)} fields={{}} />
 
           <hr className="divider" />
 
@@ -228,6 +408,7 @@ export function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void
           </section>
         </>
       )}
+      {refunding && p && <RefundDialog payment={p} onClose={() => setRefunding(false)} />}
     </Drawer>
   );
 }

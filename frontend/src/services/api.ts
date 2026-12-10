@@ -1,4 +1,5 @@
 import type {
+  BalanceReport, SandboxConfirm, TestGuide,
   SsoProviderOption, AuditResponse, Notification, RecordView, SandboxIntent, ScreenList, SearchHit,
   ActivityResponse, Environment, KpiResponse, Me, Page, Payment, PaymentDetail, Period, RecentActivityItem, ScopeOptions,
   SystemHealth, PlatformSummary, XaList, XaGrant, XaOptions, XaPayment, AccessMembers, AccessMember, AccessOptions, AccessRequestBody,
@@ -15,6 +16,8 @@ export interface OverviewParams {
 
 export interface PaymentQuery {
   q?: string;
+  /** Stripe's Transactions quick filter; the server checks Refunded/Disputed/Blocked permissions. */
+  view?: "all" | "succeeded" | "refunded" | "disputed" | "failed" | "uncaptured" | "blocked";
   status?: string[];
   merchantId?: string;
   legalEntityId?: string;
@@ -70,15 +73,27 @@ export const api = {
   accessAction: (grantId: string, action: string, body: { version: number; reason?: string; expiresAt?: string }) =>
     http.post<AccessMember>(`${V1}/access/grants/${encodeURIComponent(grantId)}/actions/${action}`, body),
 
+  preferences: (s?: AbortSignal) => http.get<Record<string, Record<string, string>>>(`${V1}/preferences`, s),
+  setPreferences: (section: "personal" | "branding" | "portal", values: Record<string, string>) =>
+    request<Record<string, string>>("PUT", `${V1}/preferences/${section}`, values),
+  setupProgress: (s?: AbortSignal) => http.get<Record<string, boolean>>(`${V1}/setup-progress`, s),
+
   reauth: (password: string) => http.post<{ stepUpValidUntil: string }>("/auth/reauth", { password }),
 
   screen: (id: string, q: { status?: string; q?: string }, s?: AbortSignal) => http.get<ScreenList>(`${V1}/screens/${id}${qs(q)}`, s),
   record: (id: string, recordId: string, s?: AbortSignal) => http.get<RecordView>(`${V1}/screens/${id}/records/${encodeURIComponent(recordId)}`, s),
+  create: (id: string, body: { merchantId: string; values: Record<string, string> }) => http.post<RecordView>(`${V1}/screens/${id}/records`, body),
   act: (id: string, recordId: string, action: string, body: { version: number; reason?: string }) =>
     http.post<RecordView>(`${V1}/screens/${id}/records/${encodeURIComponent(recordId)}/actions/${action}`, body),
 
   sandboxIntent: (idempotencyKey: string, body: { merchantId: string; amount_minor: string; currency: string; capture_mode: string; order_ref: string }) =>
     request<SandboxIntent>("POST", `${V1}/sandbox/payment-intents`, body, undefined, { "Idempotency-Key": idempotencyKey }),
+
+  guide: (s?: AbortSignal) => http.get<TestGuide>(`${V1}/sandbox/guide`, s),
+  balanceReport: (merchantId: string | undefined, s?: AbortSignal) => http.get<BalanceReport>(`${V1}/reports/balance-summary${qs({ merchantId })}`, s),
+
+  sandboxConfirm: (intentId: string, body: { card_number: string; expiry: string; cvc: string }) =>
+    http.post<SandboxConfirm>(`${V1}/sandbox/payment-intents/${encodeURIComponent(intentId)}/confirm`, body),
 
   search: (q: string, s?: AbortSignal) => http.get<SearchHit[]>(`${V1}/search${qs({ q })}`, s),
   notifications: (s?: AbortSignal) => http.get<Notification[]>(`${V1}/notifications`, s),

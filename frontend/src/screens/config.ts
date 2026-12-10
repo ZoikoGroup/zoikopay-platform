@@ -3,6 +3,8 @@
  * field names its Business Requirements wireframe lists (§07). The backend
  * sends the values; this file only decides presentation.
  */
+import { MODULES, SERVER_MODULES } from "./parity";
+
 export type Kind = "text" | "mono" | "money" | "status" | "date" | "list" | "map";
 
 export interface Column { key: string; label: string; kind?: Kind }
@@ -115,6 +117,57 @@ export const LAYOUTS: Record<string, ScreenLayout> = {
         S("expires", "Expires", "mono"), S("apiVersion", "API version", "mono")] },
     ],
   },
+  // Stripe-parity screens (ZP-COM-0nn). Without these the Customers & Billing tabs rendered nothing.
+  "ZP-COM-001": {
+    recordNoun: "customer",
+    columns: [S("name", "Customer"), S("email", "Email"), S("merchant", "Merchant"), S("country", "Country"), S("payments", "Payments", "mono"), S("totalSpent", "Total spent", "money"), S("created", "Created", "mono")],
+    sections: [
+      { title: "Customer", fields: [S("name", "Name"), S("email", "Email (masked)"), S("country", "Country"), S("currency", "Currency", "mono"), S("created", "Created", "mono")] },
+      { title: "Activity", fields: [S("merchant", "Merchant"), S("payments", "Payments", "mono"), S("totalSpent", "Total spent", "money"), S("note", "Note")] },
+    ],
+  },
+  "ZP-COM-002": {
+    recordNoun: "product",
+    columns: [S("name", "Name"), S("merchant", "Merchant"), S("price", "Price", "money"), S("pricing", "Pricing"), S("taxCode", "Tax code", "mono"), S("created", "Created", "mono")],
+    sections: [
+      { title: "Product", fields: [S("name", "Name"), S("merchant", "Merchant"), S("taxCode", "Tax code", "mono"), S("created", "Created", "mono")] },
+      { title: "Pricing", fields: [S("price", "Price", "money"), S("pricing", "Prices"), S("billing", "Billing")] },
+    ],
+  },
+  "ZP-COM-003": {
+    recordNoun: "payment link",
+    columns: [S("product", "Product"), S("merchant", "Merchant"), S("price", "Price", "money"), S("payments", "Payments", "mono"), S("collected", "Collected", "money"), S("url", "Link", "mono")],
+    sections: [
+      { title: "Link", fields: [S("url", "URL", "mono"), S("product", "Product"), S("merchant", "Merchant"), S("price", "Price", "money"), S("created", "Created", "mono")] },
+      { title: "Performance", fields: [S("payments", "Payments", "mono"), S("collected", "Collected", "money")] },
+    ],
+  },
+  "ZP-COM-004": {
+    recordNoun: "subscription",
+    columns: [S("customer", "Customer"), S("product", "Product"), S("merchant", "Merchant"), S("amount", "Amount", "money"), S("interval", "Interval"), S("currentPeriodEnd", "Next billing", "mono")],
+    sections: [
+      { title: "Subscription", fields: [S("customer", "Customer"), S("customerId", "Customer record", "mono"), S("email", "Email (masked)"), S("product", "Product"), S("merchant", "Merchant"), S("amount", "Amount", "money"), S("interval", "Interval")] },
+      { title: "Billing", fields: [S("started", "Started", "mono"), S("currentPeriodEnd", "Next billing", "mono"), S("collection", "Collection"), S("invoicesPaid", "Invoices paid", "mono"), S("failedAttempts", "Failed attempts", "mono")] },
+      { title: "Latest", fields: [S("note", "Note"), S("paymentId", "Last payment", "mono")] },
+    ],
+  },
+  "ZP-COM-005": {
+    recordNoun: "invoice",
+    columns: [S("number", "Number", "mono"), S("customer", "Customer"), S("merchant", "Merchant"), S("amountDue", "Amount due", "money"), S("amountPaid", "Paid", "money"), S("dueDate", "Due", "mono")],
+    sections: [
+      { title: "Invoice", fields: [S("number", "Number", "mono"), S("customer", "Customer"), S("customerId", "Customer record", "mono"), S("email", "Email (masked)"), S("description", "What it is for"), S("merchant", "Merchant"), S("source", "Source")] },
+      { title: "Amounts and dates", fields: [S("amountDue", "Amount due", "money"), S("amountPaid", "Amount paid", "money"), S("issued", "Issued", "mono"), S("dueDate", "Due date", "mono")] },
+      { title: "Payment", fields: [S("notice", "Latest"), S("paymentId", "Payment", "mono")] },
+    ],
+  },
+  "ZP-COM-006": {
+    recordNoun: "tax rate",
+    columns: [S("name", "Name"), S("jurisdiction", "Jurisdiction"), S("rate", "Rate", "mono"), S("inclusive", "Inclusive"), S("legalEntity", "Legal cell", "mono")],
+    sections: [
+      { title: "Tax rate", fields: [S("name", "Name"), S("jurisdiction", "Jurisdiction"), S("rate", "Rate", "mono"), S("inclusive", "Inclusive / exclusive"), S("legalEntity", "Legal cell", "mono")] },
+      { title: "Use", fields: [S("appliesTo", "Applies to"), S("source", "Source")] },
+    ],
+  },
   "ZP-BRW-014": {
     recordNoun: "release",
     columns: [S("candidate", "Candidate", "mono"), S("legalCell", "Legal cell", "mono"), S("cohort", "Cohort"), S("env", "Env", "mono"), S("changeWindow", "Change window", "mono")],
@@ -126,3 +179,9 @@ export const LAYOUTS: Record<string, ScreenLayout> = {
     ],
   },
 };
+
+// Stripe-parity finance screens served by the console server: same columns as the demo modules.
+for (const id of SERVER_MODULES) {
+  const m = MODULES[id];
+  if (m) LAYOUTS[id] = { recordNoun: m.noun, columns: m.columns, sections: [{ title: "Details", fields: [...m.columns, ...(id === "ZP-STR-025" ? [S("last4", "Card ending", "mono")] : []), S("notice", "Note")] }] };
+}
