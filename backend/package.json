@@ -15,8 +15,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "node --env-file-if-exists=.env scripts/e2e-auth.mjs",
-    "setup:sso": "node scripts/configure-local-sso.mjs",
-    "webhooks:listen": "node scripts/webhook-listener.mjs"
+    "setup:sso": "node scripts/configure-local-sso.mjs"
   },
   "dependencies": {
     "express": "5.3.0",
