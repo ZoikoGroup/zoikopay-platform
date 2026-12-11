@@ -34,4 +34,17 @@ describe('Command Center dashboard', () => {
     expect(screen.getByRole('img', { name: /Success rate, last 30 days/ })).toBeInTheDocument();
     expect(screen.getByText('Dispute metrics are not connected')).toBeInTheDocument();
   });
+  it('is empty for the owner of a sandbox made at Register; a seeded owner keeps the full dashboard', async () => {
+    const sandboxFetch = (sandbox: boolean) => vi.fn(async (url: string) => envelope(url.includes('/onboarding') ? { sandbox: sandbox ? { id: 'mer_sbx' } : null } : fixture(url)));
+    vi.stubGlobal('fetch', sandboxFetch(true));
+    const owner = me(['overview.view'], { personas: ['MOWN'] });
+    const view = render(withSession(<OverviewPage />, owner));
+    await vi.waitFor(() => expect(screen.queryByRole('heading', { level: 1 })).toBeNull());
+    expect(screen.queryByText('Gross Volume')).toBeNull();
+    view.unmount();
+
+    vi.stubGlobal('fetch', sandboxFetch(false));
+    render(withSession(<OverviewPage />, owner));
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Global Payment Operations Command Center');
+  });
 });

@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../
 import { showToast } from '../components/LocalDrafts';
 import { StatusBadge } from '../components/StatusBadge';
 import { useApi } from '../hooks/useApi';
+import { useOnboarding } from '../hooks/useOnboarding';
 import { useSession } from '../hooks/useSession';
 import dots from '../assets/world-dots.svg';
 import { api } from '../services/api';
@@ -145,7 +146,14 @@ export function OverviewPage() {
   const [editing, setEditing] = useState(false);
   const show = (widget: WidgetKey) => !hidden.includes(widget);
   const toggleWidget = (widget: WidgetKey) => setHidden((old) => { const next = old.includes(widget) ? old.filter((w) => w !== widget) : [...old, widget]; saveList(HIDDEN_KEY, next); return next; });
+  // A sandbox made at Register starts with an empty dashboard, like a new Stripe account; the Setup guide (AppShell) stays.
+  const onboarding = useOnboarding(me?.environment === 'TEST' && !!me.personas.includes('MOWN'));
   if (!me) return null;
+  if (onboarding.data?.sandbox) {
+    return <div className="command-center">
+      {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
+    </div>;
+  }
   const metrics = Object.fromEntries((kpis.data?.kpis ?? []).map((item) => [item.key, item]));
   const count = activity.data?.buckets.reduce((total, bucket) => total + bucket.count, 0);
   const sample = payments.data?.items ?? [];
