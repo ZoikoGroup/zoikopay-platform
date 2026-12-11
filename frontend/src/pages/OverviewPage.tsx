@@ -1,4 +1,4 @@
-import { Activity, ArrowLeftRight, Copy, KeyRound, Lightbulb, PencilLine, X, ArrowRight, Banknote, BarChart3, CheckCircle2, CircleAlert, Clock3, Code2, CreditCard, FileCheck2, Globe2, Info, Layers3, ListChecks, PlusCircle, ShieldCheck, TriangleAlert, Undo2, Wallet, Webhook, Zap } from 'lucide-react';
+import { Activity, ArrowLeftRight, Copy, KeyRound, Lightbulb, Minus, PencilLine, X, ArrowRight, Banknote, BarChart3, CheckCircle2, CircleAlert, Clock3, Code2, CreditCard, FileCheck2, Globe2, Info, Layers3, ListChecks, PlusCircle, ShieldCheck, TriangleAlert, Undo2, Wallet, Webhook, Zap } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Card } from '../components/Card';
@@ -79,6 +79,7 @@ const WIDGETS = [
 type WidgetKey = (typeof WIDGETS)[number]['key'];
 const HIDDEN_KEY = 'zp.console.overviewHidden';
 const TIPS_KEY = 'zp.console.dismissedTips';
+const TIPS_MIN_KEY = 'zp.console.recommendationsMin';
 function readList(key: string): string[] {
   try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
 }
@@ -119,12 +120,21 @@ function SandboxKeysCard({ keys, error }: { keys?: SandboxKeys; error: boolean }
   </Card>;
 }
 
-function Recommendations() {
+/** `minimisable`: a "—" button folds the card into a pill, like the Setup guide (sandbox dashboard). */
+function Recommendations({ minimisable = false }: { minimisable?: boolean }) {
   const { can } = useSession();
   const [dismissed, setDismissed] = useState<string[]>(() => readList(TIPS_KEY));
+  const [minimised, setMinimised] = useState(() => minimisable && readList(TIPS_MIN_KEY).includes('min'));
   const tips = TIPS.filter((tip) => can(tip.permission) && !dismissed.includes(tip.key));
   const dismiss = (key: string) => setDismissed((old) => { const next = [...old, key]; saveList(TIPS_KEY, next); return next; });
-  return <Card title={<span className="row"><Lightbulb size={16} />Recommendations</span>}>
+  const fold = (min: boolean) => { setMinimised(min); saveList(TIPS_MIN_KEY, min ? ['min'] : []); };
+  if (minimised) {
+    return <button type="button" className="zp-guide-pill cc-rec-pill" onClick={() => fold(false)}>
+      <Lightbulb size={16} aria-hidden="true" />Recommendations <span className="zp-guide-pill-count">{Math.min(tips.length, 3)}</span>
+    </button>;
+  }
+  return <Card title={<span className="row"><Lightbulb size={16} />Recommendations</span>}
+    actions={minimisable ? <button type="button" className="icon-btn" aria-label="Minimise recommendations" onClick={() => fold(true)}><Minus size={16} aria-hidden="true" /></button> : undefined}>
     {!tips.length ? <p className="cc-panel-note">You are all caught up.</p> : <ul className="dash-list">{tips.slice(0, 3).map((tip) => <li key={tip.key}><span><strong>{tip.title}</strong><small>{tip.text}</small><ReadMore to={tip.to}>{tip.label}</ReadMore></span><button className="icon-btn" aria-label={'Dismiss: ' + tip.title} onClick={() => dismiss(tip.key)}><X size={14} /></button></li>)}</ul>}
   </Card>;
 }
@@ -167,7 +177,7 @@ export function OverviewPage() {
   if (onboarding.data?.sandbox) {
     return <div className="command-center">
       {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
-      {keysReady && <div className="cc-sandbox-side"><Recommendations /><SandboxKeysCard keys={sandboxKeys.data} error={!!sandboxKeys.error} /></div>}
+      {keysReady && <div className="cc-sandbox-side"><Recommendations minimisable /><SandboxKeysCard keys={sandboxKeys.data} error={!!sandboxKeys.error} /></div>}
     </div>;
   }
   const metrics = Object.fromEntries((kpis.data?.kpis ?? []).map((item) => [item.key, item]));

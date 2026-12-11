@@ -107,6 +107,7 @@
   width: min(400px, 100%);
   margin: var(--s-4) 0 0 auto;
 }
+.cc-rec-pill { position: static; justify-self: end; }
 .cc-side-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));

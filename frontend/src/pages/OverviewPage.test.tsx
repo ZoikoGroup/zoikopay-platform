@@ -57,5 +57,13 @@ describe('Command Center dashboard', () => {
     expect(screen.getByText('Recommendations')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy secret key' })).toBeInTheDocument();
     expect(screen.queryByText('Gross Volume')).toBeNull();
+
+    // Recommendations fold into a pill like the Setup guide, and open again.
+    fireEvent.click(screen.getByRole('button', { name: 'Minimise recommendations' }));
+    const pill = screen.getByRole('button', { name: /Recommendations/ });
+    expect(screen.queryByRole('heading', { name: /Recommendations/ })).toBeNull();
+    fireEvent.click(pill);
+    expect(screen.getByRole('button', { name: 'Minimise recommendations' })).toBeInTheDocument();
+    localStorage.clear();
   });
 });
