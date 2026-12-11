@@ -77,81 +77,30 @@
     });
   }
 
-  /* Sign in: email first, then password. */
-  function initSteps(form) {
-    var emailStep = form.querySelector('[data-zp-step="email"]');
-    var passwordStep = form.querySelector('[data-zp-step="password"]');
+  /*
+   * Sign in: email and password on one screen (the old console look).
+   * "Remember email" needs browser storage, so it is hidden in the HTML and
+   * shown here. A remembered email fills the field and the cursor goes to the
+   * password. The email Keycloak sends back (after a wrong password) wins.
+   */
+  function initSignIn(form) {
     var username = form.querySelector("#username");
     var password = form.querySelector("#password");
-    if (!emailStep || !passwordStep || !username) return;
-
-    var display = form.querySelector("[data-zp-email-display]");
-    var error = form.querySelector("[data-zp-email-error]");
     var remember = form.querySelector("#zp-remember-email");
-    var required = form.getAttribute("data-zp-email-required") || "Enter your email or username.";
+    if (!username) return;
 
-    // Controls that only make sense with this script are hidden in the HTML.
-    each(form.querySelectorAll("[data-zp-next], [data-zp-back], [data-zp-identity], [data-zp-remember]"), function (el) {
+    each(form.querySelectorAll("[data-zp-remember]"), function (el) {
       el.hidden = false;
     });
 
     var remembered = readRemembered();
     if (remembered && !username.value) username.value = remembered;
     if (remember && remembered) remember.checked = true;
+    if (username.value && password) password.focus();
 
-    function showEmail(focus) {
-      emailStep.hidden = false;
-      passwordStep.hidden = true;
-      if (focus) username.focus();
-    }
-
-    function showPassword(focus) {
-      if (display) display.textContent = username.value;
-      emailStep.hidden = true;
-      passwordStep.hidden = false;
-      if (focus && password) password.focus();
-    }
-
-    function proceed() {
-      var value = username.value.trim();
-      username.value = value;
-      if (!value) {
-        if (error) {
-          error.textContent = required;
-          error.hidden = false;
-        }
-        username.setAttribute("aria-invalid", "true");
-        username.focus();
-        return;
-      }
-      if (error) {
-        error.hidden = true;
-        error.textContent = "";
-      }
-      username.removeAttribute("aria-invalid");
-      showPassword(true);
-    }
-
-    each(form.querySelectorAll("[data-zp-next]"), function (button) {
-      button.addEventListener("click", proceed);
-    });
-    each(form.querySelectorAll("[data-zp-back]"), function (button) {
-      button.addEventListener("click", function () {
-        showEmail(true);
-      });
-    });
-    username.addEventListener("keydown", function (event) {
-      if (event.key !== "Enter" || !passwordStep.hidden) return;
-      event.preventDefault();
-      proceed();
-    });
     form.addEventListener("submit", function () {
       if (remember) writeRemembered(remember.checked ? username.value.trim() : null);
     });
-
-    var start = form.getAttribute("data-zp-start") === "password" || Boolean(remembered);
-    if (start && username.value.trim()) showPassword(true);
-    else showEmail(false);
   }
 
   /* Create account: rate the password as it is typed. */
@@ -208,6 +157,15 @@
     original.addEventListener("input", update);
   }
 
+  /*
+   * Verify your email: Keycloak first shows a "Send email" form. Press it once on load, so the person
+   * lands on "We sent a verification link". No submitter is passed, so the named cancel button is not sent.
+   */
+  function autosend(form) {
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else form.submit();
+  }
+
   function init(root) {
     var scope = root || document;
     each(scope.querySelectorAll("[data-zp-toggle-password]"), function (el) {
@@ -216,7 +174,8 @@
     each(scope.querySelectorAll("form"), function (form) {
       if (!once(form, "form")) return;
       initForm(form);
-      if (form.hasAttribute("data-zp-steps")) initSteps(form);
+      if (form.hasAttribute("data-zp-signin")) initSignIn(form);
+      if (form.hasAttribute("data-zp-autosend")) autosend(form);
     });
     each(scope.querySelectorAll("[data-zp-strength]"), function (el) {
       if (once(el, "strength")) initStrength(el);

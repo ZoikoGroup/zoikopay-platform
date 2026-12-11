@@ -3,6 +3,8 @@
 <@layout.registrationLayout displayInfo=true displayMessage=!messagesPerField.existsError('username'); section>
   <#if section = "header">
     ${msg("emailForgotTitle")}
+  <#elseif section = "lead">
+    <p class="zp-lead">${msg("zpResetLead")}</p>
   <#elseif section = "form">
     <form id="kc-reset-password-form" class="zp-form" action="${url.loginAction}" method="post">
       <div class="zp-field">

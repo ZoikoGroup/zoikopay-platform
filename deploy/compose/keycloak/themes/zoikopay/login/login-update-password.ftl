@@ -23,7 +23,7 @@
              data-zp-level-3="${msg("zpStrengthGood")}" data-zp-level-4="${msg("zpStrengthStrong")}">
           <div class="zp-strength-meter" aria-hidden="true"><div class="zp-strength-bar" data-zp-strength-bar></div></div>
           <p class="zp-strength-text" data-zp-strength-text aria-live="polite"></p>
-          <ul class="zp-rules">
+          <ul class="zp-rules" aria-label="${msg("zpPasswordRules")}">
             <li data-zp-rule="length">${msg("zpRuleLength")}</li>
             <li data-zp-rule="upper">${msg("zpRuleUpper")}</li>
             <li data-zp-rule="lower">${msg("zpRuleLower")}</li>

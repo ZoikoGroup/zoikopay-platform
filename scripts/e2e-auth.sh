@@ -61,6 +61,10 @@ for port in 8080 4000 5173; do
 done
 printf '   tools present, ports free, logs in %s\n' "$logs"
 
+# The check reads every email from the local mail catcher, so real SMTP settings in
+# deploy/compose/.env are switched off for this run (the shell wins over .env).
+export ZP_SMTP_HOST= ZP_SMTP_PORT= ZP_SMTP_USER= ZP_SMTP_PASSWORD= ZP_SMTP_FROM=
+
 if [ "${E2E_KEEP_STACK:-}" = 1 ]; then
   say "Local stack: reusing it (E2E_KEEP_STACK=1, not a clean run)"
   make up

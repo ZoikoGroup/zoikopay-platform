@@ -12,6 +12,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -f "$root/deploy/compose/.env" ]; then
   set -a; . "$root/deploy/compose/.env"; set +a
 fi
+# Outgoing-email settings are for Keycloak only; no Go service gets them.
+unset ZP_SMTP_HOST ZP_SMTP_PORT ZP_SMTP_USER ZP_SMTP_PASSWORD ZP_SMTP_FROM
 
 svc="${1:?usage: local-env.sh <service> <command> [args...]}"; shift
 
@@ -45,6 +47,10 @@ export ZP_ENVIRONMENT="${ZP_ENVIRONMENT:-TEST}"
 # (OPEN_QUESTIONS Q40). These are local development values only.
 export ZP_INVITATION_TTL="${ZP_INVITATION_TTL:-72h}"
 export ZP_ACCESS_REQUEST_TTL="${ZP_ACCESS_REQUEST_TTL:-72h}"
+# Instant TEST sandboxes (OPEN_QUESTIONS Q42): owner grant lifetime (90 days)
+# and the cap per rolling 24 hours. Required, no default in the gateway.
+export ZP_SANDBOX_GRANT_TTL="${ZP_SANDBOX_GRANT_TTL:-2160h}"
+export ZP_SANDBOX_DAILY_LIMIT="${ZP_SANDBOX_DAILY_LIMIT:-200}"
 export ZP_S3_ENDPOINT="http://localhost:${ZP_MINIO_PORT:-9000}"
 
 exec "$@"

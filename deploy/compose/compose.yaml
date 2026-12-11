@@ -54,6 +54,17 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${ZP_KEYCLOAK_ADMIN_PASSWORD:-local-dev-only-admin}
+      # Outgoing email (zoikopay-realm.json smtpServer reads these). Empty ZP_SMTP_* in
+      # deploy/compose/.env means the local mail catcher below. Setting them (for example
+      # Gmail: smtp.gmail.com, 587, STARTTLS) sends real email off this machine. The
+      # password stays in the git-ignored .env; it is never written to the realm file.
+      ZP_KC_SMTP_HOST: ${ZP_SMTP_HOST:-mailpit}
+      ZP_KC_SMTP_PORT: ${ZP_SMTP_PORT:-1025}
+      ZP_KC_SMTP_USER: ${ZP_SMTP_USER:-}
+      ZP_KC_SMTP_PASSWORD: ${ZP_SMTP_PASSWORD:-}
+      ZP_KC_SMTP_FROM: ${ZP_SMTP_FROM:-no-reply@zoikopay.example.test}
+      ZP_KC_SMTP_AUTH: ${ZP_SMTP_USER:+true}
+      ZP_KC_SMTP_STARTTLS: ${ZP_SMTP_HOST:+true}
     ports:
       - "${ZP_KEYCLOAK_PORT:-8180}:8080"
     volumes:
@@ -67,9 +78,10 @@ services:
       timeout: 5s
       retries: 40
 
-  # Local mail catcher for verify-email and forgot-password messages. Keycloak
-  # sends to mailpit:1025 inside the compose network only; nothing leaves the
-  # machine. Read the messages at http://localhost:8025 (UI and API).
+  # Local mail catcher for verify-email and forgot-password messages. Unless
+  # ZP_SMTP_HOST is set, Keycloak sends to mailpit:1025 inside the compose network
+  # only; nothing leaves the machine. make e2e-auth always uses it. Read the
+  # messages at http://localhost:8025 (UI and API).
   mailpit:
     image: axllent/mailpit:v1.27.10
     restart: unless-stopped
