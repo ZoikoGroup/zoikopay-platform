@@ -43,8 +43,10 @@ The Go services have no `.env` file. `scripts/local-env.sh` sets their
 settings when you run `make run-<service>` (and `make e2e-auth`): it builds the
 database addresses from the compose ports and passwords, and sets the access
 token checks, `ZP_ENVIRONMENT=TEST` and the grant administration lifetimes. The
-gateway refuses to start without `ZP_ENVIRONMENT`, `ZP_INVITATION_TTL` and
-`ZP_ACCESS_REQUEST_TTL`; to change them, set them in `deploy/compose/.env`
+gateway refuses to start without `ZP_ENVIRONMENT`, `ZP_INVITATION_TTL`,
+`ZP_ACCESS_REQUEST_TTL`, `ZP_SANDBOX_GRANT_TTL` (owner grant of a new TEST
+sandbox; local 2160h) and `ZP_SANDBOX_DAILY_LIMIT` (sandboxes per 24 hours;
+local 200, OPEN_QUESTIONS Q42); to change them, set them in `deploy/compose/.env`
 (they are listed there, commented out).
 
 Changing a value in `deploy/compose/.env`:
@@ -64,6 +66,38 @@ template's value already does. It is the only Keycloak client the console uses
 
 `make e2e-auth` reads `backend/.env.example`, never your `backend/.env`, so it
 always runs with the committed local values.
+
+### Real email from Keycloak (optional, for example Gmail)
+
+By default Keycloak sends every email (verify email, forgot password) to
+Mailpit at http://localhost:8025, and nothing leaves your machine. To send real
+email instead, type these settings into your git-ignored `deploy/compose/.env`
+yourself (names only here; never commit a value, never paste the password in a
+chat, ticket or log):
+
+| Setting | Meaning | Gmail |
+|---|---|---|
+| `ZP_SMTP_HOST` | SMTP server | `smtp.gmail.com` |
+| `ZP_SMTP_PORT` | Port (STARTTLS is used when the host is set) | `587` |
+| `ZP_SMTP_USER` | SMTP login | the sender Gmail address |
+| `ZP_SMTP_PASSWORD` | SMTP password | a Google **App Password** (needs 2-Step Verification), not the account password |
+| `ZP_SMTP_FROM` | Sender address | the same Gmail address |
+
+`deploy/compose/compose.yaml` passes them to Keycloak as `ZP_KC_SMTP_*`, and
+the realm file reads only `${ZP_KC_SMTP_*}` placeholders, so the password
+is never written to a committed file. Leave them empty to go back to Mailpit.
+Go services never receive them (`scripts/local-env.sh` removes them).
+
+Keycloak reads the settings when it imports the realm, so recreate it after a
+change:
+
+```sh
+docker compose -f deploy/compose/compose.yaml up -d --force-recreate keycloak
+```
+
+This re-imports the realm and **deletes accounts you registered locally**
+(seeded users come back). `make e2e-auth` always clears these settings for its
+run and reads the emails from Mailpit (OPEN_QUESTIONS Q42 42.14, 42.L7).
 
 ## 3. Start the local stack
 
@@ -103,11 +137,19 @@ user's email or username, for example `merchant.owner`, `merchant.ops` or
 `merchant.viewer`, then the password. The password is the local realm password
 your team uses; it is set in `deploy/compose/keycloak/zoikopay-realm.json`.
 
-**Create account** on that page asks for email, full name and password, then
-sends a verification email. Local email never leaves the machine: open
-Mailpit at http://localhost:8025 and select the link. A new account signs in
-with **no access** until an owner invites it or a role request is approved
-(Q36 36.5, 36.10). **Forgot your password?** sends its link to Mailpit too.
+**Register** on that page asks for email, full name, country and password,
+then opens the TEST dashboard straight away with the person's own TEST sandbox
+("<Full name>'s sandbox", OPEN_QUESTIONS Q42). A setup wizard opens over it
+(business, website, needs, how to set up, first steps); every screen has
+**Skip**, and the answers are kept by the console only (Q42 42.16). The Setup
+guide at the bottom right starts with **Verify your email**: it opens Keycloak's verify page and sends a link (to
+Mailpit at http://localhost:8025, unless you set real email above). **Verify
+your business**, at the top right of the sandbox strip, opens once the email is
+verified. **Forgot password?** sends its link the same way. Which page you
+register from does not matter: Keycloak marks every account an administrator
+creates as `provisioned` (the seeded users included), and any other account
+with no access gets its sandbox at sign-in, or a **Create my sandbox** button
+(Q42 42.15).
 
 What you should see:
 
@@ -149,7 +191,7 @@ What it checks:
 | Forged authority | Forged headers and query values; real Keycloak-signed tokens carrying forged tenant, persona, realm-role and user-metadata claims: nothing changes |
 | Revocation | A grant an owner revokes through the gateway is denied on the next request, for the same token and the same console session; a new grant restores access |
 | Grant administration | Invite, accept, request, approve, access works, revoke, denied, with a fresh synthetic user; maker ≠ checker ≠ member, never above the delegator, single-use invitations, stale versions, owner roles refused, a grant event for every change, and the database refusing a grant the runtime role writes directly (Q40) |
-| Accounts | Create account (no username, no country; weak password refused), verify email through Mailpit, no access for the new account, change password on Keycloak's page, forgot password (same answer for an unknown email) and reset; step-up by a fresh sign-in that returns to the same page |
+| Accounts | Create account (email, full name, country, no username; weak password and missing country refused), straight to a TEST sandbox as owner, Verify your business locked, verify email from the dashboard through Mailpit, Verify your business submitted, change email (must be verified again), change password on Keycloak's page, forgot password (same answer for an unknown email) and reset; step-up by a fresh sign-in that returns to the same page |
 | Audit | Every gateway request has exactly one entry in `governance.audit_events` with the right status and outcome; 401s have no actor, 404s no tenant; every console request is audited through the gateway |
 | Logs | No token, authorization code, email link or password in the gateway, console backend, frontend, Keycloak or Postgres logs, or in the audit table |
 
@@ -204,6 +246,9 @@ This also deletes accounts created in the local realm since the last import.
 volume is new. If `make migrate` fails because a role such as `zp_audit` is
 missing, run `make nuke && make up && make migrate` (this deletes local data)
 or create just that role with the statement from the init script.
+The TEST sandbox migration (`merchant` 00006) needs the role
+`zp_sandbox_provisioner`, added on 2026-12-10: on an older volume, create it
+with the two statements for it in the init script, or recreate the stack.
 
 **Sign-in limits.** Passwords are checked only by Keycloak, which locks an
 account for 1 to 15 minutes after 10 wrong passwords (never permanently;

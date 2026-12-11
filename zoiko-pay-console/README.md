@@ -17,11 +17,18 @@ Screenshots: [docs/preview/](docs/preview/). Design notes: [docs/DESIGN.md](docs
 ## What it does
 
 1. **One sign-in page for everyone** (merchants and Zoiko staff). The console
-   sends you to Zoiko iD's page (locally Keycloak with the Zoiko Pay theme):
-   email or username, then password, show/hide, remember my email, forgot
-   password, and Create account with email verification. The console never
-   sees a password. Your role decides what you see; a new account sees "You
-   don't have access yet" (ADR 0008, OPEN_QUESTIONS Q41).
+   sends you to Zoiko iD's page (locally Keycloak with the Zoiko Pay theme,
+   in the navy split-screen design): Log in | Register tabs, email and
+   password, show/hide, remember email, forgot password, and Register with
+   email verification. The console never sees a password. Your role decides
+   what you see (ADR 0008, OPEN_QUESTIONS Q41).
+   **Register** (email, full name, country, password) takes you straight to
+   the TEST dashboard with your own **TEST sandbox**, as its owner. The Setup
+   guide starts with **Verify your email**; **Verify your business** (top
+   right of the sandbox strip) opens after that. It is a TEST-only form, one
+   card per step; LIVE stays locked. People who sign in without registering
+   (staff, invitees) still see "You don't have access yet" (OPEN_QUESTIONS
+   Q42, pending lead review).
 2. **Dashboard** (after sign-in):
    - welcome panel with a dotted world map;
    - six key indicators: payment volume, successful transactions, success
@@ -109,7 +116,7 @@ cd frontend && npm run build && npm start      # vite preview of dist/ on 5173, 
 
 ## Users (local development)
 
-Every user's password is **`Zoiko@123`**. Type the username or the email (`<username>@example.test`). On the sign-in page you can also **create an account** (it has no access until an owner invites it or a role request is approved) or use **Forgot your password?**; the emails go to Mailpit at http://localhost:8025. Signed in, **Settings → Change password** opens Zoiko iD's own password page. Passwords need 8+ characters with upper case, lower case, a digit and a symbol, and must not be the username.
+Every user's password is **`Zoiko@123`**. Type the username or the email (`<username>@example.test`). On the sign-in page you can also **Register** (you land on your own TEST sandbox at once, then verify your email from the Setup guide) or use **Forgot password?**; the emails go to Mailpit at http://localhost:8025 unless you set real email (`docs/runbooks/local-auth-e2e.md`, "Real email from Keycloak"). Signed in, **Settings → Change password** opens Zoiko iD's own password page. Passwords need 8+ characters with upper case, lower case, a digit and a symbol, and must not be the username.
 
 | Username | Role | Overview dashboard shows (02-02 §03 read permissions) |
 |---|---|---|

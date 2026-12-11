@@ -71,3 +71,39 @@ browser.
   check its files, script, labels and palette; `make e2e-auth` uses it for real.
 - A production Zoiko iD must provide an equivalent branded page, or host this
   theme; that is an open item (Q41).
+
+## Amendment (2026-12-10): old look, setup wizard and TEST sandbox
+
+- **Look.** The theme now uses the console sign-in design from main before
+  this ADR (commit 7d73486): navy campaign panel with the office photo, hero,
+  four features and a payment evidence card on the left; a white card with
+  "Log in | Register" tabs on the right. Email and password are on one screen
+  again. The flow is unchanged: one client, one page, create account, email
+  verification. There is no Change password tab (that stays in console
+  Settings, through Keycloak).
+- **After sign-up.** A verified person with no access sees a setup wizard and
+  can create one instant TEST sandbox, becoming its owner. This is an
+  exception to Q36, Q40 and Q41 41.10, recorded as Q42 (pending lead review).
+
+## Amendment (2026-12-10, second): sandbox at Register, verify email from the dashboard
+
+Pending lead review; details in Q42 42.9 to 42.14.
+
+- **Register** asks for email, full name, country (ISO 3166-1 list) and
+  password. Email verification is no longer required before the first sign-in
+  (realm `verifyEmail` is off). The person comes straight back to the console,
+  which asks the gateway for their TEST sandbox at once. People who sign in
+  rather than register keep "You don't have access yet". (Changed again on
+  2026-12-11, Q42 42.16: a setup wizard opens over the new TEST dashboard and
+  only saves answers; the sandbox already exists. The email pages get a
+  compact layout with a top bar.)
+- **Verify your email** and **Change your email** are Keycloak
+  application-initiated actions (`kc_action=VERIFY_EMAIL`, `UPDATE_EMAIL`) on
+  the same theme, started from the console with a same-origin POST like
+  Change password. The console trusts only the `email_verified` claim in a
+  verified ID token (at the callback, or from a token refresh).
+- **Verify your business** stays locked until the email is verified.
+- **Email** goes to Mailpit unless the developer sets `ZP_SMTP_*` in the
+  git-ignored `deploy/compose/.env` (for example Gmail with an App Password).
+  The realm file holds only `${ZP_KC_SMTP_*}` placeholders; the password
+  is never committed. `make e2e-auth` clears these settings and uses Mailpit.
