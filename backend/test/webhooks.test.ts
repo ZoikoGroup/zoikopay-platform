@@ -4,7 +4,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { deliverableUrl, signatureHeader, verifySignature, WebhookSender } from "../src/services/webhooks.js";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stepUp } from "./helpers.js";
 
 type Row = { id: string; status: string; version: number; merchantId: string; fields: Record<string, unknown>; revealOnce?: string };
 type Hit = { body: string; signature: string };
@@ -43,8 +43,8 @@ async function setup(answers: number[], opts: { deliver?: boolean } = {}) {
   const shop = await receiver(answers);
   servers.push(shop.server);
   const dev = request.agent(t.app);
-  await dev.post("/auth/login").set("Origin", ORIGIN).send({ username: "merchant.dev", password: PASSWORD });
-  expect((await dev.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD })).status).toBe(200);
+  await signIn(dev, "merchant.dev");
+  expect((await stepUp(dev, "merchant.dev")).headers.location).toBe("/");
   const sk = ((await dev.get("/api/v1/screens/ZP-STR-034")).body.data.items as Row[]).find((k) => k.fields.name === "Secret key" && k.status === "ACTIVE")!;
   const made = await dev.post("/api/v1/screens/ZP-BRW-013/records").set("Origin", ORIGIN)
     .send({ merchantId: sk.merchantId, values: { url: shop.url, name: "Orders", events: "All payment events" } });
@@ -169,6 +169,6 @@ describe("signed TEST webhooks (Stripe-like)", () => {
     const env = { OIDC_ISSUER: "http://idp.test/realms/z", OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: "s", SESSION_SECRET: "x".repeat(40), ACCOUNT_ADMIN_CLIENT_SECRET: "real-secret" };
     expect(loadConfig({ ...env, NODE_ENV: "development" }).webhookDelivery).toBe(true);
     expect(loadConfig({ ...env, NODE_ENV: "development", WEBHOOK_DELIVERY: "off" }).webhookDelivery).toBe(false);
-    expect(loadConfig({ ...env, NODE_ENV: "production", WEBHOOK_DELIVERY: "on" }).webhookDelivery).toBe(false);
+    expect(loadConfig({ ...env, NODE_ENV: "production", GATEWAY_URL: "https://gateway.test", WEBHOOK_DELIVERY: "on" }).webhookDelivery).toBe(false);
   });
 });
