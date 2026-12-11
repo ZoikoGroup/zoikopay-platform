@@ -6,6 +6,7 @@ import { createApp, SESSION_COOKIE } from "../src/app.js";
 import type { Environment } from "../src/types/domain.js";
 import type { Config } from "../src/config.js";
 import type { MembershipDirectory } from "../src/integrations/directory.js";
+import type { SandboxProvisioner } from "../src/integrations/sandboxes.js";
 import type { AuthorizationOptions, AuthorizationRequest, AuthorizationTransaction, IdentityClaims, IdentityProvider, TokenSet } from "../src/integrations/oidc.js";
 import { HealthMonitor } from "../src/services/health.js";
 import { AppError } from "../src/types/errors.js";
@@ -44,6 +45,13 @@ export class FakeIdp implements IdentityProvider {
   /** Refresh tokens Keycloak no longer accepts (session ended or revoked). */
   deadRefreshTokens = new Set<string>();
   extraUsers = new Map<string, IdentityClaims>();
+  /**
+   * What Zoiko iD knows about a user's email and Register country. Local users
+   * without an entry are provisioned accounts (staff, seeded personas) with a
+   * verified `<username>@example.test`. A user with an entry registered
+   * themselves unless `selfRegistered` is false.
+   */
+  profiles = new Map<string, { email?: string; emailVerified?: boolean; country?: string; selfRegistered?: boolean }>();
   /** Every authorization request the console started, as the provider received it. */
   requests: { redirectUri: string; options: AuthorizationOptions }[] = [];
   /** Every transaction whose code the console exchanged. */
@@ -88,9 +96,13 @@ export class FakeIdp implements IdentityProvider {
     const u = LOCAL_USERS.find((x) => x.username === username);
     if (!u) throw new AppError(401, "INVALID_CREDENTIALS", "Sign-in could not be verified");
     this.issued += 1;
+    const profile = this.profiles.get(username);
     return {
       sub: u.sub, username: u.username, displayName: u.displayName, authTime: Math.floor(this.now() / 1000) - this.authAgeSeconds,
       refreshToken: `rt-${username}`, accessToken: accessTokenFor(username, this.issued), accessTokenExpiresAt: this.now() + TOKEN_TTL_MS,
+      email: profile?.email ?? `${username}@example.test`, emailVerified: profile?.emailVerified ?? true,
+      ...(profile?.country ? { country: profile.country } : {}),
+      selfRegistered: profile ? profile.selfRegistered !== false : false,
     };
   }
 
@@ -99,7 +111,9 @@ export class FakeIdp implements IdentityProvider {
     if (this.deadRefreshTokens.has(refreshToken)) throw new AppError(401, "SESSION_EXPIRED", "Your session has expired");
     this.issued += 1;
     const username = refreshToken.replace(/^rt-/, "").replace(/#\d+$/, "");
-    return { accessToken: accessTokenFor(username, this.issued), accessTokenExpiresAt: this.now() + TOKEN_TTL_MS, refreshToken: `rt-${username}#${this.issued}` };
+    const profile = this.profiles.get(username);
+    return { accessToken: accessTokenFor(username, this.issued), accessTokenExpiresAt: this.now() + TOKEN_TTL_MS, refreshToken: `rt-${username}#${this.issued}`,
+      ...(profile ? { email: profile.email, emailVerified: profile.emailVerified === true } : {}) };
   }
 
   async logout(refreshToken: string | undefined) {
@@ -129,7 +143,7 @@ export async function stepUp(agent: Agent, username: string, returnTo = "/") {
 }
 
 export function makeTestApp<D extends MembershipDirectory = TestDirectory>(
-  opts: { now?: () => number; config?: Partial<Config>; idp?: FakeIdp; log?: Logger; directory?: D } = {},
+  opts: { now?: () => number; config?: Partial<Config>; idp?: FakeIdp; log?: Logger; directory?: D; sandboxes?: SandboxProvisioner } = {},
 ) {
   const store = new MemoryStore();
   const idp = opts.idp ?? new FakeIdp(opts.now);
@@ -137,7 +151,7 @@ export function makeTestApp<D extends MembershipDirectory = TestDirectory>(
   const log = opts.log ?? pino({ level: "silent" });
   const health = new HealthMonitor([], config.oidc.issuer, log);
   const directory = (opts.directory ?? new TestDirectory()) as D;
-  const { app, services } = createApp({ config, log, idp, sessionStore: store, health, now: opts.now, directory });
+  const { app, services } = createApp({ config, log, idp, sessionStore: store, health, now: opts.now, directory, sandboxes: opts.sandboxes });
 
   /** Creates a real server-side session for a local user and returns its signed cookie. */
   function loginAs(username: string, o: { environment?: Environment; loginAgoMs?: number; tokenExpiresInMs?: number } = {}): string {

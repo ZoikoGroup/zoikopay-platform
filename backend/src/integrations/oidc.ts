@@ -12,6 +12,18 @@ export interface IdentityClaims {
   accessToken?: string;
   /** Epoch ms. */
   accessTokenExpiresAt?: number;
+  /** The account's email and whether the identity provider has verified it (Q42). */
+  email?: string;
+  emailVerified?: boolean;
+  /** ISO 3166-1 alpha-2 country chosen on Register; absent when not set or not a valid code. */
+  country?: string;
+  /**
+   * True when the person created this account themselves (Register), false for
+   * accounts an administrator provisioned (staff, seeded personas, invitees):
+   * Zoiko iD marks those with `zp_account_origin` = "provisioned", an attribute
+   * only an administrator can set (Q42 42.15).
+   */
+  selfRegistered?: boolean;
 }
 
 /** A renewed access token, and the rotated refresh token when the provider issues one. */
@@ -19,6 +31,9 @@ export interface TokenSet {
   accessToken: string;
   accessTokenExpiresAt: number;
   refreshToken?: string;
+  /** From the renewed ID token, when the provider sends one: the email may have changed or been verified since sign-in. */
+  email?: string;
+  emailVerified?: boolean;
 }
 
 export interface AuthorizationRequest {
@@ -32,7 +47,7 @@ export interface AuthorizationRequest {
  * Why the console sends someone to the identity provider's page. Each sign-in
  * attempt is single use and lives in the server-side session only.
  */
-export type AuthorizationIntent = "signin" | "register" | "reauth" | "password";
+export type AuthorizationIntent = "signin" | "register" | "reauth" | "password" | "verify-email" | "change-email";
 
 /** Standard OIDC request options, plus Keycloak's application-initiated action. */
 export interface AuthorizationOptions {
@@ -42,8 +57,8 @@ export interface AuthorizationOptions {
   maxAge?: number;
   /** Pre-fills the email on the provider's page; never trusted on return. */
   loginHint?: string;
-  /** Keycloak application-initiated action, e.g. UPDATE_PASSWORD. */
-  kcAction?: "UPDATE_PASSWORD";
+  /** Keycloak application-initiated action. */
+  kcAction?: "UPDATE_PASSWORD" | "VERIFY_EMAIL" | "UPDATE_EMAIL";
 }
 
 export interface AuthorizationTransaction extends AuthorizationRequest {
@@ -79,7 +94,8 @@ export interface IdentityProvider {
  * the authorization-code flow and PKCE; the console never sees a password
  * (ADR 0008, OPEN_QUESTIONS Q41). The backend is a confidential client and
  * keeps every token in the server-side session; none reaches the browser.
- * Only standard OIDC is used, except Keycloak's `kc_action` for password change.
+ * Only standard OIDC is used, except Keycloak's `kc_action` for password change,
+ * email verification and email change.
  */
 export class KeycloakProvider implements IdentityProvider {
   private config?: Promise<client.Configuration>;
@@ -114,7 +130,9 @@ export class KeycloakProvider implements IdentityProvider {
     if (!at.accessToken || at.accessTokenExpiresAt === undefined) {
       throw new AppError(503, "IDENTITY_PROVIDER_UNAVAILABLE", "Sign-in is temporarily unavailable", "No access token was returned.");
     }
-    return { accessToken: at.accessToken, accessTokenExpiresAt: at.accessTokenExpiresAt, refreshToken: tokens.refresh_token ?? refreshToken };
+    const claims = tokens.claims();
+    return { accessToken: at.accessToken, accessTokenExpiresAt: at.accessTokenExpiresAt, refreshToken: tokens.refresh_token ?? refreshToken,
+      ...(claims ? emailOf(claims) : {}) };
   }
 
   async authorizationRequest(redirectUri: string, options: AuthorizationOptions = {}): Promise<AuthorizationRequest> {
@@ -144,7 +162,7 @@ export class KeycloakProvider implements IdentityProvider {
       const username = typeof claims.preferred_username === 'string' ? claims.preferred_username : claims.sub;
       return { sub: claims.sub, username, displayName: typeof claims.name === 'string' && claims.name ? claims.name : username,
         authTime: typeof claims.auth_time === 'number' ? claims.auth_time : Math.floor(Date.now() / 1000), refreshToken: tokens.refresh_token,
-        ...accessTokenOf(tokens) };
+        ...accessTokenOf(tokens), ...emailOf(claims), ...countryOf(claims), selfRegistered: claims.zp_account_origin !== "provisioned" };
     } catch {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Sign-in could not be verified');
     }
@@ -164,4 +182,15 @@ export class KeycloakProvider implements IdentityProvider {
 function accessTokenOf(tokens: { access_token?: string; expires_in?: number }): Pick<IdentityClaims, "accessToken" | "accessTokenExpiresAt"> {
   if (!tokens.access_token) return {};
   return { accessToken: tokens.access_token, accessTokenExpiresAt: Date.now() + (tokens.expires_in ?? 0) * 1000 };
+}
+
+/** Email and its verified flag from ID token claims. Only a literal `true` counts as verified. */
+function emailOf(claims: Record<string, unknown>): { email?: string; emailVerified: boolean } {
+  const email = typeof claims.email === "string" && claims.email ? claims.email : undefined;
+  return { ...(email ? { email } : {}), emailVerified: claims.email_verified === true };
+}
+
+/** The Register country (ID token only), kept when it is a two-letter code. */
+function countryOf(claims: Record<string, unknown>): { country?: string } {
+  return typeof claims.country === "string" && /^[A-Z]{2}$/.test(claims.country) ? { country: claims.country } : {};
 }

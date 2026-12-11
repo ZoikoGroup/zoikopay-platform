@@ -1,16 +1,26 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
+import { buildPrincipal, type SessionUser } from "../authorization/principal.js";
 import type { Config } from "../config.js";
 import type { AuthorizationIntent, AuthorizationOptions, AuthorizationTransaction, IdentityClaims, IdentityProvider } from "../integrations/oidc.js";
 import type { Services } from "../services/context.js";
 import { establishLogin } from "../services/loginSession.js";
+import { createSandbox } from "../services/onboarding.js";
 import { AppError } from "../types/errors.js";
 
 /** A sign-in attempt is valid for five minutes and can be used once. */
 export const ATTEMPT_TTL_MS = 5 * 60 * 1000;
+/** Attempts kept per session (several tabs); the oldest is dropped first. */
+const MAX_ATTEMPTS = 5;
 /** Clock difference tolerated between Zoiko iD's auth_time and the console. */
 const AUTH_TIME_SKEW_SECONDS = 5;
 const MAX_RETURN_TO = 512;
+
+/** The audit action for each provider round trip. */
+const AUDIT_ACTION: Record<AuthorizationIntent, string> = {
+  signin: "auth.login", register: "auth.login", reauth: "auth.step_up", password: "account.password_change",
+  "verify-email": "account.email_verify", "change-email": "account.email_change",
+};
 
 const save = (req: Request) => new Promise<void>((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
 const sameState = (a: string, b: string) => {
@@ -70,12 +80,13 @@ export function authController(s: Services, idp: IdentityProvider, config: Confi
     try {
       request = await idp.authorizationRequest(redirectUri, options);
     } catch {
-      audit(req, intent === "reauth" ? "auth.step_up" : intent === "password" ? "account.password_change" : "auth.login", "FAILED",
-        req.session.user, { reason: "provider_unavailable" });
+      audit(req, AUDIT_ACTION[intent], "FAILED", req.session.user, { reason: "provider_unavailable" });
       res.redirect(303, withParam(returnTo, "auth_error", failure));
       return;
     }
-    req.session.oidc = { ...request, intent, redirectUri, returnTo, createdAt: s.now() };
+    const now = s.now();
+    const live = (req.session.oidcAttempts ?? []).filter((a) => now - a.createdAt <= ATTEMPT_TTL_MS);
+    req.session.oidcAttempts = [...live, { ...request, intent, redirectUri, returnTo, createdAt: now }].slice(-MAX_ATTEMPTS);
     await save(req);
     res.redirect(303, request.url);
   }
@@ -113,15 +124,37 @@ export function authController(s: Services, idp: IdentityProvider, config: Confi
       res.redirect(303, "/?auth_error=SIGN_IN_FAILED");
       return;
     }
+    let login;
     try {
-      await establishLogin(req, claims, s, idp, pending.intent === "register" ? "register" : undefined);
+      login = await establishLogin(req, claims, s, idp, pending.intent === "register" ? "register" : undefined);
       await save(req);
     } catch {
       // establishLogin has audited the failure and ended the provider session.
       res.redirect(303, "/?auth_error=SIGN_IN_UNAVAILABLE");
       return;
     }
+    // A person who created their account lands on the TEST dashboard: the sandbox is made now, before the
+    // email is verified (Q42). Zoiko iD says who registered themselves (no "provisioned" marker), whichever
+    // button or tab they used; provisioned staff and invited people keep "no access yet".
+    if (!login.membership && login.user.selfRegistered === true && !s.onboarding.sandboxFor(login.user.sub)) {
+      res.redirect(303, await sandboxAtSignIn(req, login.user, pending.intent === "register" ? "register" : "sign-in"));
+      return;
+    }
     res.redirect(303, "/");
+  }
+
+  /** Asks the gateway for the new person's sandbox. On failure the dashboard explains it and offers Try again. */
+  async function sandboxAtSignIn(req: Request, user: SessionUser, trigger: "register" | "sign-in"): Promise<string> {
+    try {
+      await createSandbox(s, { principal: buildPrincipal(user, undefined), requestId: req.requestId }, user, trigger);
+    } catch (err) {
+      return `/?sandbox_error=${err instanceof AppError ? err.code : "SANDBOX_UNAVAILABLE"}`;
+    }
+    // The person's access just changed: issue a new session ID (no fixation across privilege changes).
+    await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
+    req.session.user = user;
+    await save(req);
+    return "/";
   }
 
   async function finishStepUp(req: Request, res: Response, pending: AuthorizationTransaction) {
@@ -186,6 +219,40 @@ export function authController(s: Services, idp: IdentityProvider, config: Confi
     res.redirect(303, withParam(pending.returnTo, "auth_notice", "PASSWORD_CHANGED"));
   }
 
+  /**
+   * Back from Zoiko iD's verify-email or change-email page. The result is read
+   * from the new ID token (email, email_verified), never from the query string.
+   */
+  async function finishEmailAction(req: Request, res: Response, pending: AuthorizationTransaction) {
+    const user = req.session.user;
+    const verify = pending.intent === "verify-email";
+    const action = AUDIT_ACTION[pending.intent];
+    const failed = verify ? "EMAIL_VERIFY_FAILED" : "EMAIL_CHANGE_FAILED";
+    if (!user) {
+      res.redirect(303, "/?auth_error=SESSION_EXPIRED");
+      return;
+    }
+    if (req.query.error !== undefined || req.query.kc_action_status === "cancelled" || req.query.code === undefined) {
+      res.redirect(303, "/");
+      return;
+    }
+    const claims = await exchange(req, pending);
+    if (!claims || claims.sub !== user.sub) {
+      if (claims) await idp.logout(claims.refreshToken);
+      audit(req, action, "FAILED", user, { reason: !claims ? "not_confirmed" : "subject_mismatch" });
+      res.redirect(303, withParam("/", "auth_error", failed));
+      return;
+    }
+    adoptTokens(user, claims);
+    if (claims.email) user.email = claims.email;
+    user.emailVerified = claims.emailVerified === true;
+    user.emailCheckedAt = s.now();
+    await save(req);
+    audit(req, action, "SUCCEEDED", user, { emailVerified: user.emailVerified });
+    if (!verify) res.redirect(303, "/?auth_notice=EMAIL_CHANGED");
+    else res.redirect(303, user.emailVerified ? "/email-verified" : "/");
+  }
+
   return {
     /** POST /auth/signin: everyone (merchants and Zoiko staff) starts here. */
     signIn: (req: Request, res: Response) => begin(req, res, "signin", {}, "/", "SIGN_IN_UNAVAILABLE"),
@@ -206,16 +273,29 @@ export function authController(s: Services, idp: IdentityProvider, config: Confi
       await begin(req, res, "password", { kcAction: "UPDATE_PASSWORD", loginHint: user.username }, "/settings", "PASSWORD_CHANGE_FAILED");
     },
 
+    /** POST /auth/verify-email: Zoiko iD's own "Verify your email" page for the signed-in person (Q42). */
+    verifyEmail: async (req: Request, res: Response) => {
+      const user = signedInUser(req);
+      await begin(req, res, "verify-email", { kcAction: "VERIFY_EMAIL", loginHint: user.username }, "/", "EMAIL_VERIFY_FAILED");
+    },
+
+    /** POST /auth/change-email: Zoiko iD's own page to change the address; the new one must be verified again. */
+    changeEmail: async (req: Request, res: Response) => {
+      const user = signedInUser(req);
+      await begin(req, res, "change-email", { kcAction: "UPDATE_EMAIL", loginHint: user.username }, "/", "EMAIL_CHANGE_FAILED");
+    },
+
     /** GET /auth/callback: the provider's redirect. The attempt is consumed before the code is exchanged. */
     callback: async (req: Request, res: Response) => {
-      const pending = req.session.oidc;
       const state = req.query.state;
-      if (!pending || typeof state !== "string" || !sameState(state, pending.state)) {
+      const attempts = req.session.oidcAttempts ?? [];
+      const pending = typeof state === "string" ? attempts.find((a) => sameState(state, a.state)) : undefined;
+      if (!pending) {
         audit(req, "auth.callback", "FAILED", undefined, { reason: "invalid_state" });
         res.redirect(303, "/?auth_error=SIGN_IN_EXPIRED");
         return;
       }
-      delete req.session.oidc;
+      req.session.oidcAttempts = attempts.filter((a) => a !== pending);
       await save(req);
       const age = s.now() - pending.createdAt;
       if (age < 0 || age > ATTEMPT_TTL_MS) {
@@ -225,6 +305,7 @@ export function authController(s: Services, idp: IdentityProvider, config: Confi
       }
       if (pending.intent === "reauth") return finishStepUp(req, res, pending);
       if (pending.intent === "password") return finishPasswordChange(req, res, pending);
+      if (pending.intent === "verify-email" || pending.intent === "change-email") return finishEmailAction(req, res, pending);
       return finishSignIn(req, res, pending);
     },
 

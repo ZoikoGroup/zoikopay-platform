@@ -3,6 +3,7 @@ import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { apiController } from "../controllers/apiController.js";
 import { authController } from "../controllers/authController.js";
+import { onboardingController } from "../controllers/onboardingController.js";
 import type { IdentityProvider } from "../integrations/oidc.js";
 import { authenticate, requireAny } from "../middleware/auth.js";
 import type { Services } from "../services/context.js";
@@ -25,7 +26,7 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config): 
   const c = authController(s, idp, config);
   const limit = () => rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false,
     handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } });
-  r.use(["/signin", "/register", "/reauth", "/password"], limit());
+  r.use(["/signin", "/register", "/reauth", "/password", "/verify-email", "/change-email"], limit());
   r.use("/callback", limit());
   // Step-up posts a plain HTML form (return_to) so the browser follows the redirect.
   r.use(express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 5 }));
@@ -33,6 +34,8 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config): 
   r.post("/register", c.register);
   r.post("/reauth", c.reauth);
   r.post("/password", c.changePassword);
+  r.post("/verify-email", c.verifyEmail);
+  r.post("/change-email", c.changeEmail);
   r.get("/callback", c.callback);
   r.post("/logout", c.logout);
   return r;
@@ -86,6 +89,19 @@ export function apiRoutes(s: Services, health: HealthMonitor): Router {
   r.put("/preferences/:section", c.setPreferences);
   r.get("/setup-progress", c.setupProgress);
   r.post("/notifications/:id/read", c.markNotificationRead);
+
+  // Instant TEST sandbox (OPEN_QUESTIONS Q42): made at Register; this route is
+  // the Try again after that failed. Open to any signed-in person (a new
+  // account has no permissions yet); the service refuses anyone who has access
+  // or did not register here. The gateway and database enforce TEST only, one
+  // per person and the daily cap. Every attempt counts against a per-person limit.
+  const o = onboardingController(s);
+  r.get("/onboarding", o.status);
+  r.post("/onboarding/sandbox", rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
+    keyGenerator: (req) => `sandbox:${req.session.user?.sub ?? "none"}`,
+    handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } }), o.createSandbox);
+  r.patch("/onboarding/setup", can("overview.view"), o.saveSetup);
+  r.post("/onboarding/verification", can("overview.view"), o.submitVerification);
   r.get("/audit", can("area.audits"), c.audit);
 
   // Access: role and delegation administration (02-02 ZP-PER-WF-002). Refused

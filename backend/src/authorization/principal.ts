@@ -44,6 +44,15 @@ export interface SessionUser {
   /** Epoch seconds of the latest password re-entry (step-up), if any. */
   stepUpAt?: number;
   environment: Environment;
+  /** The account's email as Zoiko iD reports it, and whether it is verified (Q42). */
+  email?: string;
+  emailVerified?: boolean;
+  /** Epoch ms of the last check with Zoiko iD whether the email is verified yet. */
+  emailCheckedAt?: number;
+  /** ISO 3166-1 alpha-2 country chosen on Register; names the person's TEST sandbox country. */
+  country?: string;
+  /** The person created the account themselves (not provisioned): only they get an instant TEST sandbox (Q42). */
+  selfRegistered?: boolean;
 }
 
 /** Everything authorization needs about the caller, resolved per request. */

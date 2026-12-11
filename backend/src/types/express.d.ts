@@ -4,8 +4,12 @@ import type { Principal, SessionUser } from "../authorization/principal.js";
 declare module "express-session" {
   interface SessionData {
     user?: SessionUser;
-    /** The one sign-in attempt in progress (PKCE verifier, state, nonce). Never sent to the browser. */
-    oidc?: AuthorizationTransaction;
+    /**
+     * Sign-in attempts in progress (PKCE verifier, state, nonce), newest last,
+     * at most a few: a second tab must not cancel a Register in progress.
+     * Never sent to the browser.
+     */
+    oidcAttempts?: AuthorizationTransaction[];
   }
 }
 

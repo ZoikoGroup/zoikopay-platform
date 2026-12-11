@@ -9,6 +9,8 @@ import { FixtureDataSource, type ConsoleDataSource } from "./database/dataSource
 import { generateFixtures } from "./database/fixtures.js";
 import { ScreenStore } from "./screens/store.js";
 import { GatewayDirectory, type MembershipDirectory } from "./integrations/directory.js";
+import { GatewaySandboxes, type SandboxProvisioner } from "./integrations/sandboxes.js";
+import { OnboardingStore } from "./services/onboarding.js";
 import { persistTestState } from "./services/testState.js";
 import { ExceptionalAccessStore } from "./services/exceptional.js";
 import type { IdentityProvider } from "./integrations/oidc.js";
@@ -29,6 +31,7 @@ export interface AppDeps {
   sessionStore?: Store;
   data?: ConsoleDataSource;
   directory?: MembershipDirectory;
+  sandboxes?: SandboxProvisioner;
   now?: () => number;
   health?: HealthMonitor;
 }
@@ -47,6 +50,10 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     directory: deps.directory ?? new GatewayDirectory({ baseUrl: config.gatewayUrl, issuer: config.oidc.issuer, idp: deps.idp, data, now }),
     exceptional: new ExceptionalAccessStore(now),
     preferences: new PreferenceStore(),
+    // Instant TEST sandboxes are made by the Go gateway with the user's own token (Q42).
+    sandboxes: deps.sandboxes ?? new GatewaySandboxes({ baseUrl: config.gatewayUrl, idp: deps.idp, now }),
+    onboarding: new OnboardingStore(),
+    idp: deps.idp,
     now,
   };
   if (config.testStateFile && !config.production) persistTestState(config.testStateFile, services.screens, services.data, now, log);

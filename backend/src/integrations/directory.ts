@@ -95,12 +95,11 @@ export class GatewayDirectory implements MembershipDirectory {
   }
 
   async current(user: SessionUser): Promise<Membership | undefined> {
-    let token = user.accessToken && (user.accessTokenExpiresAt ?? 0) - this.now() >= REFRESH_MARGIN_MS
-      ? user.accessToken : await this.refresh(user);
+    let token = await gatewayAccessToken(user, this.o.idp, this.now);
     let res = await this.call(token);
     if (res.status === 401) {
       // The gateway no longer accepts this token: refresh once, then give up.
-      token = await this.refresh(user);
+      token = await gatewayAccessToken(user, this.o.idp, this.now, true);
       res = await this.call(token);
       if (res.status === 401) throw errors.sessionExpired();
     }
@@ -167,15 +166,28 @@ export class GatewayDirectory implements MembershipDirectory {
     }
   }
 
-  /** Renews the session's access token in the server-side session and returns it. */
-  private async refresh(user: SessionUser): Promise<string> {
-    if (!user.refreshToken) throw errors.sessionExpired();
-    const t = await this.o.idp.refresh(user.refreshToken);
-    user.accessToken = t.accessToken;
-    user.accessTokenExpiresAt = t.accessTokenExpiresAt;
-    if (t.refreshToken) user.refreshToken = t.refreshToken;
-    return t.accessToken;
+}
+
+/**
+ * The signed-in user's access token for a gateway call: the session's own
+ * while it has REFRESH_MARGIN_MS left, else (or when `force`) renewed through
+ * the identity provider and kept server-side in the session. Never logged.
+ */
+export async function gatewayAccessToken(user: SessionUser, idp: Pick<IdentityProvider, "refresh">, now: () => number,
+  force = false): Promise<string> {
+  if (!force && user.accessToken && (user.accessTokenExpiresAt ?? 0) - now() >= REFRESH_MARGIN_MS) return user.accessToken;
+  if (!user.refreshToken) throw errors.sessionExpired();
+  const t = await idp.refresh(user.refreshToken);
+  user.accessToken = t.accessToken;
+  user.accessTokenExpiresAt = t.accessTokenExpiresAt;
+  if (t.refreshToken) user.refreshToken = t.refreshToken;
+  // The renewed ID token says whether the email was changed or verified since sign-in (Q42).
+  if (t.email) user.email = t.email;
+  if (t.emailVerified !== undefined) {
+    user.emailVerified = t.emailVerified;
+    user.emailCheckedAt = now();
   }
+  return t.accessToken;
 }
 
 function grantOrder(a: WireGrant, b: WireGrant): number {

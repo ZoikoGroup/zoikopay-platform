@@ -143,6 +143,8 @@ async function signInOnPage(jar, url, username, password) {
   const done = await followToConsole(jar, await browse(jar, action, { username, password }));
   return { ...done, toConsole: done.toConsole ?? null, page };
 }
+/** Keycloak asked for the password again before a sensitive action. */
+const reauthNeeded = (page) => !!formAction(page, "kc-form-login");
 const codeOf = (url) => (url ? keep(new URL(url).searchParams.get("code")) : null);
 
 /** A user's tokens for the console client, through the sign-in page (authorization code + PKCE, as the console does). */
@@ -263,6 +265,7 @@ function client() {
     get: (p, extra) => call("GET", p, undefined, CONSOLE, extra),
     post: (p, b, origin) => call("POST", p, b, origin),
     put: (p, b) => call("PUT", p, b),
+    patch: (p, b) => call("PATCH", p, b),
     start,
     back,
     /** Signs in through the console and the Zoiko Pay sign-in page. `status` is the console's final answer. */
@@ -325,7 +328,8 @@ const bad = client();
 // Only load the page here: two wrong passwords within a second would trip Keycloak's quick-login lockout (Q41 41.12).
 const layoutJar = cookieJar();
 const page = { page: await followToConsole(layoutJar, await browse(layoutJar, (await bad.start("/auth/signin")).location)) };
-check("sign-in page: Zoiko Pay's own page (logo, card, footer)", /alt="Zoiko Pay"/.test(page.page?.body ?? "") && /class="zp-card"/.test(page.page?.body ?? "")
+check("sign-in page: Zoiko Pay's own page in the old console look (campaign panel, Log in | Register tabs, card, footer)", /alt="Zoiko Pay"/.test(page.page?.body ?? "") && /class="zp-card"/.test(page.page?.body ?? "")
+  && /class="zp-art"/.test(page.page?.body ?? "") && /class="zp-tabs"/.test(page.page?.body ?? "") && /id="password"/.test(page.page?.body ?? "")
   && /&copy;|©/.test(page.page?.body ?? "") && !/stripe/i.test(page.page?.body ?? ""));
 const wrongPassword = await bad.login("merchant.ops", "wrong-password");
 const unknownUser = await bad.login("no.such.user@example.test");
@@ -545,7 +549,7 @@ section("5b. Grant administration: invite, accept, request, approve, access work
 const memberName = `e2e.member${Date.now().toString().slice(-6)}@example.test`;
 const memberPassword = NEW_PASSWORDS.member; // synthetic, local realm only
 await admin("POST", "/users", { username: memberName, enabled: true, email: memberName, emailVerified: true,
-  firstName: "E2E", lastName: "Member", credentials: [{ type: "password", value: memberPassword, temporary: false }] });
+  firstName: "E2E", lastName: "Member", attributes: { country: ["GB"], zp_account_origin: ["provisioned"] }, credentials: [{ type: "password", value: memberPassword, temporary: false }] });
 const memberSub = (await admin("GET", `/users?username=${encodeURIComponent(memberName)}&exact=true`))?.[0]?.id;
 const memberToken = bearer((await userTokens(memberName, memberPassword)).access_token);
 const ownerBToken = bearer((await userTokens("merchant.owner.b")).access_token);
@@ -644,41 +648,125 @@ const until = (await mops.get("/api/v1/me")).body?.data?.stepUpValidUntil;
 check("step-up: sensitive actions are allowed for 5 minutes", !!until && Math.abs(Date.parse(until) - Date.now() - 300_000) < 30_000);
 
 // =============================================================================
-section("6. Create account, verify email, change and reset password (real Keycloak and Mailpit)");
+section("6. Create account, TEST sandbox, verify email, verify business, change and reset password (real Keycloak and Mailpit)");
 const email = `e2e.user${Date.now().toString().slice(-6)}@example.test`;
 const fresh = client();
-const register = await fresh.start("/auth/register");
+const register = await client().start("/auth/register");
 check("console: Create account opens Keycloak's create-account page", register.status === 303 && new URL(register.location ?? CONSOLE).searchParams.get("prompt") === "create");
-const registerPage = await followToConsole(fresh.kc, await browse(fresh.kc, register.location));
+// Bug of 2026-12-10: Register from the Register tab of the sign-in page (a sign-in attempt, not
+// the console's Register button) must still give the sandbox; a second console tab must not cancel it.
+const signinStart = await fresh.start("/auth/signin");
+const signinPage = await followToConsole(fresh.kc, await browse(fresh.kc, signinStart.location));
+await fresh.start("/auth/signin"); // the console's sign-in page opened again in another tab
+const registerTab = signinPage.body?.match(/href="([^"]*login-actions\/registration[^"]*)"/)?.[1];
+check("sign-in page: has a Register tab", !!registerTab);
+const registerPage = registerTab ? await followToConsole(fresh.kc, await browse(fresh.kc, new URL(htmlDecode(registerTab), KEYCLOAK).href)) : { body: "" };
 const registerAction = formAction(registerPage, "kc-register-form");
-check("create-account page: asks for email, full name and password only (no username, no country)", !!registerAction
+check("create-account page: asks for email, full name, country and password (no username)", !!registerAction
   && /id="email"/.test(registerPage.body) && /id="firstName"/.test(registerPage.body) && /data-zp-strength/.test(registerPage.body)
-  && !/name="username"/.test(registerPage.body) && !/country/i.test(registerPage.body));
-const weak = await browse(fresh.kc, registerAction, { email, firstName: "E2E New User", password: "weak", "password-confirm": "weak" });
+  && /<select[^>]*id="country"/.test(registerPage.body) && (registerPage.body.match(/<option value="[A-Z]{2}"/g) ?? []).length === 249
+  && !/name="username"/.test(registerPage.body));
+const weak = await browse(fresh.kc, registerAction, { email, firstName: "E2E New User", country: "GB", password: "weak", "password-confirm": "weak" });
 check("create-account page: a weak password is refused, in words", weak.status === 200
   // Keycloak names the first rule that fails, in its own order.
   && /Use at least \d+ characters|Include at least \d+ (upper-case letter|lower-case letter|number|symbol)/.test(weak.body), pageText(weak) || weak.body.match(/class="zp-field-error"[^>]*>([^<]*)/)?.[1]?.trim());
-const created = await browse(fresh.kc, formAction(weak, "kc-register-form") ?? registerAction,
+const noCountry = await browse(fresh.kc, formAction(weak, "kc-register-form") ?? registerAction,
   { email, firstName: "E2E New User", password: NEW_PASSWORDS.first, "password-confirm": NEW_PASSWORDS.first });
-const verifyPage = await followToConsole(fresh.kc, created);
-check("create account: Keycloak shows 'Verify your email' before any session exists", !verifyPage.toConsole && /Verify your email/.test(verifyPage.body)
-  && verifyPage.body.includes(email) && (await fresh.get("/api/v1/me")).status === 401);
-const verifyMail = await mailTo(email, /verif/i);
-const verifyLink = actionLink(verifyMail);
+check("create-account page: a country is required", noCountry.status === 200 && !!formAction(noCountry, "kc-register-form") && !noCountry.location);
+const created = await browse(fresh.kc, formAction(noCountry, "kc-register-form") ?? registerAction,
+  { email, firstName: "E2E New User", country: "GB", password: NEW_PASSWORDS.first, "password-confirm": NEW_PASSWORDS.first });
+const landed = await followToConsole(fresh.kc, created);
+codeOf(landed.toConsole);
+const freshBack = landed.toConsole ? await fresh.back(landed.toConsole) : { status: 0 };
+check("create account: straight back to the console, no email verification first (Q42)", freshBack.status === 303 && freshBack.location === `${CONSOLE}/`,
+  freshBack.location ?? landed.body?.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1]?.trim() ?? "");
+
+// Instant TEST sandbox at Register (OPEN_QUESTIONS Q42): real gateway and database.
+const ownerMe = (await fresh.get("/api/v1/me")).body?.data;
+check("sandbox at Register: lands on the TEST dashboard as owner of a new tenant only", ownerMe?.hasAccess === true
+  && ownerMe?.personas?.includes("MOWN") && ownerMe?.environment === "TEST" && (await fresh.get("/api/v1/overview/kpis")).status === 200);
+const onboardingBefore = (await fresh.get("/api/v1/onboarding")).body?.data;
+const box = onboardingBefore?.sandbox;
+check("sandbox at Register: named after the person, in their country, before the email is verified", box?.environment === "TEST"
+  && /^ten_/.test(box?.tenantId ?? "") && /^mer_/.test(box?.merchantId ?? "") && box?.businessName === "E2E New User's sandbox" && box?.country === "GB"
+  && onboardingBefore?.email === email && onboardingBefore?.emailVerified === false && onboardingBefore?.canVerifyBusiness === false);
+check("sandbox: a person who already has access cannot get one", (await mops.post("/api/v1/onboarding/sandbox", {})).status === 409);
+const staff = client();
+await staff.login("support.agent");
+const staffOnboarding = (await staff.get("/api/v1/onboarding")).body?.data;
+check("sandbox: a provisioned staff account with no access gets none, and cannot create one", staffOnboarding?.hasAccess === false
+  && staffOnboarding?.canCreateSandbox === false && staffOnboarding?.sandbox === null && (await staff.post("/api/v1/onboarding/sandbox", {})).status === 409);
+check("sandbox: a second one for the same person is refused", (await fresh.post("/api/v1/onboarding/sandbox", {})).status === 409);
+
+// Setup wizard after Register (Q42 42.16): answers only, screen by screen; Skip always works; the sandbox keeps its name.
+check("setup wizard: opens after Register with the Register country", onboardingBefore?.setup?.state === "pending" && onboardingBefore?.setup?.country === "GB");
+const setupPath = "/api/v1/onboarding/setup";
+const savedScreens = [
+  await fresh.patch(setupPath, { businessName: "E2E Test Bakery", country: "GB" }),
+  await fresh.patch(setupPath, { website: "e2e-bakery.example", description: "Bread and cakes" }),
+  await fresh.patch(setupPath, { needs: ["online_payments", "invoicing"] }),
+  await fresh.patch(setupPath, { setupPath: "guided" }),
+];
+const badAnswer = await fresh.patch(setupPath, { website: "javascript:alert(1)" });
+const finished = await fresh.patch(setupPath, { complete: true });
+const afterSetup = (await fresh.get("/api/v1/onboarding")).body?.data;
+check("setup wizard: each screen saves, a bad answer is refused, finishing closes it", savedScreens.every((r) => r.status === 200)
+  && badAnswer.status === 400 && finished.status === 200 && afterSetup?.setup?.state === "done" && afterSetup?.setup?.businessName === "E2E Test Bakery"
+  && afterSetup?.setup?.needs?.join(",") === "online_payments,invoicing", savedScreens.map((r) => r.status).join(","));
+check("setup wizard: the sandbox keeps its name (answers only)", afterSetup?.sandbox?.businessName === "E2E New User's sandbox");
+const staffSetup = await staff.patch(setupPath, { complete: true });
+const mopsSetup = await mops.patch(setupPath, { complete: true });
+check("setup wizard: only for the owner of a sandbox made here", [403, 409].includes(staffSetup.status) && [403, 409].includes(mopsSetup.status),
+  `${staffSetup.status}/${mopsSetup.status}`);
+const businessBody = {
+  business: { type: "company", legalName: "E2E Test Bakery Ltd", registrationNumber: "TEST-12345678", industry: "Food and drink",
+    addressLine1: "1 Test Street", city: "London", postcode: "SW1A 1AA", country: "GB", productDescription: "Bread and cakes sold in shop and online" },
+  representative: { firstName: "E2E", lastName: "Tester", email: "e2e.rep@example.test", phone: "+44 20 7946 0000", dateOfBirth: "1990-04-01", title: "Director", isOwner: true },
+  publicDetails: { statementDescriptor: "E2E BAKERY", supportEmail: "help@example.test", supportPhone: "" },
+  payout: { accountHolderName: "E2E Test Bakery Ltd", accountNumber: "GB33BUKB20201555555555", routingCode: "" },
+  confirmTestData: true, confirmAccurate: true,
+};
+const tooEarly = await fresh.post("/api/v1/onboarding/verification", businessBody);
+check("verify your business: locked until the email is verified", tooEarly.status === 403 && tooEarly.body?.code === "EMAIL_NOT_VERIFIED", `HTTP ${tooEarly.status}`);
+
+// Verify your email from the dashboard: Keycloak's own page (kc_action=VERIFY_EMAIL), the link from Mailpit.
+const startVerify = await fresh.start("/auth/verify-email");
+check("console: Verify your email opens Keycloak's verify-email action", startVerify.status === 303
+  && new URL(startVerify.location ?? CONSOLE).searchParams.get("kc_action") === "VERIFY_EMAIL");
+const sendPage = await followToConsole(fresh.kc, await browse(fresh.kc, startVerify.location));
+const sendAction = formAction(sendPage, "kc-verify-email-form");
+check("verify-email page: top bar with ✕, the address, Send email, change your email, no Open Gmail for a non-Gmail address", !!sendAction
+  && /class="zp-topbar"/.test(sendPage.body) && /name="cancel-aia"/.test(sendPage.body) && sendPage.body.includes(email) && /data-zp-autosend/.test(sendPage.body) && /change-email/.test(sendPage.body) && !/mail\.google\.com/.test(sendPage.body));
+const sentPage = sendAction ? await followToConsole(fresh.kc, await browse(fresh.kc, sendAction, {})) : { body: "" };
+check("verify-email page: after sending, 'We sent a verification link' and Resend email", /We sent a verification link/.test(sentPage.body ?? "")
+  && /Resend email/.test(sentPage.body ?? "") && (sentPage.body ?? "").includes(email));
+const verifyLink = actionLink(await mailTo(email, /verif/i));
 check("Mailpit: the verification email arrived (local mail catcher only)", !!verifyLink);
 let verified = verifyLink ? await followToConsole(fresh.kc, await browse(fresh.kc, verifyLink)) : {};
 for (let i = 0; !verified.toConsole && verified.body && i < 3; i++) {
-  // Keycloak may show a "proceed" link to finish the same sign-in.
+  // Keycloak may show a "proceed" link to finish the same action.
   const next = verified.body.match(/href="([^"]*login-actions[^"]*)"/)?.[1];
   if (!next) break;
   verified = await followToConsole(fresh.kc, await browse(fresh.kc, new URL(htmlDecode(next), KEYCLOAK).href));
 }
-codeOf(verified.toConsole);
-const freshBack = verified.toConsole ? await fresh.back(verified.toConsole) : { status: 0 };
-check("verify email: the link finishes creating the account and signs the person in", freshBack.status === 303 && freshBack.location === `${CONSOLE}/`);
-const freshMe = (await fresh.get("/api/v1/me")).body?.data;
-check("new account has no grant, so no access (Q36 36.5, 36.10)", freshMe?.hasAccess === false && freshMe?.personas?.length === 0
-  && (await fresh.get("/api/v1/overview/kpis")).status === 403 && (await fresh.get("/api/v1/payments")).status === 403);
+if (verified.toConsole) {
+  codeOf(verified.toConsole);
+  const verifiedBack = await fresh.back(verified.toConsole);
+  check("verify email: the link comes back to the console's 'Email verified' page", verifiedBack.status === 303 && verifiedBack.location === `${CONSOLE}/email-verified`,
+    verifiedBack.location ?? "");
+} else {
+  check("verify email: Keycloak shows 'Email verified' with Done back to the console", /Email verified/.test(verified.body ?? "") && (verified.body ?? "").includes(`href="${CONSOLE}/"`));
+}
+let afterEmail = (await fresh.get("/api/v1/onboarding")).body?.data;
+for (let i = 0; afterEmail?.emailVerified !== true && i < 20; i++) {
+  await sleep(1000); // the console asks Zoiko iD again at most every 15 s
+  afterEmail = (await fresh.get("/api/v1/onboarding")).body?.data;
+}
+check("verify email: the dashboard sees the email verified and opens Verify your business", afterEmail?.emailVerified === true && afterEmail?.canVerifyBusiness === true);
+const verification = await fresh.post("/api/v1/onboarding/verification", businessBody);
+const afterVerify = (await fresh.get("/api/v1/onboarding")).body?.data;
+check("verify your business: submitted for review (TEST), only the last 4 bank digits kept, LIVE still locked", verification.status === 201
+  && afterVerify?.verification?.payoutAccountLast4 === "5555" && !JSON.stringify(afterVerify).includes("GB33BUKB") && afterVerify?.live?.available === false);
 
 const change = await fresh.start("/auth/password");
 check("console: Change password opens Keycloak's own password page", change.status === 303 && new URL(change.location ?? CONSOLE).searchParams.get("kc_action") === "UPDATE_PASSWORD");
@@ -715,6 +803,27 @@ const resetBack = resetDone.toConsole ? await forgetful.back(resetDone.toConsole
 check("forgot password: the link lets the person choose a new password and signs them in", resetBack.status === 303 && resetBack.location === `${CONSOLE}/`);
 check("the reset password works and the old one does not", (await client().login(email, NEW_PASSWORDS.reset)).status === 200
   && (await client().login(email, NEW_PASSWORDS.second)).status === 401);
+// Change your email: Keycloak's own page (kc_action=UPDATE_EMAIL); the new address must be verified again.
+const newEmail = `e2e.moved${Date.now().toString().slice(-6)}@example.test`;
+const startChange = await fresh.start("/auth/change-email");
+check("console: Change your email opens Keycloak's update-email action", startChange.status === 303
+  && new URL(startChange.location ?? CONSOLE).searchParams.get("kc_action") === "UPDATE_EMAIL");
+let changeEmailPage = await followToConsole(fresh.kc, await browse(fresh.kc, startChange.location));
+if (reauthNeeded(changeEmailPage)) {
+  changeEmailPage = await followToConsole(fresh.kc, await browse(fresh.kc, formAction(changeEmailPage, "kc-form-login"), { username: email, password: NEW_PASSWORDS.reset }));
+}
+const changeEmailAction = formAction(changeEmailPage, "kc-update-email-form");
+let changedEmail = changeEmailAction ? await followToConsole(fresh.kc, await browse(fresh.kc, changeEmailAction, { email: newEmail })) : { body: "" };
+if (!changedEmail.toConsole && changedEmail.body && reauthNeeded(changedEmail)) {
+  changedEmail = await followToConsole(fresh.kc, await browse(fresh.kc, formAction(changedEmail, "kc-form-login"), { username: email, password: NEW_PASSWORDS.reset }));
+}
+codeOf(changedEmail.toConsole);
+const changedEmailBack = changedEmail.toConsole ? await fresh.back(changedEmail.toConsole) : { status: 0 };
+check("change email: back on the dashboard with a confirmation", changedEmailBack.status === 303 && changedEmailBack.location === `${CONSOLE}/?auth_notice=EMAIL_CHANGED`,
+  changedEmailBack.location ?? pageText(changedEmail));
+const afterChange = (await fresh.get("/api/v1/onboarding")).body?.data;
+check("change email: the new address is shown and must be verified again", afterChange?.email === newEmail && afterChange?.emailVerified === false);
+
 const out = await mops.post("/auth/logout", {});
 check("sign-out succeeds and ends the session", out.status === 200 && (await mops.get("/api/v1/me")).status === 401);
 

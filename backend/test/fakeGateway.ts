@@ -38,6 +38,10 @@ export class FakeGateway {
   status?: number;
   /** Rewrites the 200 body, for malformed-answer cases. */
   mutate?: (body: Record<string, unknown>) => Record<string, unknown>;
+  /** Bodies POST /v1/test_sandboxes received (Q42). */
+  sandboxBodies: Record<string, unknown>[] = [];
+  /** Makes POST /v1/test_sandboxes answer this problem instead. */
+  sandboxStatus?: { status: number; code: string };
 
   set(username: string, grants: WireGrant[]): void {
     this.grants.set(subOf(username), grants);
@@ -54,9 +58,25 @@ export class FakeGateway {
     if (this.down) throw new TypeError("fetch failed");
     const problem = (status: number, code: string) =>
       new Response(JSON.stringify({ status, code, title: code }), { status, headers: { "content-type": "application/problem+json" } });
-    if (url !== `${testConfig.gatewayUrl}/v1/principal`) return problem(404, "resource_not_found");
     const token = (headers.authorization ?? "").replace(/^Bearer /, "");
     const user = LOCAL_USERS.find((u) => token.startsWith(`at-${u.username}-`));
+    if (url === `${testConfig.gatewayUrl}/v1/test_sandboxes` && init?.method === "POST") {
+      if (!user || this.rejectedTokens.has(token)) return problem(401, "authentication_required");
+      if (!headers["idempotency-key"]) return problem(400, "idempotency_key_required");
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      this.sandboxBodies.push(body);
+      if (this.sandboxStatus) return problem(this.sandboxStatus.status, this.sandboxStatus.code);
+      if ((this.grants.get(user.sub) ?? []).length) return problem(409, "operation_state_conflict");
+      const tenant = `ten_${"0".repeat(11)}${this.sandboxBodies.length}7000a${"0".repeat(15)}`;
+      const merchant = tenant.replace("ten_", "mer_");
+      const grant = wireGrant(tenant, undefined, "mown", { until: Date.now() + 90 * 86_400_000 });
+      this.grants.set(user.sub, [grant]);
+      return new Response(JSON.stringify({
+        object: "test_sandbox", tenant_id: tenant, merchant_id: merchant, membership_id: tenant.replace("ten_", "mbr_"),
+        environment: "test", ...body, created_at: new Date().toISOString(), grant_expires_at: grant.expires_at,
+      }), { status: 201, headers: { "content-type": "application/json" } });
+    }
+    if (url !== `${testConfig.gatewayUrl}/v1/principal`) return problem(404, "resource_not_found");
     if (!user || this.rejectedTokens.has(token)) return problem(401, "authentication_required");
     if (this.status) return problem(this.status, this.status === 403 ? "permission_denied" : "temporarily_unavailable");
     let body: Record<string, unknown> = {

@@ -16,6 +16,10 @@ export async function establishLogin(req: Request, claims: IdentityClaims, servi
     loginAt: services.now(), authTime: claims.authTime, refreshToken: claims.refreshToken,
     accessToken: claims.accessToken, accessTokenExpiresAt: claims.accessTokenExpiresAt,
     environment: 'TEST',
+    ...(claims.email ? { email: claims.email } : {}),
+    emailVerified: claims.emailVerified === true,
+    ...(claims.country && /^[A-Z]{2}$/.test(claims.country) ? { country: claims.country } : {}),
+    selfRegistered: claims.selfRegistered === true,
   };
   let membership;
   try {
@@ -31,4 +35,5 @@ export async function establishLogin(req: Request, claims: IdentityClaims, servi
   req.session.user = user;
   services.audit.append({ actorSub: claims.sub, actorUsername: claims.username, action: 'auth.login', outcome: 'SUCCEEDED', requestId: req.requestId,
     detail: { membership: membership ? 'found' : 'none', ...(intent ? { intent } : {}) } });
+  return { user, membership };
 }
