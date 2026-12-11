@@ -195,6 +195,16 @@ func TestVerifyAcceptsValidAccessTokens(t *testing.T) {
 	if _, err := v.Verify(ctx, is.rsaToken(c)); err != nil {
 		t.Errorf("expired 20s ago, within leeway: %v", err)
 	}
+
+	// email_verified is read only when it is a JSON true; anything else is false.
+	for claim, want := range map[any]bool{true: true, false: false, "true": false, 1.0: false} {
+		c = is.claims()
+		c["email_verified"] = claim
+		id, err := v.Verify(ctx, is.rsaToken(c))
+		if err != nil || id.EmailVerified != want {
+			t.Errorf("email_verified %#v: EmailVerified = %v, %v; want %v", claim, id.EmailVerified, err, want)
+		}
+	}
 }
 
 func TestVerifyRefusesWrongClaims(t *testing.T) {
@@ -279,7 +289,8 @@ func TestIdentityCarriesNoAuthorityClaims(t *testing.T) {
 	for i := range typ.NumField() {
 		fields = append(fields, typ.Field(i).Name)
 	}
-	want := []string{"Issuer", "Subject", "Audience", "IssuedAt", "ExpiresAt", "AuthTime", "SessionID", "TokenID"}
+	// EmailVerified is a fact about the identity (OIDC Core 5.1), not authority.
+	want := []string{"Issuer", "Subject", "Audience", "IssuedAt", "ExpiresAt", "AuthTime", "SessionID", "TokenID", "EmailVerified"}
 	if !slices.Equal(fields, want) {
 		t.Errorf("Identity fields = %v; want exactly %v (no roles, tenant or custom claims)", fields, want)
 	}

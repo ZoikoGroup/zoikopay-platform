@@ -278,8 +278,10 @@ func TestMemberships(t *testing.T) {
 		wantState(t, "zp_gateway TRUNCATE", err, insufficientPrivilege)
 		_, err = f.exec(f.mig, tenantA, `DELETE FROM merchant.memberships WHERE subject = $1`, bob.Subject)
 		wantState(t, "owner DELETE", err, restrictViolation)
-		_, err = f.exec(f.mig, "", `TRUNCATE merchant.memberships`)
-		wantState(t, "owner TRUNCATE", err, restrictViolation)
+		// merchant.test_sandboxes references memberships (Q42), so CASCADE is
+		// needed to reach the guards, as for tenants and merchants.
+		_, err = f.exec(f.mig, "", `TRUNCATE merchant.memberships CASCADE`)
+		wantState(t, "owner TRUNCATE CASCADE", err, restrictViolation)
 	})
 
 	t.Run("the runtime role cannot weaken the policies", func(t *testing.T) {

@@ -280,16 +280,16 @@ func (e MerchantStatus) Valid() bool {
 
 // Defines values for PrincipalEnvironment.
 const (
-	Live PrincipalEnvironment = "live"
-	Test PrincipalEnvironment = "test"
+	PrincipalEnvironmentLive PrincipalEnvironment = "live"
+	PrincipalEnvironmentTest PrincipalEnvironment = "test"
 )
 
 // Valid indicates whether the value is a known member of the PrincipalEnvironment enum.
 func (e PrincipalEnvironment) Valid() bool {
 	switch e {
-	case Live:
+	case PrincipalEnvironmentLive:
 		return true
-	case Test:
+	case PrincipalEnvironmentTest:
 		return true
 	default:
 		return false
@@ -305,6 +305,126 @@ const (
 func (e PrincipalObject) Valid() bool {
 	switch e {
 	case PrincipalObjectPrincipal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TestSandboxEnvironment.
+const (
+	TestSandboxEnvironmentTest TestSandboxEnvironment = "test"
+)
+
+// Valid indicates whether the value is a known member of the TestSandboxEnvironment enum.
+func (e TestSandboxEnvironment) Valid() bool {
+	switch e {
+	case TestSandboxEnvironmentTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TestSandboxObject.
+const (
+	TestSandboxObjectTestSandbox TestSandboxObject = "test_sandbox"
+)
+
+// Valid indicates whether the value is a known member of the TestSandboxObject enum.
+func (e TestSandboxObject) Valid() bool {
+	switch e {
+	case TestSandboxObjectTestSandbox:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TestSandboxProducts.
+const (
+	TestSandboxProductsBilling  TestSandboxProducts = "billing"
+	TestSandboxProductsOther    TestSandboxProducts = "other"
+	TestSandboxProductsPayments TestSandboxProducts = "payments"
+	TestSandboxProductsPayouts  TestSandboxProducts = "payouts"
+	TestSandboxProductsPlatform TestSandboxProducts = "platform"
+)
+
+// Valid indicates whether the value is a known member of the TestSandboxProducts enum.
+func (e TestSandboxProducts) Valid() bool {
+	switch e {
+	case TestSandboxProductsBilling:
+		return true
+	case TestSandboxProductsOther:
+		return true
+	case TestSandboxProductsPayments:
+		return true
+	case TestSandboxProductsPayouts:
+		return true
+	case TestSandboxProductsPlatform:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TestSandboxSetupPath.
+const (
+	TestSandboxSetupPathDeveloper TestSandboxSetupPath = "developer"
+	TestSandboxSetupPathGuided    TestSandboxSetupPath = "guided"
+)
+
+// Valid indicates whether the value is a known member of the TestSandboxSetupPath enum.
+func (e TestSandboxSetupPath) Valid() bool {
+	switch e {
+	case TestSandboxSetupPathDeveloper:
+		return true
+	case TestSandboxSetupPathGuided:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TestSandboxCreateProducts.
+const (
+	TestSandboxCreateProductsBilling  TestSandboxCreateProducts = "billing"
+	TestSandboxCreateProductsOther    TestSandboxCreateProducts = "other"
+	TestSandboxCreateProductsPayments TestSandboxCreateProducts = "payments"
+	TestSandboxCreateProductsPayouts  TestSandboxCreateProducts = "payouts"
+	TestSandboxCreateProductsPlatform TestSandboxCreateProducts = "platform"
+)
+
+// Valid indicates whether the value is a known member of the TestSandboxCreateProducts enum.
+func (e TestSandboxCreateProducts) Valid() bool {
+	switch e {
+	case TestSandboxCreateProductsBilling:
+		return true
+	case TestSandboxCreateProductsOther:
+		return true
+	case TestSandboxCreateProductsPayments:
+		return true
+	case TestSandboxCreateProductsPayouts:
+		return true
+	case TestSandboxCreateProductsPlatform:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TestSandboxCreateSetupPath.
+const (
+	TestSandboxCreateSetupPathDeveloper TestSandboxCreateSetupPath = "developer"
+	TestSandboxCreateSetupPathGuided    TestSandboxCreateSetupPath = "guided"
+)
+
+// Valid indicates whether the value is a known member of the TestSandboxCreateSetupPath enum.
+func (e TestSandboxCreateSetupPath) Valid() bool {
+	switch e {
+	case TestSandboxCreateSetupPathDeveloper:
+		return true
+	case TestSandboxCreateSetupPathGuided:
 		return true
 	default:
 		return false
@@ -537,6 +657,55 @@ type Problem struct {
 	Type      string  `json:"type"`
 }
 
+// TestSandbox defines model for TestSandbox.
+type TestSandbox struct {
+	BusinessName   string                 `json:"business_name"`
+	Country        *string                `json:"country,omitempty"`
+	CreatedAt      time.Time              `json:"created_at"`
+	Description    *string                `json:"description,omitempty"`
+	Environment    TestSandboxEnvironment `json:"environment"`
+	GrantExpiresAt time.Time              `json:"grant_expires_at"`
+
+	// MembershipId The caller's tenant-wide owner (mown) grant in the sandbox.
+	MembershipId string                `json:"membership_id"`
+	MerchantId   string                `json:"merchant_id"`
+	Object       TestSandboxObject     `json:"object"`
+	Products     []TestSandboxProducts `json:"products"`
+	SetupPath    *TestSandboxSetupPath `json:"setup_path,omitempty"`
+	TenantId     string                `json:"tenant_id"`
+	Website      *string               `json:"website,omitempty"`
+}
+
+// TestSandboxEnvironment defines model for TestSandbox.Environment.
+type TestSandboxEnvironment string
+
+// TestSandboxObject defines model for TestSandbox.Object.
+type TestSandboxObject string
+
+// TestSandboxProducts defines model for TestSandbox.Products.
+type TestSandboxProducts string
+
+// TestSandboxSetupPath defines model for TestSandbox.SetupPath.
+type TestSandboxSetupPath string
+
+// TestSandboxCreate Answers from the business setup wizard. TEST data only; never a secret, token or identity document.
+type TestSandboxCreate struct {
+	BusinessName string `json:"business_name"`
+
+	// Country ISO 3166-1 alpha-2 code of the business location.
+	Country     *string                     `json:"country,omitempty"`
+	Description *string                     `json:"description,omitempty"`
+	Products    []TestSandboxCreateProducts `json:"products"`
+	SetupPath   *TestSandboxCreateSetupPath `json:"setup_path,omitempty"`
+	Website     *string                     `json:"website,omitempty"`
+}
+
+// TestSandboxCreateProducts defines model for TestSandboxCreate.Products.
+type TestSandboxCreateProducts string
+
+// TestSandboxCreateSetupPath defines model for TestSandboxCreate.SetupPath.
+type TestSandboxCreateSetupPath string
+
 // AccessRequestId defines model for AccessRequestId.
 type AccessRequestId = string
 
@@ -606,6 +775,12 @@ type RevokeMembershipParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
+// CreateTestSandboxParams defines parameters for CreateTestSandbox.
+type CreateTestSandboxParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
 // AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
 type AcceptInvitationJSONRequestBody = InvitationAcceptance
 
@@ -617,6 +792,9 @@ type RejectAccessRequestJSONRequestBody = Decision
 
 // RevokeMembershipJSONRequestBody defines body for RevokeMembership for application/json ContentType.
 type RevokeMembershipJSONRequestBody = Decision
+
+// CreateTestSandboxJSONRequestBody defines body for CreateTestSandbox for application/json ContentType.
+type CreateTestSandboxJSONRequestBody = TestSandboxCreate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -653,6 +831,9 @@ type ServerInterface interface {
 	// RevokeMembership Revoke a grant
 	// (POST /tenants/{tenant_id}/memberships/{membership_id}/revocation)
 	RevokeMembership(w http.ResponseWriter, r *http.Request, tenantId TenantId, membershipId MembershipId, params RevokeMembershipParams)
+	// CreateTestSandbox Create the caller's instant TEST sandbox
+	// (POST /test_sandboxes)
+	CreateTestSandbox(w http.ResponseWriter, r *http.Request, params CreateTestSandboxParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1186,6 +1367,51 @@ func (siw *ServerInterfaceWrapper) RevokeMembership(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// CreateTestSandbox operation middleware
+func (siw *ServerInterfaceWrapper) CreateTestSandbox(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateTestSandboxParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTestSandbox(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1316,6 +1542,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/memberships", wrapper.ListMemberships)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tenants/{tenant_id}/memberships/{membership_id}/revocation", wrapper.RevokeMembership)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}", wrapper.GetMerchant)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/test_sandboxes", wrapper.CreateTestSandbox)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/principal", wrapper.GetPrincipal)
 
 	return m

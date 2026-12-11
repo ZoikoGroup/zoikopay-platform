@@ -179,3 +179,22 @@ type MerchantTenant struct {
 	CreatedAtUtc time.Time
 	UpdatedAtUtc time.Time
 }
+
+type MerchantTestSandbox struct {
+	ID                   string
+	Issuer               string
+	Subject              string
+	TenantID             string
+	MerchantID           string
+	Environment          string
+	MembershipID         string
+	BusinessName         string
+	Country              *string
+	Website              *string
+	Description          *string
+	Products             []string
+	SetupPath            *string
+	IdempotencyKeyDigest []byte
+	RequestFingerprint   []byte
+	CreatedAtUtc         time.Time
+}

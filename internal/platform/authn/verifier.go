@@ -40,6 +40,10 @@ type Identity struct {
 	AuthTime  time.Time // zero when the token has no auth_time
 	SessionID string    // from Config.SessionIDClaim; empty when absent
 	TokenID   string    // jti; empty when absent
+	// EmailVerified is the email_verified claim (OIDC Core 5.1): true only when
+	// the issuer says the person proved they own their email address. It is a
+	// fact about the identity, not authority; false when absent or not a boolean.
+	EmailVerified bool
 }
 
 // Verifier checks access tokens from one issuer. It is safe for concurrent use.
@@ -143,6 +147,9 @@ func (v *Verifier) check(std jwt.Claims, all map[string]any) (Identity, error) {
 	}
 	if s, ok := all[c.SessionIDClaim].(string); ok {
 		id.SessionID = s
+	}
+	if v, ok := all["email_verified"].(bool); ok {
+		id.EmailVerified = v
 	}
 	if t, ok := numericClaim(all["auth_time"]); ok {
 		id.AuthTime = time.Unix(t, 0).UTC()

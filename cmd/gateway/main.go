@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,6 +41,27 @@ const (
 	envInvitationTTL = "ZP_INVITATION_TTL"
 	envRequestTTL    = "ZP_ACCESS_REQUEST_TTL"
 )
+
+// Instant TEST sandboxes (OPEN_QUESTIONS Q42): the owner grant's lifetime (a
+// Go duration such as 2160h) and the cap per rolling 24 hours. Both are
+// required and have no default.
+const (
+	envSandboxGrantTTL   = "ZP_SANDBOX_GRANT_TTL"
+	envSandboxDailyLimit = "ZP_SANDBOX_DAILY_LIMIT"
+)
+
+// requiredCount reads a positive whole number from the environment.
+func requiredCount(name string) (int, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return 0, fmt.Errorf("%s is required (no default)", name)
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a positive whole number", name)
+	}
+	return n, nil
+}
 
 // requiredDuration reads a positive duration from the environment.
 func requiredDuration(name string) (time.Duration, error) {
@@ -88,13 +110,23 @@ func main() {
 			if err != nil {
 				return err
 			}
+			sandboxTTL, err := requiredDuration(envSandboxGrantTTL)
+			if err != nil {
+				return err
+			}
+			sandboxLimit, err := requiredCount(envSandboxDailyLimit)
+			if err != nil {
+				return err
+			}
 			if err := merchanthttp.Mount(s.Mux(), merchanthttp.Deps{Pool: pool, Verifier: verifier, Resolver: resolver, Log: log,
 				Audit: governance.NewAuditLog(auditPool), Environment: os.Getenv(envEnvironment),
-				InvitationTTL: invitationTTL, RequestTTL: requestTTL}); err != nil {
+				InvitationTTL: invitationTTL, RequestTTL: requestTTL,
+				SandboxGrantTTL: sandboxTTL, SandboxDailyLimit: sandboxLimit}); err != nil {
 				return err
 			}
 			log.Info("public API mounted", "environment", os.Getenv(envEnvironment), "issuer", cfg.Issuer, "audience", cfg.Audience,
-				"invitation_ttl", invitationTTL.String(), "access_request_ttl", requestTTL.String())
+				"invitation_ttl", invitationTTL.String(), "access_request_ttl", requestTTL.String(),
+				"sandbox_grant_ttl", sandboxTTL.String(), "sandbox_daily_limit", sandboxLimit)
 			return nil
 		},
 	})

@@ -157,11 +157,13 @@ type options struct {
 	environment   string
 	invitationTTL time.Duration
 	requestTTL    time.Duration
+	sandboxTTL    time.Duration // instant TEST sandboxes (Q42)
+	sandboxLimit  int
 }
 
 func setup(t *testing.T, opts ...func(*options)) *gateway {
 	t.Helper()
-	o := options{environment: "TEST", invitationTTL: time.Hour, requestTTL: time.Hour}
+	o := options{environment: "TEST", invitationTTL: time.Hour, requestTTL: time.Hour, sandboxTTL: 90 * 24 * time.Hour, sandboxLimit: 100}
 	for _, f := range opts {
 		f(&o)
 	}
@@ -193,7 +195,8 @@ func setup(t *testing.T, opts ...func(*options)) *gateway {
 	srv := httpserver.New(httpserver.Config{Name: "gateway"}, log)
 	auditStore := governance.NewAuditLog(pg.Pool(t, "zp_audit"))
 	if err := merchanthttp.Mount(srv.Mux(), merchanthttp.Deps{Pool: gw, Verifier: verifier, Resolver: resolver, Log: log,
-		Audit: auditStore, Environment: o.environment, InvitationTTL: o.invitationTTL, RequestTTL: o.requestTTL}); err != nil {
+		Audit: auditStore, Environment: o.environment, InvitationTTL: o.invitationTTL, RequestTTL: o.requestTTL,
+		SandboxGrantTTL: o.sandboxTTL, SandboxDailyLimit: o.sandboxLimit}); err != nil {
 		t.Fatal(err)
 	}
 	return &gateway{t: t, handler: srv.Handler(), key: key, gw: gw, logs: logs, audit: auditStore, su: pg.Pool(t, "postgres")}

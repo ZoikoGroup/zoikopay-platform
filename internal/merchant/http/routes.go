@@ -32,6 +32,10 @@ type Deps struct {
 	// Grant administration lifetimes: required, no defaults (Q36 36.10, Q40).
 	InvitationTTL time.Duration
 	RequestTTL    time.Duration
+	// Instant TEST sandboxes (OPEN_QUESTIONS Q42): the owner grant's lifetime
+	// and the cap per rolling 24 hours. Required, no defaults.
+	SandboxGrantTTL   time.Duration
+	SandboxDailyLimit int
 }
 
 const detailNotFound = "The requested resource was not found."
@@ -48,8 +52,12 @@ func Mount(mux *stdhttp.ServeMux, d Deps) error {
 	if err != nil {
 		return err
 	}
+	sandboxes, err := app.NewSandboxes(d.Pool, d.Environment, d.SandboxGrantTTL, d.SandboxDailyLimit)
+	if err != nil {
+		return err
+	}
 	api := stdhttp.NewServeMux()
-	h := &Handler{merchants: app.Merchants{Pool: d.Pool}, grants: grants, log: d.Log}
+	h := &Handler{merchants: app.Merchants{Pool: d.Pool}, grants: grants, sandboxes: sandboxes, log: d.Log}
 	publicapi.HandlerWithOptions(h, publicapi.StdHTTPServerOptions{
 		BaseRouter:       api,
 		BaseURL:          "/v1",
@@ -87,6 +95,7 @@ func paramError(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
 type Handler struct {
 	merchants app.Merchants
 	grants    *app.GrantAdmin
+	sandboxes *app.Sandboxes
 	log       *slog.Logger
 }
 

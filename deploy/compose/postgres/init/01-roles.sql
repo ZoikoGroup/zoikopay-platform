@@ -31,6 +31,13 @@ CREATE ROLE zp_relay      LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS 
 -- only, granted by that module's migration. Any deployable that records audit
 -- connects with it on a second pool, so no business role can touch the log.
 CREATE ROLE zp_audit      LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT PASSWORD :'app_password';
+-- TEST sandbox provisioner (OPEN_QUESTIONS Q42): NOLOGIN, so nobody connects
+-- as it. It only owns merchant.zp_provision_test_sandbox(), a SECURITY
+-- DEFINER function that zp_gateway may call; the merchant migrations limit
+-- what it can write to one new TEST sandbox per person. The migrator may SET
+-- ROLE to it only to hand it that function (no inherited rights).
+CREATE ROLE zp_sandbox_provisioner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION NOINHERIT;
+GRANT zp_sandbox_provisioner TO zp_migrator WITH INHERIT FALSE, SET TRUE;
 
 -- Lock down the database: nobody gets anything by default.
 REVOKE ALL ON DATABASE zoikopay FROM PUBLIC;

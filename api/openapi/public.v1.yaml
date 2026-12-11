@@ -24,6 +24,10 @@ tags:
     description: Merchant profiles (04-03).
   - name: principal
     description: What Zoiko Pay has decided the caller may act as (OPEN_QUESTIONS Q39).
+  - name: sandboxes
+    description: >-
+      Instant TEST sandboxes for people who have just registered
+      (OPEN_QUESTIONS Q42, pending lead review). TEST only; one per person.
   - name: grants
     description: >-
       Grant administration for a tenant's members (02-02 WF-002, TENANT.USERS.INVITE,
@@ -328,6 +332,42 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+  /test_sandboxes:
+    post:
+      operationId: createTestSandbox
+      tags: [sandboxes]
+      summary: Create the caller's instant TEST sandbox
+      description: >-
+        Creates a new TEST tenant, one TEST merchant in draft and a tenant-wide
+        owner (mown) grant for the caller, right after they register
+        (OPEN_QUESTIONS Q42, pending lead review). TEST only: a LIVE
+        deployment answers 403, and nothing here can reach LIVE, which needs a
+        verified business. The email need not be verified yet; the caller must
+        hold no live grant anywhere. One
+        sandbox per person, ever; a retry with the same Idempotency-Key and
+        body replays the first answer. A daily cap applies to everyone.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TestSandboxCreate'}
+      responses:
+        '201':
+          description: The sandbox (also on an idempotent replay).
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestSandbox'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '429': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
   /principal:
     get:
       operationId: getPrincipal
@@ -600,6 +640,54 @@ components:
           enum: [mown, mops, mfin, mdev, mview]
         effective_from: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}
+    TestSandboxCreate:
+      type: object
+      additionalProperties: false
+      required: [business_name, products]
+      description: >-
+        Answers from the business setup wizard. TEST data only; never a secret,
+        token or identity document.
+      properties:
+        business_name: {type: string, minLength: 1, maxLength: 200}
+        country:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: ISO 3166-1 alpha-2 code of the business location.
+        website: {type: string, pattern: '^https://[^\s]{3,200}$', maxLength: 208}
+        description: {type: string, minLength: 1, maxLength: 500}
+        products:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: string
+            enum: [payments, billing, payouts, platform, other]
+        setup_path:
+          type: string
+          enum: [guided, developer]
+    TestSandbox:
+      type: object
+      additionalProperties: false
+      required: [object, tenant_id, merchant_id, membership_id, environment, business_name, products, created_at, grant_expires_at]
+      properties:
+        object: {type: string, enum: [test_sandbox]}
+        tenant_id: {type: string, pattern: '^ten_[0-9a-f]{32}$'}
+        merchant_id: {type: string, pattern: '^mer_[0-9a-f]{32}$'}
+        membership_id:
+          type: string
+          pattern: '^mbr_[0-9a-f]{32}$'
+          description: The caller's tenant-wide owner (mown) grant in the sandbox.
+        environment: {type: string, enum: [test]}
+        business_name: {type: string}
+        country: {type: string}
+        website: {type: string}
+        description: {type: string}
+        products:
+          type: array
+          items: {type: string, enum: [payments, billing, payouts, platform, other]}
+        setup_path: {type: string, enum: [guided, developer]}
+        created_at: {type: string, format: date-time}
+        grant_expires_at: {type: string, format: date-time}
     Problem:
       type: object
       required: [type, title, status, code, trace_id]
