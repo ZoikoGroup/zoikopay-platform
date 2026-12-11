@@ -29,6 +29,7 @@ export const testConfig: Config = {
   gatewayUrl: "http://gateway.test",
   dataSource: "fixtures",
   soloApprovalLimitMinor: 0, // two people for every approval; solo.test.ts turns the TEST limit on
+  webhookDelivery: false, // nothing leaves the process; webhooks.test.ts attaches its own sender
 };
 
 /** A fake access token for a user: opaque to the console, which never reads it. */

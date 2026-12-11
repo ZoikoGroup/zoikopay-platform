@@ -2,6 +2,8 @@ import type { z } from "zod";
 import type { SessionUser } from "../authorization/principal.js";
 import { gatewayAccessToken } from "../integrations/directory.js";
 import type { CreatedSandbox } from "../integrations/sandboxes.js";
+import { registerTestMerchant } from "../database/fixtures.js";
+import type { SandboxKeys } from "../screens/store.js";
 import { AppError, errors } from "../types/errors.js";
 import type { setupBody, SETUP_NEEDS, verificationBody } from "../validators/onboarding.js";
 import { auditActor, type CallContext, type Services } from "./context.js";
@@ -45,30 +47,74 @@ export interface SetupAnswers {
   setupPath?: "guided" | "developer";
 }
 
+/** What a backend restart keeps of the onboarding state (TEST state file, development only). */
+export interface OnboardingSnapshot {
+  sandboxBySub: Record<string, CreatedSandbox>;
+  setupBySub: Record<string, SetupAnswers>;
+  verificationByTenant: Record<string, VerificationSummary>;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
 export class OnboardingStore {
   // Plain objects, not Maps, so a test can see everything that is kept.
   private readonly sandboxBySub: Record<string, CreatedSandbox> = {};
   private readonly verificationByTenant: Record<string, VerificationSummary> = {};
   private readonly setupBySub: Record<string, SetupAnswers> = {};
+  /** Called after every change, e.g. to save the TEST state file. */
+  onChange?: () => void;
+
+  snapshot(): OnboardingSnapshot {
+    return { sandboxBySub: this.sandboxBySub, setupBySub: this.setupBySub, verificationByTenant: this.verificationByTenant };
+  }
+  /** Puts saved state back after a restart; entries that do not look right are skipped. */
+  restore(snap: unknown): void {
+    if (!isRecord(snap)) return;
+    const copy = <T>(from: unknown, into: Record<string, T>, ok: (v: Record<string, unknown>) => boolean) => {
+      if (!isRecord(from)) return;
+      for (const [k, v] of Object.entries(from)) if (isRecord(v) && ok(v)) into[k] = v as T;
+    };
+    copy(snap.sandboxBySub, this.sandboxBySub, (v) => typeof v.tenantId === "string" && typeof v.merchantId === "string" && v.environment === "TEST");
+    copy(snap.setupBySub, this.setupBySub, () => true);
+    copy(snap.verificationByTenant, this.verificationByTenant, () => true);
+  }
 
   sandboxFor(sub: string): CreatedSandbox | undefined {
     return this.sandboxBySub[sub];
   }
   rememberSandbox(sub: string, sandbox: CreatedSandbox): void {
     this.sandboxBySub[sub] = sandbox;
+    this.onChange?.();
   }
   setupFor(sub: string): SetupAnswers | undefined {
     return this.setupBySub[sub];
   }
   rememberSetup(sub: string, setup: SetupAnswers): void {
     this.setupBySub[sub] = setup;
+    this.onChange?.();
   }
   verificationFor(tenantId: string): VerificationSummary | undefined {
     return this.verificationByTenant[tenantId];
   }
   rememberVerification(tenantId: string, v: VerificationSummary): void {
     this.verificationByTenant[tenantId] = v;
+    this.onChange?.();
   }
+}
+
+/**
+ * The dashboard's API keys card for the owner of a sandbox made at Register:
+ * available once the email is verified. The sandbox's merchant joins the TEST
+ * fixtures so its keys work with the TEST API (http://localhost:4000/v1).
+ */
+export async function sandboxKeys(s: Services, ctx: CallContext, user: SessionUser): Promise<SandboxKeys> {
+  await recheckEmail(s, user);
+  const sandbox = s.onboarding.sandboxFor(ctx.principal.sub);
+  if (!sandbox) throw new AppError(404, "NOT_FOUND", "No sandbox for this account", "API keys here are for a sandbox made at Register.");
+  if (user.emailVerified !== true) throw new AppError(409, "INVALID_STATE", "Verify your email first", "Your TEST API keys appear once your email is verified.");
+  const merchant = registerTestMerchant({ id: sandbox.merchantId, tenantId: sandbox.tenantId, legalEntityId: "cell_uk_01",
+    displayName: sandbox.businessName, currencies: ["GBP"], environment: "TEST" });
+  return s.screens.sandboxKeys(merchant, new Date(s.now()).toISOString());
 }
 
 const LIVE_LOCKED = { available: false, reason: "Verify your business to go live. Business review is not available yet, so LIVE stays locked." };

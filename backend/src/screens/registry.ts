@@ -18,6 +18,7 @@ import { DAY, HOUR, count, country, iso, money, people, pick, rng, scope } from 
 import type { Persona } from "../authorization/permissions.js";
 import { balanceSummary } from "./balance.js";
 import { randomBytes } from "node:crypto";
+import { deliverableUrl } from "../services/webhooks.js";
 import type { Merchant } from "../types/domain.js";
 import type { ActionRule, Money, ScreenDef, ScreenRecord } from "./types.js";
 
@@ -624,6 +625,13 @@ const regulatory: ScreenDef = {
 };
 
 // ---------------------------------------------------------------- ZP-BRW-013
+/** A new TEST signing secret (whsec_…). The store returns it once (`revealOnce`) and keeps it to sign deliveries. */
+const newSigningSecret = () => `whsec_${randomBytes(30).toString("base64url").replace(/[-_]/g, "x").slice(0, 32)}`;
+const maskedSecret = (secret: string) => `whsec_••••${secret.slice(-4)}`;
+/** https anywhere, or http on this computer only (to test with scripts/webhook-listener.mjs). */
+const endpointUrlOk = (url: string) => deliverableUrl(url)
+  && (/^https:\/\/[^\s/$.?#][^\s]{2,190}$/i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?(\/[^\s]{0,180})?$/i.test(url));
+
 const developerHub: ScreenDef = {
   id: "ZP-BRW-013", title: "Merchant Developer Hub & Reporting", area: "area.developers", scoped: true,
   generate: ({ now }) => MERCHANTS.flatMap((m, i) => [
@@ -652,20 +660,15 @@ const developerHub: ScreenDef = {
     { label: "Reports", value: String(rows.filter((r) => r.fields.kind === "Report").length) },
   ],
   actions: {
+    // Adds a payment_intent.succeeded sample to Developers → Events (ZP-STR-032), like Stripe's "Send test webhook".
     send_test: { label: "Send test event", from: ["ACTIVE", "FAILING"], to: "ACTIVE", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: false, quiet: true,
       guard: (r) => (r.fields.kind === "Webhook endpoint" ? null : "Only webhook endpoints receive test events."),
-      source: "Test event (TEST fixture): recorded as delivered; nothing is sent over the internet.",
-      // Adds the delivery to Developers → Events (ZP-STR-032), like Stripe's "Send test webhook".
-      emits: (r, { at, actor, seq }) => [{
-        screenId: "ZP-STR-032",
-        record: {
-          id: `evt_test_${r.id.slice(4)}_${seq("ZP-STR-032")}`, status: "DELIVERED", version: 1,
-          tenantId: r.tenantId, merchantId: r.merchantId, legalEntityId: r.legalEntityId, environment: "TEST",
-          fields: { merchant: r.fields.merchant ?? "", type: "payment_intent.succeeded", resource: "pi_test_webhook (sample)", delivered: "200 OK (TEST, not sent)", endpoint: r.fields.value ?? "" },
-          timeline: [{ at, event: `Test event recorded for ${String(r.fields.value ?? "endpoint")}; nothing sent over the internet`, actor }],
-          updatedAt: at,
-        },
-      }] },
+      source: "Test event (TEST): an endpoint you added gets a real signed POST (see Developers → Events for the answer); sample endpoints are only recorded.",
+      webhook: "test" },
+    roll_secret: { label: "Roll signing secret", from: ["ACTIVE", "FAILING"], to: "ACTIVE", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: true, quiet: true,
+      guard: (r) => (r.fields.kind === "Webhook endpoint" ? null : "Only webhook endpoints have a signing secret."),
+      source: "The old signing secret stops at once; password re-entry. The new whsec_ secret is shown once: your server checks the ZoikoPay-Signature header with it.",
+      effect: (f) => { const secret = newSigningSecret(); return { ...f, signingSecret: maskedSecret(secret), revealOnce: secret }; } },
     disable: { label: "Disable endpoint", from: ["ACTIVE", "FAILING"], to: "DISABLED", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: false, quiet: true,
       guard: (r) => (r.fields.kind === "Webhook endpoint" ? null : "Only webhook endpoints can be disabled here."), source: "Developer Hub (TEST fixture)" },
     enable: { label: "Enable endpoint", from: ["DISABLED"], to: "ACTIVE", deciders: ["MDEV", "MOWN", "MOPS"], separation: false, reasonRequired: false, stepUp: false, quiet: true,
@@ -673,18 +676,22 @@ const developerHub: ScreenDef = {
   },
   create: {
     label: "Add webhook endpoint", deciders: ["MDEV", "MOWN", "MOPS"],
-    source: "Webhook endpoint (TEST fixture): must be HTTPS; nothing is delivered over the internet.",
+    source: "Webhook endpoint (TEST): events are POSTed to it, signed with a whsec_ secret shown once. To test on this computer run `npm run webhooks:listen` in backend/ and use http://localhost:4242/webhooks.",
     fields: [
-      { key: "url", label: "Endpoint URL", type: "text", required: true, hint: "Must start with https://" },
+      { key: "url", label: "Endpoint URL", type: "text", required: true, hint: "https://…, or http://localhost:4242/webhooks to test on this computer" },
       { key: "name", label: "Description", type: "text", required: true },
       { key: "events", label: "Events to send", type: "select", required: true, options: ["payment.captured, payment.failed", "refund.succeeded", "All payment events"] },
     ],
-    check: ({ values }) => (/^https:\/\/[^\s/$.?#][^\s]{2,190}$/i.test(values.url ?? "") ? null : "The endpoint must be an https:// address."),
-    build: ({ values, merchant, seq }) => ({
-      id: `whe_${merchant.id.slice(4)}_n${seq}`, status: "ACTIVE", requested: false, event: "Endpoint added (HTTPS)",
-      fields: { kind: "Webhook endpoint", merchant: merchant.displayName, name: values.name ?? "", value: values.url ?? "",
-        scopes: (values.events ?? "").split(",").map((x) => x.trim()).filter(Boolean), expires: "—", apiVersion: "2026-11-01" },
-    }),
+    check: ({ values }) => (endpointUrlOk(values.url ?? "") ? null : "The endpoint must be an https:// address (or http://localhost for testing on this computer)."),
+    build: ({ values, merchant, seq }) => {
+      const secret = newSigningSecret();
+      return {
+        id: `whe_${merchant.id.slice(4)}_n${seq}`, status: "ACTIVE", requested: false, event: "Endpoint added; signing secret shown once",
+        fields: { kind: "Webhook endpoint", merchant: merchant.displayName, name: values.name ?? "", value: values.url ?? "",
+          scopes: (values.events ?? "").split(",").map((x) => x.trim()).filter(Boolean), expires: "—", apiVersion: "2026-11-01",
+          signingSecret: maskedSecret(secret), revealOnce: secret },
+      };
+    },
   },
 };
 

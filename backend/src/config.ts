@@ -25,6 +25,11 @@ export interface Config {
    * Always 0 in production.
    */
   soloApprovalLimitMinor: number;
+  /**
+   * TEST only, Stripe-like: events are really POSTed (signed) to webhook
+   * endpoints added in the console that have a signing secret. Always false in production.
+   */
+  webhookDelivery: boolean;
 }
 
 const schema = z.object({
@@ -43,6 +48,8 @@ const schema = z.object({
   TEST_STATE_FILE: z.string().min(1).optional(),
   /** TEST only: amount (whole units, e.g. 1000 = £1,000.00) a requester may approve alone. 0 turns it off. */
   SOLO_APPROVAL_LIMIT: z.string().regex(/^\d{1,9}$/, "SOLO_APPROVAL_LIMIT must be a whole number").default("1000"),
+  /** TEST only: "on" sends signed webhook events to endpoints added in the console; "off" only records them. */
+  WEBHOOK_DELIVERY: z.enum(["on", "off"]).default("on"),
 });
 
 export function parseGoServices(raw: string): { name: string; baseUrl: string }[] {
@@ -89,6 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     gatewayUrl: gatewayUrl.replace(/\/$/, ""),
     dataSource: e.DATA_SOURCE,
     soloApprovalLimitMinor: production ? 0 : Number(e.SOLO_APPROVAL_LIMIT) * 100,
+    webhookDelivery: !production && e.WEBHOOK_DELIVERY === "on",
     ...(!production && e.TEST_STATE_FILE !== "off" ? { testStateFile: e.TEST_STATE_FILE ?? ".data/test-state.json" } : {}),
   };
 }

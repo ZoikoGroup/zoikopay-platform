@@ -1,6 +1,6 @@
 import { BadgeCheck, ChevronDown, ChevronUp, Lock, Plus, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { STEPS, toggleSetupGuide } from "../components/SetupGuidePanel";
 import { useDismiss } from "../hooks/ui";
 import { useApi } from "../hooks/useApi";
@@ -136,11 +136,14 @@ const DEV_LINKS: { section: string; links: { label: string; to: string }[] }[] =
 
 /** Stripe's bottom "Developers" bar, for roles with the Developers area. */
 export function DeveloperBar() {
-  const { can } = useSession();
+  const { me, can } = useSession();
+  const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, open, () => setOpen(false));
-  if (!can("area.developers")) return null;
+  // The empty dashboard of a sandbox made at Register (OverviewPage) shows only the Setup guide.
+  const sandbox = useOnboarding(pathname === "/" && me?.environment === "TEST" && !!me.personas.includes("MOWN")).data?.sandbox;
+  if (!can("area.developers") || (pathname === "/" && sandbox)) return null;
   return (
     <div ref={ref} className="dev-bar">
       {open && (

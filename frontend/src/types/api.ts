@@ -521,6 +521,14 @@ export interface SetupAnswers {
 }
 export type SetupBody = Partial<Omit<SetupAnswers, "state">> & { complete?: true };
 
+/** TEST keys of a sandbox made at Register (dashboard API keys card). */
+export interface SandboxKeys {
+  publishable: string;
+  secretMasked: string;
+  /** Full secret to copy; absent after the key was rolled in Developers → API keys. */
+  secret?: string;
+}
+
 export interface OnboardingStatus {
   hasAccess: boolean;
   /** Registered here, but the sandbox could not be made yet: Try again is offered. */

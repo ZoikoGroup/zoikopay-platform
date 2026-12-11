@@ -114,7 +114,7 @@ export const LAYOUTS: Record<string, ScreenLayout> = {
     columns: [S("kind", "Kind"), S("merchant", "Merchant"), S("name", "Name"), S("value", "Value", "mono"), S("expires", "Expires", "mono")],
     sections: [
       { title: "Details", fields: [S("kind", "Kind"), S("merchant", "Merchant"), S("name", "Name"), S("value", "Value", "mono"), S("scopes", "Scopes / events / contents", "list"),
-        S("expires", "Expires", "mono"), S("apiVersion", "API version", "mono")] },
+        S("expires", "Expires", "mono"), S("apiVersion", "API version", "mono"), S("signingSecret", "Signing secret", "mono")] },
     ],
   },
   // Stripe-parity screens (ZP-COM-0nn). Without these the Customers & Billing tabs rendered nothing.

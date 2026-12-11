@@ -74,12 +74,18 @@ function exportCsv(screenId: string, columns: Column[], rows: RecordView[]) {
 function RevealOnceDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const copy = () => { void navigator.clipboard?.writeText(secret).then(() => setCopied(true)); };
+  const signing = secret.startsWith("whsec_");
   return (
-    <Dialog title="Copy your key now" description="This TEST key is shown only once. After you close this window only the last four characters are kept. If you lose it, roll the key."
+    <Dialog title={signing ? "Copy your signing secret now" : "Copy your key now"}
+      description={signing
+        ? "This TEST signing secret is shown only once. Your server uses it to check the ZoikoPay-Signature header on each webhook. If you lose it, roll the signing secret."
+        : "This TEST key is shown only once. After you close this window only the last four characters are kept. If you lose it, roll the key."}
       onClose={onClose}
-      footer={<><button className="btn" onClick={copy}>{copied ? "Copied" : "Copy key"}</button><button className="btn btn-primary" onClick={onClose}>I have saved it</button></>}>
+      footer={<><button className="btn" onClick={copy}>{copied ? "Copied" : signing ? "Copy secret" : "Copy key"}</button><button className="btn btn-primary" onClick={onClose}>I have saved it</button></>}>
       <code className="mono" style={{ display: "block", padding: "10px 12px", border: "1px solid var(--border, #ccc)", borderRadius: 6, wordBreak: "break-all", userSelect: "all" }}>{secret}</code>
-      <p className="subtle" style={{ fontSize: "var(--fs-xs)", marginTop: 10 }}>Fictional TEST key: it does not work against any real provider.</p>
+      <p className="subtle" style={{ fontSize: "var(--fs-xs)", marginTop: 10 }}>{signing
+        ? "TEST only. To try it on this computer: in backend/ run $env:WEBHOOK_SECRET=\"<this secret>\"; npm run webhooks:listen"
+        : "Fictional TEST key: it does not work against any real provider."}</p>
     </Dialog>
   );
 }

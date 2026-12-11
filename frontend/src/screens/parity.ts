@@ -304,7 +304,7 @@ export const MODULES: Record<string, ModuleDef> = Object.fromEntries([
     ] }),
   // Workbench
   M("ZP-STR-032", "Events", "event", "Every event sent to your webhook endpoints, with delivery status.",
-    [C("merchant", "Merchant"), C("type", "Event type", "mono"), C("resource", "Resource", "mono"), C("endpoint", "Endpoint", "mono"), C("delivered", "Delivery")]),
+    [C("merchant", "Merchant"), C("type", "Event type", "mono"), C("resource", "Resource", "mono"), C("endpoint", "Endpoint", "mono"), C("delivered", "Delivery"), C("attempts", "Attempts", "mono")]),
   M("ZP-STR-033", "Logs", "request log", "Calls to the TEST API (http://localhost:4000/v1) made with your keys: method, path, response code, key and error. Request bodies are never logged.",
     [C("merchant", "Merchant"), C("method", "Method", "mono"), C("path", "Path", "mono"), C("code", "Response", "mono"), C("key", "Key"), C("error", "Error")]),
   M("ZP-STR-034", "API Keys", "API key", "Keys your servers use to call the API. Demo keys only.",

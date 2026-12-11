@@ -1,4 +1,4 @@
-import { Activity, ArrowLeftRight, Copy, KeyRound, Lightbulb, PencilLine, X, ArrowRight, Banknote, BarChart3, CheckCircle2, CircleAlert, Clock3, Code2, CreditCard, FileCheck2, Globe2, Info, Layers3, ListChecks, PlusCircle, ShieldCheck, TriangleAlert, Undo2, Wallet, Webhook, Zap } from 'lucide-react';
+import { Activity, ArrowLeftRight, Copy, KeyRound, Lightbulb, Minus, PencilLine, X, ArrowRight, Banknote, BarChart3, CheckCircle2, CircleAlert, Clock3, Code2, CreditCard, FileCheck2, Globe2, Info, Layers3, ListChecks, PlusCircle, ShieldCheck, TriangleAlert, Undo2, Wallet, Webhook, Zap } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Card } from '../components/Card';
@@ -10,11 +10,12 @@ import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../
 import { showToast } from '../components/LocalDrafts';
 import { StatusBadge } from '../components/StatusBadge';
 import { useApi } from '../hooks/useApi';
+import { useOnboarding } from '../hooks/useOnboarding';
 import { useSession } from '../hooks/useSession';
 import dots from '../assets/world-dots.svg';
 import { api } from '../services/api';
 import { formatCount, formatDay, formatMoney, formatRelative, humanize, percentChange, percentChangeMinor } from '../services/format';
-import type { ActivityResponse, Kpi, Period, Permission, RecordView } from '../types/api';
+import type { ActivityResponse, Kpi, Period, Permission, RecordView, SandboxKeys } from '../types/api';
 
 type Glyph = typeof Activity;
 function ReadMore({ to, children = 'View all' }: { to: string; children?: ReactNode }) {
@@ -78,6 +79,7 @@ const WIDGETS = [
 type WidgetKey = (typeof WIDGETS)[number]['key'];
 const HIDDEN_KEY = 'zp.console.overviewHidden';
 const TIPS_KEY = 'zp.console.dismissedTips';
+const TIPS_MIN_KEY = 'zp.console.recommendationsMin';
 function readList(key: string): string[] {
   try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; }
 }
@@ -106,12 +108,33 @@ function ApiKeysCard({ rows, error }: { rows?: RecordView[]; error: boolean }) {
   </Card>;
 }
 
-function Recommendations() {
+/** Stripe home "API keys" for a sandbox made at Register: shown masked, copied in full (TEST keys only). */
+function SandboxKeysCard({ keys, error }: { keys?: SandboxKeys; error: boolean }) {
+  const short = (token: string) => token.includes('•') ? token : token.replace(/^(pk_test_|sk_test_).*(.{4})$/, '$1…$2');
+  const copy = (label: string, value: string) => { void navigator.clipboard?.writeText(value).then(() => showToast(label + ' copied')); };
+  const row = (label: string, shown: string, full?: string) => <div className="key-row"><span><strong>{label}</strong></span><span className="mono">{short(shown)}</span>
+    {full ? <button className="icon-btn" aria-label={'Copy ' + label.toLowerCase()} title="Copy" onClick={() => copy(label, full)}><Copy size={14} /></button> : <span className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>Rolled</span>}</div>;
+  return <Card title={<span className="row"><KeyRound size={16} />API keys</span>} actions={<ReadMore to="/workbench?screen=ZP-STR-034">Go to API keys</ReadMore>}>
+    <p className="cc-panel-note">Set up integrations with secret and publishable keys.</p>
+    {error ? <p className="cc-panel-note">API keys could not be loaded.</p> : !keys ? <Skeleton height={60} /> : <div>{row('Secret key', keys.secretMasked, keys.secret)}{row('Publishable key', keys.publishable, keys.publishable)}</div>}
+  </Card>;
+}
+
+/** `minimisable`: a "—" button folds the card into a pill, like the Setup guide (sandbox dashboard). */
+function Recommendations({ minimisable = false }: { minimisable?: boolean }) {
   const { can } = useSession();
   const [dismissed, setDismissed] = useState<string[]>(() => readList(TIPS_KEY));
+  const [minimised, setMinimised] = useState(() => minimisable && readList(TIPS_MIN_KEY).includes('min'));
   const tips = TIPS.filter((tip) => can(tip.permission) && !dismissed.includes(tip.key));
   const dismiss = (key: string) => setDismissed((old) => { const next = [...old, key]; saveList(TIPS_KEY, next); return next; });
-  return <Card title={<span className="row"><Lightbulb size={16} />Recommendations</span>}>
+  const fold = (min: boolean) => { setMinimised(min); saveList(TIPS_MIN_KEY, min ? ['min'] : []); };
+  if (minimised) {
+    return <button type="button" className="zp-guide-pill cc-rec-pill" onClick={() => fold(false)}>
+      <Lightbulb size={16} aria-hidden="true" />Recommendations <span className="zp-guide-pill-count">{Math.min(tips.length, 3)}</span>
+    </button>;
+  }
+  return <Card title={<span className="row"><Lightbulb size={16} />Recommendations</span>}
+    actions={minimisable ? <button type="button" className="icon-btn" aria-label="Minimise recommendations" onClick={() => fold(true)}><Minus size={16} aria-hidden="true" /></button> : undefined}>
     {!tips.length ? <p className="cc-panel-note">You are all caught up.</p> : <ul className="dash-list">{tips.slice(0, 3).map((tip) => <li key={tip.key}><span><strong>{tip.title}</strong><small>{tip.text}</small><ReadMore to={tip.to}>{tip.label}</ReadMore></span><button className="icon-btn" aria-label={'Dismiss: ' + tip.title} onClick={() => dismiss(tip.key)}><X size={14} /></button></li>)}</ul>}
   </Card>;
 }
@@ -145,7 +168,18 @@ export function OverviewPage() {
   const [editing, setEditing] = useState(false);
   const show = (widget: WidgetKey) => !hidden.includes(widget);
   const toggleWidget = (widget: WidgetKey) => setHidden((old) => { const next = old.includes(widget) ? old.filter((w) => w !== widget) : [...old, widget]; saveList(HIDDEN_KEY, next); return next; });
+  // A sandbox made at Register starts with an empty dashboard, like a new Stripe account; the Setup guide (AppShell) stays.
+  const onboarding = useOnboarding(me?.environment === 'TEST' && !!me.personas.includes('MOWN'));
+  // After the email is verified the sandbox shows Recommendations and its API keys, like Stripe's home page.
+  const keysReady = !!onboarding.data?.sandbox && onboarding.data.emailVerified;
+  const sandboxKeys = useApi(keysReady ? (signal) => api.sandboxKeys(signal) : null, 'sandbox-keys-' + String(keysReady));
   if (!me) return null;
+  if (onboarding.data?.sandbox) {
+    return <div className="command-center">
+      {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
+      {keysReady && <div className="cc-sandbox-side"><Recommendations minimisable /><SandboxKeysCard keys={sandboxKeys.data} error={!!sandboxKeys.error} /></div>}
+    </div>;
+  }
   const metrics = Object.fromEntries((kpis.data?.kpis ?? []).map((item) => [item.key, item]));
   const count = activity.data?.buckets.reduce((total, bucket) => total + bucket.count, 0);
   const sample = payments.data?.items ?? [];
