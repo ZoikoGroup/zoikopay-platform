@@ -3,7 +3,7 @@ import type {
   AuditResponse, Notification, RecordView, SandboxIntent, ScreenList, SearchHit,
   ActivityResponse, Environment, KpiResponse, Me, Page, Payment, PaymentDetail, Period, RecentActivityItem, ScopeOptions,
   SystemHealth, PlatformSummary, XaList, XaGrant, XaOptions, XaPayment, AccessMembers, AccessMember, AccessOptions, AccessRequestBody,
-  CreatedSandbox, OnboardingStatus, SetupAnswers, SetupBody, VerificationBody, VerificationSummary,
+  CreatedSandbox, OnboardingStatus, SandboxKeys, SetupAnswers, SetupBody, VerificationBody, VerificationSummary,
 } from "../types/api";
 import { http, qs, request } from "./http";
 
