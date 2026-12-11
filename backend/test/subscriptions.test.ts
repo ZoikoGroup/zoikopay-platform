@@ -1,9 +1,10 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp, ORIGIN } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Row = { id: string; status: string; version: number; merchantId?: string; fields: Record<string, unknown> };
-const M = "mer_northwind_uk";
+const M = FIXTURE_IDS.merchants.northwindUk;
 const SUBS = "ZP-COM-004";
 
 describe("Subscriptions (TEST)", () => {

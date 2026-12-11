@@ -66,7 +66,7 @@ function XaActionDialog({ grant, action, onClose, onDone }: { grant: XaGrant; ac
     }
   };
 
-  if (reauth) return <ReauthDialog onClose={() => setReauth(false)} onDone={() => setReauth(false)} />;
+  if (reauth) return <ReauthDialog onClose={() => setReauth(false)} />;
 
   return (
     <Dialog
@@ -77,7 +77,7 @@ function XaActionDialog({ grant, action, onClose, onDone }: { grant: XaGrant; ac
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
           {needsStepUp && !blockedOnPhone ? (
-            <button className="btn btn-primary" onClick={() => setReauth(true)} data-autofocus><KeyRound size={14} aria-hidden="true" /> Confirm password to continue</button>
+            <button className="btn btn-primary" onClick={() => setReauth(true)} data-autofocus><KeyRound size={14} aria-hidden="true" /> Confirm it's you to continue</button>
           ) : (
             <button className="btn btn-primary" disabled={blockedOnPhone || !confirmed || !reasonOk || busy} onClick={submit} data-autofocus>
               {busy ? "Submitting…" : action.label}

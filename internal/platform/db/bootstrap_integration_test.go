@@ -14,7 +14,7 @@ import (
 	"github.com/zoiko/zoikopay/internal/platform/health"
 )
 
-var runtimeRoles = []string{"zp_gateway", "zp_execution", "zp_finance", "zp_governance", "zp_relay"}
+var runtimeRoles = []string{"zp_gateway", "zp_execution", "zp_finance", "zp_governance", "zp_relay", "zp_audit"}
 
 // TestBootstrapRoleModel proves the preconditions rule 8 depends on: runtime
 // roles cannot bypass RLS, are not superusers and cannot run DDL.
@@ -60,6 +60,30 @@ func TestBootstrapRoleModel(t *testing.T) {
 			}
 		})
 	}
+
+	// The TEST sandbox provisioner (OPEN_QUESTIONS Q42) owns one function and
+	// nothing else, and nobody can connect as it.
+	t.Run("sandbox provisioner cannot log in or bypass anything", func(t *testing.T) {
+		var canLogin, isSuper, bypassRLS, createRole, createDB bool
+		err := super.QueryRow(ctx,
+			`SELECT rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = 'zp_sandbox_provisioner'`).
+			Scan(&canLogin, &isSuper, &bypassRLS, &createRole, &createDB)
+		if err != nil {
+			t.Fatalf("lookup zp_sandbox_provisioner: %v", err)
+		}
+		if canLogin || isSuper || bypassRLS || createRole || createDB {
+			t.Fatalf("zp_sandbox_provisioner: login=%v superuser=%v bypassrls=%v createrole=%v createdb=%v; all must be false",
+				canLogin, isSuper, bypassRLS, createRole, createDB)
+		}
+		var inherits bool
+		if err := super.QueryRow(ctx, `SELECT inherit_option FROM pg_auth_members
+			WHERE roleid = 'zp_sandbox_provisioner'::regrole AND member = 'zp_migrator'::regrole`).Scan(&inherits); err != nil {
+			t.Fatalf("migrator membership: %v", err)
+		}
+		if inherits {
+			t.Fatal("zp_migrator must not inherit zp_sandbox_provisioner's rights")
+		}
+	})
 
 	for _, role := range runtimeRoles {
 		t.Run("runtime role cannot run DDL/"+role, func(t *testing.T) {

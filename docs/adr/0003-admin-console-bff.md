@@ -18,11 +18,10 @@ console only. It is not a bounded context and owns no business data.
 
 It may:
 - verify sign-in against Zoiko iD (Keycloak locally) and hold tokens
-  server-side (the browser only ever has an HttpOnly session cookie). The
-  console has its own sign-in form, so the BFF uses the OAuth password grant
-  with a confidential client. OAuth 2.1 discourages that grant because the app
-  sees the password; the redirect (authorization code + PKCE) flow is the
-  safer option if a separate sign-in page is acceptable;
+  server-side (the browser only ever has an HttpOnly session cookie). Sign-in
+  uses Zoiko iD's own page with the authorization-code flow and PKCE; the BFF
+  never sees a password. **Amended by [ADR 0008](0008-one-sign-in-page.md)**
+  (2026-12-10), which replaced the console's own form and the password grant;
 - decide and enforce console authorization: persona → permissions, plus
   tenant, legal-entity, merchant and environment scope on every record;
 - record audit evidence for console actions;
@@ -38,8 +37,14 @@ It must not:
 The Go APIs do not exist yet, so the BFF currently:
 - serves deterministic development fixtures for **TEST only**, always labelled
   `source: "fixture"`, and refuses LIVE with `503 LIVE_DATA_UNAVAILABLE`;
-- keeps memberships and the audit chain in memory. These move to
-  BC-01/BC-02 and the governance evidence store.
+- keeps the console audit chain in memory. It moves to the governance
+  evidence store.
+
+Memberships are no longer in memory (2026-11-26, OPEN_QUESTIONS Q39): roles
+and scope come only from BC-01's `merchant.memberships`, read on every request
+through the gateway's `GET /v1/principal` with the user's own access token.
+Platform staff hold no grant there yet, so they have no access, and role
+administration on the Access screen is refused until Go provides it.
 
 The console has a sign-in page, the Overview dashboard, the 12 Business
 Requirements §07 side-rail areas, and three areas outside §07 (Access,

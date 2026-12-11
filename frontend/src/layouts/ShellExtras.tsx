@@ -1,44 +1,67 @@
-import { ChevronDown, ChevronUp, CircleCheck, Circle, Plus, SquareTerminal } from "lucide-react";
+import { BadgeCheck, ChevronDown, ChevronUp, Lock, Plus, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
+import { STEPS, toggleSetupGuide } from "../components/SetupGuidePanel";
 import { useDismiss } from "../hooks/ui";
 import { useApi } from "../hooks/useApi";
+import { useOnboarding } from "../hooks/useOnboarding";
 import { api } from "../services/api";
 import { useSession } from "../hooks/useSession";
-import type { Permission } from "../types/api";
+import type { OnboardingStatus, Permission } from "../types/api";
 
-/** Stripe-style strip across the top while the workspace is in TEST (sandbox). */
+/**
+ * The navy strip across the top while the workspace is in TEST (sandbox).
+ * An owner of a sandbox made at Register sees the business name from the
+ * setup wizard and "Verify your business" at its right; that opens once the
+ * email is verified (OPEN_QUESTIONS Q42).
+ */
 export function SandboxBanner() {
   const { me } = useSession();
   if (me?.environment !== "TEST") return null;
   return (
     <div className="sandbox-strip" role="note">
       <strong>Sandbox</strong>
-      <span>You're testing in a sandbox. Changes you make here don't affect real customers or payments.</span>
+      {me.personas.includes("MOWN") ? <OwnerStrip /> : <StripText />}
     </div>
   );
 }
 
-// --------------------------------------------------------------- Setup guide
-interface Step { key: string; label: string; to: string; permission: Permission }
-const STEPS: Step[] = [
-  { key: "details", label: "Add your contact details", to: "/settings", permission: "overview.view" },
-  { key: "bank", label: "Link a bank account", to: "/treasury?screen=ZP-STR-027&create=1", permission: "area.finance" },
-  { key: "apikey", label: "Create an API key", to: "/workbench?screen=ZP-STR-034&create=1", permission: "area.developers" },
-  { key: "webhook", label: "Add a webhook endpoint", to: "/developers?screen=ZP-BRW-013&create=1", permission: "area.developers" },
-  { key: "product", label: "Create your first product", to: "/commerce?screen=ZP-COM-002&create=1", permission: "area.payment_operations" },
-  { key: "payment", label: "Try a test payment", to: "/payments?screen=ZP-BRW-004", permission: "area.payment_operations" },
-];
-const GUIDE_KEY = "zp.console.setupGuide";
-function readDone(): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(GUIDE_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
+const StripText = () => <span>You're testing in a sandbox. Changes you make here don't affect real customers or payments.</span>;
+
+function OwnerStrip() {
+  const o = useOnboarding().data;
+  const name = o?.sandbox ? o.setup?.businessName : undefined;
+  return (
+    <>
+      {name && <span className="zp-strip-name">{name}</span>}
+      <StripText />
+      {o?.sandbox && <VerifyBusinessAction o={o} />}
+    </>
+  );
 }
 
+function VerifyBusinessAction({ o }: { o: OnboardingStatus }) {
+  if (o.verification) {
+    return <span className="zp-strip-action" data-state="done"><BadgeCheck size={14} aria-hidden="true" />Business details submitted (TEST)</span>;
+  }
+  if (!o.emailVerified) {
+    return (
+      <span className="zp-strip-action">
+        <span role="link" aria-disabled="true" className="zp-strip-button" aria-describedby="zp-strip-locked">
+          <Lock size={13} aria-hidden="true" />Verify your business
+        </span>
+        <span id="zp-strip-locked" className="zp-strip-hint">Verify your email first</span>
+      </span>
+    );
+  }
+  return (
+    <span className="zp-strip-action">
+      <Link className="zp-strip-button" to="/verify"><ShieldCheck size={13} aria-hidden="true" />Verify your business</Link>
+    </span>
+  );
+}
+
+// --------------------------------------------------------------- Setup guide
 function Ring({ done, total }: { done: number; total: number }) {
   const c = 2 * Math.PI * 7;
   return (
@@ -49,49 +72,17 @@ function Ring({ done, total }: { done: number; total: number }) {
   );
 }
 
-/** Setup guide: a checklist of first steps. Progress is remembered in this browser. */
+/** The header's Setup guide button: opens or minimises the floating Setup guide (SetupGuidePanel). */
 export function SetupGuide() {
   const { can } = useSession();
-  const [open, setOpen] = useState(false);
-  const [manual, setDone] = useState<string[]>(readDone);
-  // Steps the server sees you have already done (your own successful actions).
-  const progress = useApi((signal) => api.setupProgress(signal), 'setup-progress-' + String(open));
-  const done = [...new Set([...manual, ...Object.entries(progress.data ?? {}).filter(([, v]) => v).map(([k]) => k)])];
-  const ref = useRef<HTMLDivElement>(null);
-  useDismiss(ref, open, () => setOpen(false));
+  const progress = useApi((signal) => api.setupProgress(signal), "setup-progress-button");
   const steps = STEPS.filter((s) => can(s.permission));
   if (!steps.length) return null;
-  const finished = steps.filter((s) => done.includes(s.key)).length;
-  const toggle = (key: string) => setDone((old) => {
-    const next = old.includes(key) ? old.filter((k) => k !== key) : [...old, key];
-    try { localStorage.setItem(GUIDE_KEY, JSON.stringify(next)); } catch { /* convenience only */ }
-    return next;
-  });
+  const finished = steps.filter((s) => progress.data?.[s.key] === true).length;
   return (
-    <div ref={ref} style={{ position: "relative" }} className="hide-phone">
-      <button className="btn btn-sm setup-guide-btn" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>
-        Setup guide <Ring done={finished} total={steps.length} />
-      </button>
-      {open && (
-        <div className="popover setup-guide" role="dialog" aria-label="Setup guide">
-          <div className="popover-head"><strong>Setup guide</strong><span className="subtle">{finished} of {steps.length} done</span></div>
-          <ul className="setup-steps">
-            {steps.map((s) => {
-              const isDone = done.includes(s.key);
-              return (
-                <li key={s.key} data-done={isDone}>
-                  <button className="icon-btn" onClick={() => toggle(s.key)} aria-pressed={isDone} aria-label={`Mark “${s.label}” as ${isDone ? "not done" : "done"}`}>
-                    {isDone ? <CircleCheck size={17} /> : <Circle size={17} />}
-                  </button>
-                  <Link to={s.to} onClick={() => setOpen(false)}>{s.label}</Link>
-                </li>
-              );
-            })}
-          </ul>
-          <Link className="setup-guide-more" to="/?view=guide" onClick={() => setOpen(false)}>Full test walkthrough (every step, every login) →</Link>
-        </div>
-      )}
-    </div>
+    <button type="button" className="btn btn-sm setup-guide-btn hide-phone" onClick={toggleSetupGuide}>
+      Setup guide <Ring done={finished} total={steps.length} />
+    </button>
   );
 }
 

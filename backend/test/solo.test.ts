@@ -1,7 +1,8 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stepUp } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Row = { id: string; status: string; version: number; fields: Record<string, unknown>; actions: { name: string; allowed: boolean }[] };
 type Pay = { id: string; merchantId: string; amountMinor: string; status: string; currency: string };
@@ -13,8 +14,8 @@ function setup() {
     request(t.app).post(`/api/v1/screens/${screen}/records`).set("Cookie", cookie).set("Origin", ORIGIN).send(body);
   const signedIn = async (username: string) => {
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username, password: PASSWORD });
-    expect((await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD })).status).toBe(200);
+    await signIn(agent, username);
+    expect((await stepUp(agent, username)).headers.location).toBe("/");
     return agent;
   };
   return { ...t, create, signedIn };
@@ -27,7 +28,7 @@ describe("single-person limit (TEST, Stripe-like)", () => {
     const approve = (r: Row) => a.post(`/api/v1/screens/ZP-STR-010/records/${r.id}/actions/approve`).set("Origin", ORIGIN).send({ version: r.version });
 
     const small = (await a.post("/api/v1/screens/ZP-STR-010/records").set("Origin", ORIGIN)
-      .send({ merchantId: "mer_northwind_uk", values: { amount: "1000.00", source: "Bank transfer (TEST)" } })).body.data as Row;
+      .send({ merchantId: FIXTURE_IDS.merchants.northwindUk, values: { amount: "1000.00", source: "Bank transfer (TEST)" } })).body.data as Row;
     expect(small.actions.find((x) => x.name === "approve")?.allowed).toBe(true);
     const done = await approve(small);
     expect(done.status).toBe(200);
@@ -35,7 +36,7 @@ describe("single-person limit (TEST, Stripe-like)", () => {
     expect(t.services.audit.list({ action: "screen.ZP-STR-010.approve", outcome: "SUCCEEDED" })[0]?.detail).toMatchObject({ solo: true });
 
     const large = (await a.post("/api/v1/screens/ZP-STR-010/records").set("Origin", ORIGIN)
-      .send({ merchantId: "mer_northwind_uk", values: { amount: "1000.01", source: "Bank transfer (TEST)" } })).body.data as Row;
+      .send({ merchantId: FIXTURE_IDS.merchants.northwindUk, values: { amount: "1000.01", source: "Bank transfer (TEST)" } })).body.data as Row;
     expect((await approve(large)).body.code).toBe("SELF_APPROVAL_PROHIBITED");
   });
 
@@ -69,14 +70,15 @@ describe("single-person limit (TEST, Stripe-like)", () => {
     const t = setup();
     const a = await t.signedIn("fin.controller.a");
     const linked = (await a.post("/api/v1/screens/ZP-STR-027/records").set("Origin", ORIGIN)
-      .send({ merchantId: "mer_northwind_uk", values: { institution: "Test Bank", last4: "1234" } })).body.data as Row;
+      .send({ merchantId: FIXTURE_IDS.merchants.northwindUk, values: { institution: "Test Bank", last4: "1234" } })).body.data as Row;
     const res = await a.post(`/api/v1/screens/ZP-STR-027/records/${linked.id}/actions/verify`).set("Origin", ORIGIN).send({ version: linked.version });
     expect(res.body.code).toBe("SELF_APPROVAL_PROHIBITED");
   });
 
   it("is never on in production", () => {
-    const base = { OIDC_ISSUER: "http://idp.test/realms/z", OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: "s", SESSION_SECRET: "x".repeat(40), ACCOUNT_ADMIN_CLIENT_SECRET: "real-secret" };
+    const base = { OIDC_ISSUER: "http://idp.test/realms/z", OIDC_CLIENT_ID: "c", OIDC_CLIENT_SECRET: "s", SESSION_SECRET: "x".repeat(40) };
     expect(loadConfig({ ...base, NODE_ENV: "development" }).soloApprovalLimitMinor).toBe(100_000);
-    expect(loadConfig({ ...base, NODE_ENV: "production", SOLO_APPROVAL_LIMIT: "5000" }).soloApprovalLimitMinor).toBe(0);
+    // Production also requires an https gateway address (Q39).
+    expect(loadConfig({ ...base, NODE_ENV: "production", GATEWAY_URL: "https://gateway.test", SOLO_APPROVAL_LIMIT: "5000" }).soloApprovalLimitMinor).toBe(0);
   });
 });

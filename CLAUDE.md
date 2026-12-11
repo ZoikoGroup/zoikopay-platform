@@ -47,9 +47,17 @@ IDs to files with `docs/spec/INDEX.md` and cite specs by ID (e.g. "06-01").
 ## Admin console (`frontend/`, `backend/`)
 
 - Two Node.js servers: `frontend/` (React + Vite, 5173) and `backend/` (Express BFF, 4000). ADR 0003.
-- Scope: a sign-in page (own form; backend checks the password with Keycloak), the Overview dashboard, the 12
+- Scope: one sign-in page for everyone (Keycloak login theme in `deploy/compose/keycloak/themes/zoikopay`, code flow +
+  PKCE; the console never sees a password; ADR 0008, Q41), the Overview dashboard, the 12
   §07 side-rail areas, plus Access, Exceptional access and Super Admin (OPEN_QUESTIONS Q18). Decisions on those
   screens act on in-memory TEST fixtures only; nothing moves money or reaches a PSP (ADR 0003).
+- Register (email, full name, country) lands on the TEST dashboard: the BFF creates the person's one TEST sandbox (new
+  TEST tenant and DRAFT merchant, person as owner) right away through `POST /v1/test_sandboxes`, no email verification
+  needed; a setup wizard over the dashboard then only saves answers (`PATCH /api/v1/onboarding/setup`, Q42 42.16); staff and invitees who only sign in keep "no access". `zp_sandbox_provisioner` and
+  `merchant.zp_provision_test_sandbox` do the write. Gateway needs `ZP_SANDBOX_GRANT_TTL` and `ZP_SANDBOX_DAILY_LIMIT`
+  (no defaults). Verify email/change email are Keycloak AIAs (`/auth/verify-email`, `/auth/change-email`). "Verify your
+  business" is locked until the email is verified and is a TEST form only, no KYB; LIVE stays refused (Q42, pending
+  lead review). Keycloak email uses Mailpit unless `ZP_SMTP_*` are set in the git-ignored `deploy/compose/.env`.
 - Super Admin has no Overview: they land on the Super Admin page (health, counts, redacted tenant metadata; 03-05 §10.1, Q24).
 - The BFF holds no payment/ledger logic. Fixtures are TEST-only and labelled `source: "fixture"`.
 - Authorization lives in `backend/src/authorization/` and is enforced server-side on every route and record.

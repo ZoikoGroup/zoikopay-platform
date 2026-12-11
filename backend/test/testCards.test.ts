@@ -1,8 +1,9 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp, ORIGIN } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
-const M = "mer_northwind_uk";
+const M = FIXTURE_IDS.merchants.northwindUk;
 
 function setup() {
   const t = makeTestApp();

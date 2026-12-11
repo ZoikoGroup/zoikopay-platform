@@ -1,5 +1,6 @@
 import { KeyRound } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { useLocation } from "react-router";
 import { PHONE_QUERY, useMediaQuery, useNow } from "../hooks/ui";
 import { useSession } from "../hooks/useSession";
 import { api } from "../services/api";
@@ -8,46 +9,27 @@ import { ApiError } from "../services/http";
 import type { ActionView, RecordView } from "../types/api";
 import { Dialog } from "./Overlay";
 
-/** Step-up: re-enter your password; sensitive actions are then allowed for 5 minutes. */
-export function ReauthDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const { me, refresh } = useSession();
-  const [password, setPassword] = useState("");
+/**
+ * Step-up (02-02 §2.4): Zoiko iD asks for the password again on its own page
+ * (ADR 0008, Q41), then brings the user back to this page. Sensitive actions
+ * are then allowed for 5 minutes. The console never sees the password.
+ */
+export function ReauthDialog({ onClose }: { onClose: () => void }) {
+  const location = useLocation();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api.reauth(password);
-      refresh();
-      onDone();
-    } catch (err) {
-      setError(err instanceof ApiError && err.code === "RATE_LIMITED" ? "Too many attempts. Wait a minute." : "Incorrect password.");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <Dialog
-      title="Confirm your password"
-      description="This action changes money or access. Re-enter your password to continue; it stays valid for 5 minutes."
+      title="Confirm it's you"
+      description="This action changes money or access. Zoiko iD will ask for your password again, then bring you back here to start the action again. The confirmation lasts 5 minutes."
       onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="reauth-form" disabled={busy || !password}>{busy ? "Checking…" : "Confirm"}</button></>}
-    >
-      <form id="reauth-form" className="stack" onSubmit={submit}>
-        <div className="field">
-          <label htmlFor="reauth-user">Username</label>
-          <input id="reauth-user" className="input" value={me?.username ?? ""} readOnly autoComplete="username" />
-        </div>
-        <div className="field" data-invalid={!!error}>
-          <label htmlFor="reauth-password">Password</label>
-          <input id="reauth-password" className="input" type="password" autoComplete="current-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} data-autofocus />
-          {error && <span className="field-error" role="alert">{error}</span>}
-        </div>
-      </form>
-    </Dialog>
+      footer={
+        <form method="post" action="/auth/reauth" className="row" style={{ gap: 8, justifyContent: "flex-end", width: "100%" }} onSubmit={() => setBusy(true)}>
+          <input type="hidden" name="return_to" value={location.pathname + location.search} />
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy} data-autofocus><KeyRound size={14} aria-hidden="true" /> Continue to Zoiko iD</button>
+        </form>
+      }
+    />
   );
 }
 
@@ -87,7 +69,7 @@ export function ActionDialog({ screenId, record, action, onClose, onDone }: {
     }
   };
 
-  if (reauth) return <ReauthDialog onClose={() => setReauth(false)} onDone={() => setReauth(false)} />;
+  if (reauth) return <ReauthDialog onClose={() => setReauth(false)} />;
 
   return (
     <Dialog
@@ -98,7 +80,7 @@ export function ActionDialog({ screenId, record, action, onClose, onDone }: {
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
           {needsStepUp && !blockedOnPhone ? (
-            <button className="btn btn-primary" onClick={() => setReauth(true)} data-autofocus><KeyRound size={14} aria-hidden="true" /> Confirm password to continue</button>
+            <button className="btn btn-primary" onClick={() => setReauth(true)} data-autofocus><KeyRound size={14} aria-hidden="true" /> Confirm it's you to continue</button>
           ) : (
             <button className="btn btn-primary" disabled={blockedOnPhone || !confirmed || !reasonOk || busy} onClick={submit} data-autofocus>
               {busy ? "Submitting…" : action.label}
@@ -114,7 +96,7 @@ export function ActionDialog({ screenId, record, action, onClose, onDone }: {
       ) : (
         <>
           {action.stepUp && stepUpValid && me?.stepUpValidUntil && (
-            <div className="banner" role="note"><KeyRound size={16} aria-hidden="true" /><span>Password confirmed until {formatTime(me.stepUpValidUntil)}.</span></div>
+            <div className="banner" role="note"><KeyRound size={16} aria-hidden="true" /><span>Identity confirmed until {formatTime(me.stepUpValidUntil)}.</span></div>
           )}
           {action.reasonRequired && (
             <div className="field" data-invalid={reason.length > 0 && !reasonOk}>

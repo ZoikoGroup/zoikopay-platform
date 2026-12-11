@@ -1,10 +1,9 @@
 import type { Config } from "../config.js";
-import { ssoController } from "../controllers/ssoController.js";
-import { Router } from "express";
+import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { apiController } from "../controllers/apiController.js";
 import { authController } from "../controllers/authController.js";
-import type { AccountAdmin } from "../integrations/accounts.js";
+import { onboardingController } from "../controllers/onboardingController.js";
 import type { IdentityProvider } from "../integrations/oidc.js";
 import { authenticate, requireAny } from "../middleware/auth.js";
 import type { Services } from "../services/context.js";
@@ -16,20 +15,28 @@ const limiterProblem = {
   title: "Too many requests", status: 429, code: "RATE_LIMITED", detail: "Slow down and retry shortly.",
 };
 
-export function authRoutes(s: Services, idp: IdentityProvider, accounts: AccountAdmin, config: Config): Router {
+/**
+ * One sign-in page for everyone (ADR 0008, Q41). These routes only redirect to
+ * Zoiko iD and back; passwords are typed on Zoiko iD's page, never here.
+ * Password guessing is limited by Zoiko iD's brute-force protection; these
+ * limits stop the console being used to flood it with attempts.
+ */
+export function authRoutes(s: Services, idp: IdentityProvider, config: Config): Router {
   const r = Router();
-  const c = authController(s, idp, accounts);
-  const sso = ssoController(config, idp, s);
-  // Slows password guessing: 10 password checks per minute per client IP.
-  r.use(["/login", "/reauth", "/register", "/change-password", "/sso"], rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
-    handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } }));
-  r.get('/providers', sso.providers);
-  r.post('/sso/:provider', sso.start);
-  r.get('/sso/callback', sso.callback);
-  r.post("/login", c.login);
-  r.post("/reauth", c.reauth);
+  const c = authController(s, idp, config);
+  const limit = () => rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false,
+    handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } });
+  r.use(["/signin", "/register", "/reauth", "/password", "/verify-email", "/change-email"], limit());
+  r.use("/callback", limit());
+  // Step-up posts a plain HTML form (return_to) so the browser follows the redirect.
+  r.use(express.urlencoded({ extended: false, limit: "2kb", parameterLimit: 5 }));
+  r.post("/signin", c.signIn);
   r.post("/register", c.register);
-  r.post("/change-password", c.changePassword);
+  r.post("/reauth", c.reauth);
+  r.post("/password", c.changePassword);
+  r.post("/verify-email", c.verifyEmail);
+  r.post("/change-email", c.changeEmail);
+  r.get("/callback", c.callback);
   r.post("/logout", c.logout);
   return r;
 }
@@ -39,9 +46,9 @@ export function authRoutes(s: Services, idp: IdentityProvider, accounts: Account
  * route declares the permission it needs. Services then apply object-level
  * scope checks; the route guard alone is never the whole decision.
  */
-export function apiRoutes(s: Services, health: HealthMonitor, accounts: AccountAdmin): Router {
+export function apiRoutes(s: Services, health: HealthMonitor): Router {
   const r = Router();
-  const c = apiController(s, health, new NotificationService(), new SandboxService(), accounts);
+  const c = apiController(s, health, new NotificationService(), new SandboxService());
   const can = (...p: Parameters<typeof requireAny>[1][]) => requireAny(s, ...p);
 
   r.use(rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: "draft-8", legacyHeaders: false,
@@ -82,9 +89,23 @@ export function apiRoutes(s: Services, health: HealthMonitor, accounts: AccountA
   r.put("/preferences/:section", c.setPreferences);
   r.get("/setup-progress", c.setupProgress);
   r.post("/notifications/:id/read", c.markNotificationRead);
+
+  // Instant TEST sandbox (OPEN_QUESTIONS Q42): made at Register; this route is
+  // the Try again after that failed. Open to any signed-in person (a new
+  // account has no permissions yet); the service refuses anyone who has access
+  // or did not register here. The gateway and database enforce TEST only, one
+  // per person and the daily cap. Every attempt counts against a per-person limit.
+  const o = onboardingController(s);
+  r.get("/onboarding", o.status);
+  r.post("/onboarding/sandbox", rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
+    keyGenerator: (req) => `sandbox:${req.session.user?.sub ?? "none"}`,
+    handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } }), o.createSandbox);
+  r.patch("/onboarding/setup", can("overview.view"), o.saveSetup);
+  r.post("/onboarding/verification", can("overview.view"), o.submitVerification);
   r.get("/audit", can("area.audits"), c.audit);
 
-  // Access: role and delegation administration (02-02 ZP-PER-WF-002).
+  // Access: role and delegation administration (02-02 ZP-PER-WF-002). Refused
+  // after the area check until Go has grant administration (Q39).
   r.get("/access/members", can("area.access"), c.accessMembers);
   r.get("/access/members/:sub", can("area.access"), c.accessMember);
   r.get("/access/options", can("area.access"), c.accessOptions);

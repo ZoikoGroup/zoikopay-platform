@@ -1,10 +1,63 @@
 {
   "realm": "zoikopay",
-  "displayName": "ZoikoPay local (Zoiko iD stand-in)",
+  "displayName": "Zoiko Pay",
   "enabled": true,
   "sslRequired": "external",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
   "accessTokenLifespan": 300,
+  "loginTheme": "zoikopay",
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "verifyEmail": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 1000,
+  "minimumQuickLoginWaitSeconds": 60,
+  "smtpServer": {
+    "host": "${ZP_KC_SMTP_HOST}",
+    "port": "${ZP_KC_SMTP_PORT}",
+    "from": "${ZP_KC_SMTP_FROM}",
+    "fromDisplayName": "Zoiko Pay (TEST)",
+    "auth": "${ZP_KC_SMTP_AUTH}",
+    "starttls": "${ZP_KC_SMTP_STARTTLS}",
+    "ssl": "false",
+    "user": "${ZP_KC_SMTP_USER}",
+    "password": "${ZP_KC_SMTP_PASSWORD}"
+  },
+  "identityProviders": [],
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "REGISTER",
+    "REGISTER_ERROR",
+    "VERIFY_EMAIL",
+    "VERIFY_EMAIL_ERROR",
+    "SEND_VERIFY_EMAIL",
+    "SEND_RESET_PASSWORD",
+    "SEND_RESET_PASSWORD_ERROR",
+    "RESET_PASSWORD",
+    "RESET_PASSWORD_ERROR",
+    "UPDATE_PASSWORD",
+    "UPDATE_PASSWORD_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN_ERROR"
+  ],
+  "adminEventsEnabled": false,
+  "passwordPolicy": "length(8) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername()",
   "clients": [
     {
       "clientId": "zoikopay-gateway",
@@ -21,7 +74,7 @@
     {
       "clientId": "zoikopay-console",
       "name": "Zoiko Pay Admin Console (local development)",
-      "description": "Confidential client for the console backend. The console's own sign-in form posts to the backend, which checks the password here (direct access grant, server to server only).",
+      "description": "Confidential client for the console backend. Everyone signs in on the Zoiko Pay login page with the authorization-code flow and PKCE (ADR 0008, OPEN_QUESTIONS Q41). No password grant.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -29,32 +82,61 @@
       "secret": "local-dev-only-console-secret",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": true,
+      "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
       "redirectUris": [
-        "http://localhost:5173/auth/sso/callback"
+        "http://localhost:5173/auth/callback"
       ],
       "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256"
-      }
-    },
-    {
-      "clientId": "zoikopay-console-admin",
-      "name": "Zoiko Pay console account service (local development)",
-      "description": "Service account used by the console backend only to create accounts and set passwords. No browser login.",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "local-dev-only-account-admin-secret",
-      "standardFlowEnabled": false,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true,
-      "redirectUris": [],
-      "webOrigins": []
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-zoikopay-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "zoikopay-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "country",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "country",
+            "claim.name": "country",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "false",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "account origin",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "zp_account_origin",
+            "claim.name": "zp_account_origin",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false",
+            "jsonType.label": "String"
+          }
+        }
+      ],
+      "baseUrl": "http://localhost:5173/"
     }
   ],
   "users": [
@@ -73,7 +155,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000002",
@@ -90,7 +180,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000003",
@@ -107,7 +205,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000004",
@@ -124,7 +230,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000005",
@@ -141,7 +255,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000006",
@@ -158,7 +280,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000007",
@@ -175,7 +305,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000008",
@@ -192,7 +330,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000018",
@@ -209,7 +355,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000009",
@@ -226,7 +380,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000010",
@@ -243,7 +405,40 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "username": "merchant.owner.b",
+      "enabled": true,
+      "email": "merchant.owner.b@example.test",
+      "emailVerified": true,
+      "firstName": "Robin",
+      "lastName": "Ashby",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Zoiko@123",
+          "temporary": false
+        }
+      ],
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000011",
@@ -260,7 +455,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000012",
@@ -277,7 +480,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000013",
@@ -294,7 +505,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000014",
@@ -311,7 +530,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000015",
@@ -328,7 +555,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000016",
@@ -345,7 +580,15 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
+        ]
+      }
     },
     {
       "id": "00000000-0000-4000-8000-000000000017",
@@ -362,20 +605,156 @@
           "temporary": false
         }
       ],
-      "requiredActions": []
-    },
-    {
-      "username": "service-account-zoikopay-console-admin",
-      "enabled": true,
-      "serviceAccountClientId": "zoikopay-console-admin",
-      "clientRoles": {
-        "realm-management": [
-          "manage-users",
-          "view-users",
-          "query-users"
+      "requiredActions": [],
+      "attributes": {
+        "country": [
+          "GB"
+        ],
+        "zp_account_origin": [
+          "provisioned"
         ]
       }
     }
   ],
-  "passwordPolicy": "length(8) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername()"
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${fullName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\"]},\"multivalued\":false},{\"name\":\"country\",\"displayName\":\"${zpCountry}\",\"validations\":{\"options\":{\"options\":[\"AD\",\"AE\",\"AF\",\"AG\",\"AI\",\"AL\",\"AM\",\"AO\",\"AQ\",\"AR\",\"AS\",\"AT\",\"AU\",\"AW\",\"AX\",\"AZ\",\"BA\",\"BB\",\"BD\",\"BE\",\"BF\",\"BG\",\"BH\",\"BI\",\"BJ\",\"BL\",\"BM\",\"BN\",\"BO\",\"BQ\",\"BR\",\"BS\",\"BT\",\"BV\",\"BW\",\"BY\",\"BZ\",\"CA\",\"CC\",\"CD\",\"CF\",\"CG\",\"CH\",\"CI\",\"CK\",\"CL\",\"CM\",\"CN\",\"CO\",\"CR\",\"CU\",\"CV\",\"CW\",\"CX\",\"CY\",\"CZ\",\"DE\",\"DJ\",\"DK\",\"DM\",\"DO\",\"DZ\",\"EC\",\"EE\",\"EG\",\"EH\",\"ER\",\"ES\",\"ET\",\"FI\",\"FJ\",\"FK\",\"FM\",\"FO\",\"FR\",\"GA\",\"GB\",\"GD\",\"GE\",\"GF\",\"GG\",\"GH\",\"GI\",\"GL\",\"GM\",\"GN\",\"GP\",\"GQ\",\"GR\",\"GS\",\"GT\",\"GU\",\"GW\",\"GY\",\"HK\",\"HM\",\"HN\",\"HR\",\"HT\",\"HU\",\"ID\",\"IE\",\"IL\",\"IM\",\"IN\",\"IO\",\"IQ\",\"IR\",\"IS\",\"IT\",\"JE\",\"JM\",\"JO\",\"JP\",\"KE\",\"KG\",\"KH\",\"KI\",\"KM\",\"KN\",\"KP\",\"KR\",\"KW\",\"KY\",\"KZ\",\"LA\",\"LB\",\"LC\",\"LI\",\"LK\",\"LR\",\"LS\",\"LT\",\"LU\",\"LV\",\"LY\",\"MA\",\"MC\",\"MD\",\"ME\",\"MF\",\"MG\",\"MH\",\"MK\",\"ML\",\"MM\",\"MN\",\"MO\",\"MP\",\"MQ\",\"MR\",\"MS\",\"MT\",\"MU\",\"MV\",\"MW\",\"MX\",\"MY\",\"MZ\",\"NA\",\"NC\",\"NE\",\"NF\",\"NG\",\"NI\",\"NL\",\"NO\",\"NP\",\"NR\",\"NU\",\"NZ\",\"OM\",\"PA\",\"PE\",\"PF\",\"PG\",\"PH\",\"PK\",\"PL\",\"PM\",\"PN\",\"PR\",\"PS\",\"PT\",\"PW\",\"PY\",\"QA\",\"RE\",\"RO\",\"RS\",\"RU\",\"RW\",\"SA\",\"SB\",\"SC\",\"SD\",\"SE\",\"SG\",\"SH\",\"SI\",\"SJ\",\"SK\",\"SL\",\"SM\",\"SN\",\"SO\",\"SR\",\"SS\",\"ST\",\"SV\",\"SX\",\"SY\",\"SZ\",\"TC\",\"TD\",\"TF\",\"TG\",\"TH\",\"TJ\",\"TK\",\"TL\",\"TM\",\"TN\",\"TO\",\"TR\",\"TT\",\"TV\",\"TW\",\"TZ\",\"UA\",\"UG\",\"UM\",\"US\",\"UY\",\"UZ\",\"VA\",\"VC\",\"VE\",\"VG\",\"VI\",\"VN\",\"VU\",\"WF\",\"WS\",\"YE\",\"YT\",\"ZA\",\"ZM\",\"ZW\"]}},\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"zp_account_origin\",\"displayName\":\"Account origin\",\"validations\":{\"options\":{\"options\":[\"provisioned\"]}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  },
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 10,
+      "config": {}
+    },
+    {
+      "alias": "TERMS_AND_CONDITIONS",
+      "name": "Terms and Conditions",
+      "providerId": "TERMS_AND_CONDITIONS",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 20,
+      "config": {}
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "name": "Update Password",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 30,
+      "config": {}
+    },
+    {
+      "alias": "UPDATE_PROFILE",
+      "name": "Update Profile",
+      "providerId": "UPDATE_PROFILE",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 40,
+      "config": {}
+    },
+    {
+      "alias": "VERIFY_EMAIL",
+      "name": "Verify Email",
+      "providerId": "VERIFY_EMAIL",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 50,
+      "config": {}
+    },
+    {
+      "alias": "delete_account",
+      "name": "Delete Account",
+      "providerId": "delete_account",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 60,
+      "config": {}
+    },
+    {
+      "alias": "UPDATE_EMAIL",
+      "name": "Update Email",
+      "providerId": "UPDATE_EMAIL",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 70,
+      "config": {}
+    },
+    {
+      "alias": "webauthn-register",
+      "name": "Webauthn Register",
+      "providerId": "webauthn-register",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 80,
+      "config": {}
+    },
+    {
+      "alias": "webauthn-register-passwordless",
+      "name": "Webauthn Register Passwordless",
+      "providerId": "webauthn-register-passwordless",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 90,
+      "config": {}
+    },
+    {
+      "alias": "VERIFY_PROFILE",
+      "name": "Verify Profile",
+      "providerId": "VERIFY_PROFILE",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 100,
+      "config": {}
+    },
+    {
+      "alias": "delete_credential",
+      "name": "Delete Credential",
+      "providerId": "delete_credential",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 110,
+      "config": {}
+    },
+    {
+      "alias": "idp_link",
+      "name": "Linking Identity Provider",
+      "providerId": "idp_link",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 120,
+      "config": {}
+    },
+    {
+      "alias": "CONFIGURE_RECOVERY_AUTHN_CODES",
+      "name": "Recovery Authentication Codes",
+      "providerId": "CONFIGURE_RECOVERY_AUTHN_CODES",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 130,
+      "config": {}
+    },
+    {
+      "alias": "update_user_locale",
+      "name": "Update User Locale",
+      "providerId": "update_user_locale",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 1000,
+      "config": {}
+    }
+  ]
 }

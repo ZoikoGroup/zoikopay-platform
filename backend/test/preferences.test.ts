@@ -1,6 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp, ORIGIN } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 describe("settings and setup guide (TEST, per user)", () => {
   it("saves a user's settings, validates them, and never shows them to another user", async () => {
@@ -26,7 +27,7 @@ describe("settings and setup guide (TEST, per user)", () => {
     const progress = async () => (await request(t.app).get("/api/v1/setup-progress").set("Cookie", ops)).body.data as Record<string, boolean>;
     expect(await progress()).toMatchObject({ product: false, details: false });
     await request(t.app).post("/api/v1/screens/ZP-COM-002/records").set("Cookie", ops).set("Origin", ORIGIN)
-      .send({ merchantId: "mer_northwind_uk", values: { name: "Hat", price: "12", billing: "One-off" } });
+      .send({ merchantId: FIXTURE_IDS.merchants.northwindUk, values: { name: "Hat", price: "12", billing: "One-off" } });
     await request(t.app).put("/api/v1/preferences/personal").set("Cookie", ops).set("Origin", ORIGIN).send({ phone: "+44 20 7946 0000" });
     expect(await progress()).toMatchObject({ product: true, details: true, webhook: false });
   });

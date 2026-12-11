@@ -9,7 +9,7 @@
  * moves money or calls a provider; decisions only change these mock records
  * and are audited.
  */
-import { allMerchants, LEGAL_ENTITIES, MERCHANTS, ONBOARDED_PREFIX, registerTestMerchant } from "../database/fixtures.js";
+import { allMerchants, FIXTURE_IDS, LEGAL_ENTITIES, MERCHANTS, ONBOARDED_PREFIX, registerTestMerchant } from "../database/fixtures.js";
 import { BILLING_SCREENS } from "./billing.js";
 import { DEVELOPER_SCREENS } from "./developers.js";
 import { PRODUCT_SCREENS } from "./products.js";
@@ -767,9 +767,9 @@ const COUNTRIES = ["United Kingdom", "Germany", "France", "Ireland", "Netherland
 // fixtures until a billing service owns them (OPEN_QUESTIONS: Zoiko Pay vs
 // Zoiko Billing ownership). Emails are masked, as for payments.
 const CATALOG: Record<string, [string, number][]> = {
-  ten_northwind: [["Trail Jacket", 12_900], ["Summit Pack", 8_450], ["Outfitters Club (monthly)", 1_500]],
-  ten_alder: [["Reader Plus (monthly)", 999], ["Gift Card", 2_500], ["Travel Insurance Add-on", 4_200]],
-  ten_kestrel: [["Studio Pro (monthly)", 2_900], ["Studio Team (yearly)", 29_000], ["Brand Workshop", 45_000]],
+  [FIXTURE_IDS.tenants.northwind]: [["Trail Jacket", 12_900], ["Summit Pack", 8_450], ["Outfitters Club (monthly)", 1_500]],
+  [FIXTURE_IDS.tenants.alder]: [["Reader Plus (monthly)", 999], ["Gift Card", 2_500], ["Travel Insurance Add-on", 4_200]],
+  [FIXTURE_IDS.tenants.kestrel]: [["Studio Pro (monthly)", 2_900], ["Studio Team (yearly)", 29_000], ["Brand Workshop", 45_000]],
 };
 const FIRST = ["Ava", "Liam", "Mia", "Noah", "Zara", "Omar", "Ella", "Theo", "Isla", "Ravi"];
 const LAST = ["Clarke", "Moreau", "Novak", "Okoye", "Silva", "Brandt", "Kaur", "Rossi"];
