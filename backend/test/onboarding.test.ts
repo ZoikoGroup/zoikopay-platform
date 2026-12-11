@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stepUp } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Row = { id: string; status: string; version: number; merchantId?: string; fields: Record<string, unknown> };
 
@@ -16,8 +17,8 @@ function setup(testStateFile?: string) {
     request(t.app).post(`/api/v1/screens/${screen}/records/${id}/actions/${action}`).set("Cookie", cookie).set("Origin", ORIGIN).send(body);
   const signedInWithStepUp = async (username: string) => {
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username, password: PASSWORD });
-    expect((await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD })).status).toBe(200);
+    await signIn(agent, username);
+    expect((await stepUp(agent, username)).headers.location).toBe("/");
     return agent;
   };
   return { ...t, list, create, act, signedInWithStepUp };
@@ -35,9 +36,9 @@ describe("TEST onboarding: KYB application → capabilities → payments", () =>
     const risk = t.loginAs("risk.analyst");
 
     // 1. Submit; the submitter cannot approve; a duplicate registration number is refused.
-    const app = (await t.create(comp, "ZP-BRW-002", { merchantId: "mer_northwind_uk", values: APPLICATION })).body.data as Row;
+    const app = (await t.create(comp, "ZP-BRW-002", { merchantId: FIXTURE_IDS.merchants.northwindUk, values: APPLICATION })).body.data as Row;
     expect(app.status).toBe("SUBMITTED");
-    expect((await t.create(comp, "ZP-BRW-002", { merchantId: "mer_northwind_uk", values: APPLICATION })).status).toBe(409);
+    expect((await t.create(comp, "ZP-BRW-002", { merchantId: FIXTURE_IDS.merchants.northwindUk, values: APPLICATION })).status).toBe(409);
     expect((await t.act(comp, "ZP-BRW-002", app.id, "approve", { version: app.version })).status).toBe(403);
 
     // 2. An independent reviewer approves: a new merchant and PROPOSED capabilities appear.
@@ -140,7 +141,7 @@ describe("TEST onboarding: KYB application → capabilities → payments", () =>
     try {
       const a = setup(file);
       const comp = a.loginAs("compliance.officer");
-      const app = (await a.create(comp, "ZP-BRW-002", { merchantId: "mer_northwind_uk", values: { ...APPLICATION, businessName: "Book shop", registrationNumber: "55556666", methods: "Card" } })).body.data as Row;
+      const app = (await a.create(comp, "ZP-BRW-002", { merchantId: FIXTURE_IDS.merchants.northwindUk, values: { ...APPLICATION, businessName: "Book shop", registrationNumber: "55556666", methods: "Card" } })).body.data as Row;
       await a.act(a.loginAs("risk.analyst"), "ZP-BRW-002", app.id, "approve", { version: app.version });
       await new Promise((r) => setTimeout(r, 500)); // the save is debounced
 
@@ -151,10 +152,10 @@ describe("TEST onboarding: KYB application → capabilities → payments", () =>
       const caps = ((await b.list(risk, "ZP-BRW-003")).body.data.items as Row[]).filter((c) => c.merchantId === String(kyb?.fields.merchantAccount));
       expect(caps.map((c) => c.status)).toEqual(["PROPOSED"]);
       // Numbering continues instead of reusing ids.
-      const next = (await b.create(b.loginAs("compliance.officer"), "ZP-BRW-002", { merchantId: "mer_northwind_uk", values: { ...APPLICATION, registrationNumber: "99990000" } })).body.data as Row;
+      const next = (await b.create(b.loginAs("compliance.officer"), "ZP-BRW-002", { merchantId: FIXTURE_IDS.merchants.northwindUk, values: { ...APPLICATION, registrationNumber: "99990000" } })).body.data as Row;
       expect(next.id).not.toBe(app.id);
       // The duplicate check still sees the saved application.
-      expect((await b.create(b.loginAs("compliance.officer"), "ZP-BRW-002", { merchantId: "mer_northwind_uk", values: { ...APPLICATION, registrationNumber: "55556666" } })).status).toBe(409);
+      expect((await b.create(b.loginAs("compliance.officer"), "ZP-BRW-002", { merchantId: FIXTURE_IDS.merchants.northwindUk, values: { ...APPLICATION, registrationNumber: "55556666" } })).status).toBe(409);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -164,7 +165,7 @@ describe("TEST onboarding: KYB application → capabilities → payments", () =>
     const t = setup();
     const fin = t.loginAs("merchant.finance");
     const ops = t.loginAs("ops.agent");
-    const M = "mer_northwind_uk";
+    const M = FIXTURE_IDS.merchants.northwindUk;
     // The available balance, read from the payout refusal message.
     const available = async () => String((await t.create(fin, "ZP-BRW-010", { merchantId: M, values: { amount: "99999999" } })).body.detail).match(/Only ([\d.]+) GBP/)?.[1];
     const pay = async () => {

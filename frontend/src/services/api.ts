@@ -1,8 +1,9 @@
 import type {
   BalanceReport, SandboxConfirm, TestGuide,
-  SsoProviderOption, AuditResponse, Notification, RecordView, SandboxIntent, ScreenList, SearchHit,
+  AuditResponse, Notification, RecordView, SandboxIntent, ScreenList, SearchHit,
   ActivityResponse, Environment, KpiResponse, Me, Page, Payment, PaymentDetail, Period, RecentActivityItem, ScopeOptions,
   SystemHealth, PlatformSummary, XaList, XaGrant, XaOptions, XaPayment, AccessMembers, AccessMember, AccessOptions, AccessRequestBody,
+  CreatedSandbox, OnboardingStatus, SetupAnswers, SetupBody, VerificationBody, VerificationSummary,
 } from "../types/api";
 import { http, qs, request } from "./http";
 
@@ -32,13 +33,8 @@ export interface PaymentQuery {
 
 /** Typed client for every console backend endpoint. */
 export const api = {
-  ssoProviders: (signal?: AbortSignal) => http.get<{ providers: SsoProviderOption[] }>('/auth/providers', signal),
-  login: (username: string, password: string) => http.post<{ username: string }>("/auth/login", { username, password }),
+  // Sign-in, step-up and password change are plain form POSTs to /auth/* (ADR 0008).
   logout: () => http.post<{ signedOut: boolean }>("/auth/logout"),
-  register: (b: { username: string; firstName: string; lastName: string; email: string; password: string }) =>
-    http.post<{ username: string }>("/auth/register", b),
-  changePassword: (b: { username: string; currentPassword: string; newPassword: string }) =>
-    http.post<{ changed: boolean }>("/auth/change-password", b),
 
   me: (s?: AbortSignal) => http.get<Me>(`${V1}/me`, s),
   scope: (s?: AbortSignal) => http.get<ScopeOptions>(`${V1}/scope`, s),
@@ -78,7 +74,12 @@ export const api = {
     request<Record<string, string>>("PUT", `${V1}/preferences/${section}`, values),
   setupProgress: (s?: AbortSignal) => http.get<Record<string, boolean>>(`${V1}/setup-progress`, s),
 
-  reauth: (password: string) => http.post<{ stepUpValidUntil: string }>("/auth/reauth", { password }),
+  // Business setup wizard, instant TEST sandbox and "Verify your business" (OPEN_QUESTIONS Q42).
+  onboarding: (s?: AbortSignal) => http.get<OnboardingStatus>(`${V1}/onboarding`, s),
+  /** Try again after the sandbox could not be made at Register; the name and country come from the account. */
+  createSandbox: () => http.post<{ sandbox: CreatedSandbox; next: string }>(`${V1}/onboarding/sandbox`, {}),
+  saveSetup: (body: SetupBody) => http.patch<{ setup: SetupAnswers }>(`${V1}/onboarding/setup`, body),
+  submitVerification: (body: VerificationBody) => http.post<{ verification: VerificationSummary }>(`${V1}/onboarding/verification`, body),
 
   screen: (id: string, q: { status?: string; q?: string }, s?: AbortSignal) => http.get<ScreenList>(`${V1}/screens/${id}${qs(q)}`, s),
   record: (id: string, recordId: string, s?: AbortSignal) => http.get<RecordView>(`${V1}/screens/${id}/records/${encodeURIComponent(recordId)}`, s),

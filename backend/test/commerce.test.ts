@@ -1,6 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp, ORIGIN } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Row = { id: string; status: string; version: number; merchantId?: string; fields: Record<string, unknown>; actions: { name: string; allowed: boolean; quiet?: boolean }[] };
 
@@ -13,7 +14,7 @@ function setup() {
     request(t.app).post(`/api/v1/screens/${screen}/records/${id}/actions/${action}`).set("Cookie", cookie).set("Origin", ORIGIN).send(body);
   return { ...t, list, create, act };
 }
-const M = "mer_northwind_uk";
+const M = FIXTURE_IDS.merchants.northwindUk;
 
 describe("Customers & Billing on the server (TEST fixtures)", () => {
   it("adds a customer and stores the email masked", async () => {

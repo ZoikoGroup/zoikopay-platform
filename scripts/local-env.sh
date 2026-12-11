@@ -12,6 +12,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -f "$root/deploy/compose/.env" ]; then
   set -a; . "$root/deploy/compose/.env"; set +a
 fi
+# Outgoing-email settings are for Keycloak only; no Go service gets them.
+unset ZP_SMTP_HOST ZP_SMTP_PORT ZP_SMTP_USER ZP_SMTP_PASSWORD ZP_SMTP_FROM
 
 svc="${1:?usage: local-env.sh <service> <command> [args...]}"; shift
 
@@ -28,9 +30,27 @@ esac
 if [ -n "$role" ]; then
   export ZP_DATABASE_URL="postgres://${role}:${ZP_APP_PASSWORD:-local-dev-only-app}@localhost:${ZP_PG_PORT:-55432}/zoikopay?sslmode=disable"
 fi
+if [ "$svc" = gateway ]; then
+  # Audit log writer, a separate role from the gateway's (OPEN_QUESTIONS Q38).
+  export ZP_AUDIT_DATABASE_URL="postgres://zp_audit:${ZP_APP_PASSWORD:-local-dev-only-app}@localhost:${ZP_PG_PORT:-55432}/zoikopay?sslmode=disable"
+fi
 export ZP_TEMPORAL_ADDR="localhost:${ZP_TEMPORAL_PORT:-7233}"
 export ZP_TEMPORAL_NAMESPACE="zoikopay-execution"
 export ZP_OIDC_ISSUER="http://localhost:${ZP_KEYCLOAK_PORT:-8180}/realms/zoikopay"
+# Access-token verification (ADR 0007). Public values only; no client secret.
+export ZP_OIDC_AUDIENCE="${ZP_OIDC_AUDIENCE:-zoikopay-gateway}"
+export ZP_OIDC_JWKS_URL="${ZP_OIDC_ISSUER}/protocol/openid-connect/certs"
+export ZP_OIDC_REQUIRED_CLAIMS="${ZP_OIDC_REQUIRED_CLAIMS:-typ=Bearer}"
+# The local stack is a sandbox (OPEN_QUESTIONS Q37 37.14).
+export ZP_ENVIRONMENT="${ZP_ENVIRONMENT:-TEST}"
+# Grant administration lifetimes: required, no default in the gateway
+# (OPEN_QUESTIONS Q40). These are local development values only.
+export ZP_INVITATION_TTL="${ZP_INVITATION_TTL:-72h}"
+export ZP_ACCESS_REQUEST_TTL="${ZP_ACCESS_REQUEST_TTL:-72h}"
+# Instant TEST sandboxes (OPEN_QUESTIONS Q42): owner grant lifetime (90 days)
+# and the cap per rolling 24 hours. Required, no default in the gateway.
+export ZP_SANDBOX_GRANT_TTL="${ZP_SANDBOX_GRANT_TTL:-2160h}"
+export ZP_SANDBOX_DAILY_LIMIT="${ZP_SANDBOX_DAILY_LIMIT:-200}"
 export ZP_S3_ENDPOINT="http://localhost:${ZP_MINIO_PORT:-9000}"
 
 exec "$@"

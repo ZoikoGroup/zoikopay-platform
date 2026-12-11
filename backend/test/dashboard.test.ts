@@ -1,6 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 /**
  * Who sees what on the Overview dashboard, pinned to the 02-02 §03 permission register:
@@ -64,7 +65,7 @@ describe("dashboard access per role (02-02 §03)", () => {
     }
     const mine = (await get("merchant.ops", "/api/v1/screens/ZP-COM-001")).body.data.items as { merchantId: string; fields: { email: string } }[];
     expect(mine.length).toBeGreaterThan(0);
-    expect(mine.every((c) => c.merchantId === "mer_northwind_uk")).toBe(true);
+    expect(mine.every((c) => c.merchantId === FIXTURE_IDS.merchants.northwindUk)).toBe(true);
     expect(mine.every((c) => c.fields.email.includes("••••"))).toBe(true); // masked, as for payments
   });
 

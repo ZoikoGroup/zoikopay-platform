@@ -1,6 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp, ORIGIN } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Step = { key: string; done: boolean; login: string };
 
@@ -15,7 +16,7 @@ describe("Test walkthrough (GET /sandbox/guide)", () => {
     expect(before[0]).toMatchObject({ key: "kyb_apply", login: "compliance.officer" });
 
     const post = (path: string, body: object) => request(t.app).post(`/api/v1${path}`).set("Cookie", fin).set("Origin", ORIGIN).send(body);
-    const M = "mer_northwind_uk";
+    const M = FIXTURE_IDS.merchants.northwindUk;
     await post("/screens/ZP-COM-001/records", { merchantId: M, values: { name: "Guide Person", email: "guide@example.com" } });
     const draft = (await post("/screens/ZP-COM-005/records", { merchantId: M, values: { customer: "Guide Person", amountDue: "12", dueDate: "2026-12-31" } })).body.data;
     const open = (await post(`/screens/ZP-COM-005/records/${draft.id}/actions/finalize`, { version: draft.version })).body.data;

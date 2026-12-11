@@ -1,14 +1,14 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { makeTestApp, ORIGIN, signIn, stepUp } from "./helpers.js";
 
 type Row = { id: string; status: string; version: number; merchantId: string; fields: Record<string, unknown>; revealOnce?: string };
 
 /** A developer who has re-entered their password, so they may roll keys. */
 async function developer(t: ReturnType<typeof makeTestApp>) {
   const agent = request.agent(t.app);
-  await agent.post("/auth/login").set("Origin", ORIGIN).send({ username: "merchant.dev", password: PASSWORD });
-  expect((await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD })).status).toBe(200);
+  await signIn(agent, "merchant.dev");
+  expect((await stepUp(agent, "merchant.dev")).headers.location).toBe("/");
   return agent;
 }
 

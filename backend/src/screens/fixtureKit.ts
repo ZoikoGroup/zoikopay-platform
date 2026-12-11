@@ -2,7 +2,7 @@
  * Shared helpers for the console screen fixtures (registry.ts, finance.ts).
  * DEVELOPMENT FIXTURES only: deterministic, fictional TEST data.
  */
-import { devUserId } from "../integrations/directory.js";
+import { localUserId as devUserId } from "../database/fixtures.js";
 import type { Merchant } from "../types/domain.js";
 import type { Money, ScreenRecord } from "./types.js";
 

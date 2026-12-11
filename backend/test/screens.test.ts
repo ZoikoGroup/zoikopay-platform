@@ -1,6 +1,9 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { makeTestApp, ORIGIN, PASSWORD } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
+import { makeTestApp, ORIGIN, signIn, stateOf, stepUp } from "./helpers.js";
+
+const M = FIXTURE_IDS.merchants;
 
 type Row = { id: string; status: string; version: number; isOwnRequest: boolean; merchantId?: string; actions: { name: string; allowed: boolean; blockedReason?: string }[] };
 
@@ -9,12 +12,11 @@ function setup() {
   const list = async (cookie: string, screen: string, q = "") => request(t.app).get(`/api/v1/screens/${screen}${q}`).set("Cookie", cookie);
   const act = (cookie: string, screen: string, id: string, action: string, body: object) =>
     request(t.app).post(`/api/v1/screens/${screen}/records/${id}/actions/${action}`).set("Cookie", cookie).set("Origin", ORIGIN).send(body);
-  /** Signs in through the real form and confirms the password (step-up). */
+  /** Signs in through the real redirect flow and confirms it is them (step-up). */
   const signedInWithStepUp = async (username: string) => {
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username, password: PASSWORD });
-    const r = await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: PASSWORD });
-    expect(r.status).toBe(200);
+    await signIn(agent, username);
+    expect((await stepUp(agent, username)).headers.location).toBe("/");
     return agent;
   };
   return { ...t, list, act, signedInWithStepUp };
@@ -33,8 +35,8 @@ describe("console screens (Business Requirements §07)", () => {
     const t = setup();
     const res = await t.list(t.loginAs("merchant.ops"), "ZP-BRW-008");
     expect(res.status).toBe(200);
-    expect(new Set(res.body.data.items.map((r: Row) => r.merchantId))).toEqual(new Set(["mer_northwind_uk"]));
-    const foreign = t.services.screens.rawRows("ZP-BRW-008").find((r) => r.merchantId === "mer_alder_books")!;
+    expect(new Set(res.body.data.items.map((r: Row) => r.merchantId))).toEqual(new Set([M.northwindUk]));
+    const foreign = t.services.screens.rawRows("ZP-BRW-008").find((r) => r.merchantId === M.alderBooks)!;
     expect((await request(t.app).get(`/api/v1/screens/ZP-BRW-008/records/${foreign.id}`).set("Cookie", t.loginAs("merchant.ops"))).status).toBe(404);
   });
 
@@ -98,18 +100,20 @@ describe("console screens (Business Requirements §07)", () => {
     expect(res.body.code).toBe("LIVE_DATA_UNAVAILABLE");
   });
 
-  it("rejects a wrong password at step-up", async () => {
+  it("confirms nothing when step-up sign-in fails", async () => {
     const t = setup();
     const agent = request.agent(t.app);
-    await agent.post("/auth/login").set("Origin", ORIGIN).send({ username: "ops.agent", password: PASSWORD });
-    const r = await agent.post("/auth/reauth").set("Origin", ORIGIN).send({ password: "wrong" });
-    expect(r.status).toBe(401);
+    await signIn(agent, "ops.agent");
+    t.idp.fail = true; // e.g. a wrong password: Zoiko iD never issues a valid code
+    const start = await agent.post("/auth/reauth").set("Origin", ORIGIN).type("form").send({ return_to: "/" });
+    const r = await agent.get("/auth/callback").query({ state: stateOf(start.headers.location), code: "code-for:ops.agent" });
+    expect(r.headers.location).toBe("/?auth_error=STEP_UP_FAILED");
     expect((await agent.get("/api/v1/me")).body.data.stepUpValidUntil).toBeNull();
   });
 });
 
 describe("sandbox payment intent (ZP-BRW-004, 04-08 idempotency)", () => {
-  const body = { merchantId: "mer_northwind_uk", amount_minor: "1999", currency: "GBP", capture_mode: "automatic", order_ref: "ORD-1" };
+  const body = { merchantId: M.northwindUk, amount_minor: "1999", currency: "GBP", capture_mode: "automatic", order_ref: "ORD-1" };
   const post = (t: ReturnType<typeof setup>, cookie: string, b: object, key?: string) => {
     const r = request(t.app).post("/api/v1/sandbox/payment-intents").set("Cookie", cookie).set("Origin", ORIGIN);
     return (key ? r.set("Idempotency-Key", key) : r).send(b);
@@ -139,7 +143,7 @@ describe("sandbox payment intent (ZP-BRW-004, 04-08 idempotency)", () => {
 
   it("is only for merchants in scope", async () => {
     const t = setup();
-    const res = await post(t, t.loginAs("merchant.ops"), { ...body, merchantId: "mer_alder_books" }, "key-00000003");
+    const res = await post(t, t.loginAs("merchant.ops"), { ...body, merchantId: M.alderBooks }, "key-00000003");
     expect(res.status).toBe(404);
   });
 });

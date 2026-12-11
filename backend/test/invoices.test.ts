@@ -1,9 +1,10 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { makeTestApp, ORIGIN } from "./helpers.js";
+import { FIXTURE_IDS } from "../src/database/fixtures.js";
 
 type Row = { id: string; status: string; version: number; merchantId?: string; fields: Record<string, unknown> };
-const M = "mer_northwind_uk";
+const M = FIXTURE_IDS.merchants.northwindUk;
 
 describe("Customers & Invoices (TEST)", () => {
   it("links an invoice to its customer, survives a declined card and is paid", async () => {

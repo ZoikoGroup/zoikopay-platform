@@ -16,10 +16,15 @@ const reject: ActionView = { name: "reject", label: "Reject", reasonRequired: tr
 const soon = () => new Date(Date.now() + 4 * 60_000).toISOString();
 
 describe("ActionDialog", () => {
-  it("asks for the password first when the action needs step-up", () => {
-    render(withSession(<ActionDialog screenId="ZP-BRW-010" record={record} action={approve} onClose={() => undefined} onDone={() => undefined} />, me(["area.payouts"])));
-    fireEvent.click(screen.getByRole("button", { name: /Confirm password to continue/ }));
-    expect(screen.getByRole("alertdialog", { name: "Confirm your password" })).toBeInTheDocument();
+  it("sends the user to Zoiko iD to confirm it's them, then back to this page (no password in the console)", () => {
+    render(withSession(<ActionDialog screenId="ZP-BRW-010" record={record} action={approve} onClose={() => undefined} onDone={() => undefined} />, me(["area.payouts"]), "/payouts?view=queue"));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm it's you to continue/ }));
+    const dialog = screen.getByRole("alertdialog", { name: "Confirm it's you" });
+    expect(dialog.querySelector('input[type="password"]')).toBeNull();
+    const form = screen.getByRole("button", { name: "Continue to Zoiko iD" }).closest("form")!;
+    expect(form).toHaveAttribute("method", "post");
+    expect(form).toHaveAttribute("action", "/auth/reauth");
+    expect(form.querySelector('input[name="return_to"]')).toHaveValue("/payouts?view=queue");
   });
 
   it("sends the exact version reviewed after confirmation", async () => {

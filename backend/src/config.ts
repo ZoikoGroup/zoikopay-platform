@@ -8,10 +8,9 @@ export interface Config {
   publicOrigin: string;
   oidc: { issuer: string; clientId: string; clientSecret: string };
   sessionSecret: string;
-  sso?: { enabled: boolean; aliases: Partial<Record<'microsoft' | 'google' | 'apple' | 'company', string>> };
-  /** Service client for creating accounts and setting passwords. */
-  accountAdmin: { clientId: string; clientSecret: string };
   goServices: { name: string; baseUrl: string }[];
+  /** Go gateway (D1) base URL. Roles come from its GET /v1/principal (OPEN_QUESTIONS Q39). */
+  gatewayUrl: string;
   dataSource: "fixtures";
   /**
    * TEST records made in the console (onboarded merchants, payments, payouts…)
@@ -41,15 +40,9 @@ const schema = z.object({
   OIDC_ISSUER: z.url(),
   OIDC_CLIENT_ID: z.string().min(1),
   OIDC_CLIENT_SECRET: z.string().min(1),
-  OIDC_SSO_ENABLED: z.enum(['true', 'false']).optional(),
-  OIDC_SSO_MICROSOFT_ALIAS: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
-  OIDC_SSO_GOOGLE_ALIAS: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
-  OIDC_SSO_APPLE_ALIAS: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
-  OIDC_SSO_COMPANY_ALIAS: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
-  ACCOUNT_ADMIN_CLIENT_ID: z.string().min(1).default("zoikopay-console-admin"),
-  ACCOUNT_ADMIN_CLIENT_SECRET: z.string().min(1).default("local-dev-only-account-admin-secret"),
   GO_SERVICES: z.string().default(""),
+  GATEWAY_URL: z.url().optional(),
   DATA_SOURCE: z.literal("fixtures").default("fixtures"),
   /** Path of the TEST state file, or "off". Default in development: .data/test-state.json. */
   TEST_STATE_FILE: z.string().min(1).optional(),
@@ -83,8 +76,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const e = parsed.data;
   const production = e.NODE_ENV === "production";
-  if (production && (e.SESSION_SECRET.startsWith("local-dev-only") || e.ACCOUNT_ADMIN_CLIENT_SECRET.startsWith("local-dev-only"))) {
-    throw new Error("SESSION_SECRET and ACCOUNT_ADMIN_CLIENT_SECRET must be replaced outside local development");
+  if (production && (e.SESSION_SECRET.startsWith("local-dev-only") || e.OIDC_CLIENT_SECRET.startsWith("local-dev-only"))) {
+    throw new Error("SESSION_SECRET and OIDC_CLIENT_SECRET must be replaced outside local development");
+  }
+  // The console sends each user's access token to the gateway, so outside
+  // local development the URL must be given explicitly and be HTTPS.
+  const gatewayUrl = e.GATEWAY_URL ?? (production ? undefined : "http://localhost:8080");
+  if (!gatewayUrl || (production && new URL(gatewayUrl).protocol !== "https:")) {
+    throw new Error("GATEWAY_URL must be set to the gateway's https:// address outside local development");
   }
   return {
     port: e.PORT,
@@ -93,14 +92,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicOrigin: new URL(e.CONSOLE_PUBLIC_ORIGIN).origin,
     oidc: { issuer: e.OIDC_ISSUER, clientId: e.OIDC_CLIENT_ID, clientSecret: e.OIDC_CLIENT_SECRET },
     sessionSecret: e.SESSION_SECRET,
-    sso: { enabled: (e.OIDC_SSO_ENABLED ?? (production ? 'false' : 'true')) === 'true', aliases: {
-      ...(e.OIDC_SSO_MICROSOFT_ALIAS ? { microsoft: e.OIDC_SSO_MICROSOFT_ALIAS } : {}),
-      ...(e.OIDC_SSO_GOOGLE_ALIAS ? { google: e.OIDC_SSO_GOOGLE_ALIAS } : {}),
-      ...(e.OIDC_SSO_APPLE_ALIAS ? { apple: e.OIDC_SSO_APPLE_ALIAS } : {}),
-      ...(e.OIDC_SSO_COMPANY_ALIAS ? { company: e.OIDC_SSO_COMPANY_ALIAS } : {}),
-    } },
-    accountAdmin: { clientId: e.ACCOUNT_ADMIN_CLIENT_ID, clientSecret: e.ACCOUNT_ADMIN_CLIENT_SECRET },
     goServices: parseGoServices(e.GO_SERVICES),
+    gatewayUrl: gatewayUrl.replace(/\/$/, ""),
     dataSource: e.DATA_SOURCE,
     soloApprovalLimitMinor: production ? 0 : Number(e.SOLO_APPROVAL_LIMIT) * 100,
     webhookDelivery: !production && e.WEBHOOK_DELIVERY === "on",
