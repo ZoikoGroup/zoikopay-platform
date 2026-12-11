@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { parse } from "../middleware/http.js";
 import type { Services } from "../services/context.js";
-import { createSandbox, onboardingStatus, saveSetup, submitVerification } from "../services/onboarding.js";
+import { createSandbox, onboardingStatus, sandboxKeys, saveSetup, submitVerification } from "../services/onboarding.js";
 import { errors } from "../types/errors.js";
 import { sandboxRetryBody, setupBody, verificationBody } from "../validators/onboarding.js";
 import { ctxOf, ok } from "./respond.js";
@@ -15,6 +15,9 @@ export function onboardingController(s: Services) {
   };
   return {
     status: async (req: Request, res: Response) => ok(req, res, await onboardingStatus(s, ctxOf(req), sessionUser(req)), "console"),
+
+    /** The sandbox's TEST publishable and secret key, once the email is verified (dashboard API keys card). */
+    keys: async (req: Request, res: Response) => ok(req, res, await sandboxKeys(s, ctxOf(req), sessionUser(req)), "console"),
 
     /** Create my sandbox / Try again: a self-registered person with no access and no sandbox. */
     createSandbox: async (req: Request, res: Response) => {

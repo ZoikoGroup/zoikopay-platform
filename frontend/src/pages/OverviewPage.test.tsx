@@ -47,4 +47,15 @@ describe('Command Center dashboard', () => {
     render(withSession(<OverviewPage />, owner));
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Global Payment Operations Command Center');
   });
+  it('shows Recommendations and the sandbox API keys once the email is verified', async () => {
+    const keys = { publishable: 'pk_test_fakeWXYZ', secretMasked: 'sk_test_••••Q9z1', secret: 'sk_test_fakeQ9z1' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => envelope(url.includes('/onboarding/keys') ? keys
+      : url.includes('/onboarding') ? { sandbox: { merchantId: 'mer_sbx' }, emailVerified: true } : fixture(url))));
+    render(withSession(<OverviewPage />, me(['overview.view'], { personas: ['MOWN'] })));
+    expect(await screen.findByText('sk_test_••••Q9z1')).toBeInTheDocument();
+    expect(screen.getByText('pk_test_…WXYZ')).toBeInTheDocument();
+    expect(screen.getByText('Recommendations')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy secret key' })).toBeInTheDocument();
+    expect(screen.queryByText('Gross Volume')).toBeNull();
+  });
 });

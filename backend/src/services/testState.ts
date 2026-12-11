@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import type { Logger } from "pino";
 import type { ConsoleDataSource } from "../database/dataSource.js";
 import type { ScreenStore, TestStateSnapshot } from "../screens/store.js";
+import type { OnboardingStore } from "./onboarding.js";
 
 /**
  * Keeps TEST console state (onboarded merchants, simulated payments, records
@@ -10,11 +11,12 @@ import type { ScreenStore, TestStateSnapshot } from "../screens/store.js";
  * does not lose it. Development only: config never sets the file in production.
  * Delete the file to start again from fresh fixtures.
  */
-export function persistTestState(file: string, screens: ScreenStore, data: ConsoleDataSource, now: () => number, log: Logger): void {
+export function persistTestState(file: string, screens: ScreenStore, data: ConsoleDataSource, now: () => number, log: Logger, onboarding?: OnboardingStore): void {
   const path = resolve(file);
   try {
     const snap = JSON.parse(readFileSync(path, "utf8")) as TestStateSnapshot;
     screens.restore(snap, data);
+    onboarding?.restore(snap.onboarding);
     log.info({ path, merchants: snap.merchants.length, payments: snap.payments.length }, "restored TEST state");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") log.warn({ err, path }, "could not read TEST state; starting from fixtures");
@@ -26,7 +28,7 @@ export function persistTestState(file: string, screens: ScreenStore, data: Conso
     timer = undefined;
     try {
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(`${path}.tmp`, JSON.stringify(screens.snapshot(now())));
+      writeFileSync(`${path}.tmp`, JSON.stringify({ ...screens.snapshot(now()), ...(onboarding ? { onboarding: onboarding.snapshot() } : {}) }));
       renameSync(`${path}.tmp`, path);
     } catch (err) {
       log.error({ err, path }, "could not save TEST state");
@@ -35,4 +37,5 @@ export function persistTestState(file: string, screens: ScreenStore, data: Conso
   screens.onChange = () => {
     timer ??= setTimeout(save, 300);
   };
+  if (onboarding) onboarding.onChange = screens.onChange;
 }

@@ -76,6 +76,18 @@ export interface TestStateSnapshot {
   apiKeyDigests?: Record<string, string>;
   /** Webhook endpoint record id → its signing secret (TEST only; needed to sign deliveries). */
   webhookSecrets?: Record<string, string>;
+  /** Sandbox merchant id → its first TEST keys, so the dashboard card survives a restart (TEST only). */
+  sandboxKeys?: Record<string, { publishable: string; secret: string }>;
+  /** Sandboxes made at Register, their setup answers and business details (services/onboarding.ts). */
+  onboarding?: unknown;
+}
+
+/** The TEST keys of a sandbox made at Register, for the dashboard's API keys card. */
+export interface SandboxKeys {
+  publishable: string;
+  /** Shown masked; `secret` is the full value to copy, absent after the key was rolled (a rolled secret is shown once only). */
+  secretMasked: string;
+  secret?: string;
 }
 
 /** A TEST API key that matched a request's bearer secret: the key's record and its merchant. */
@@ -114,6 +126,8 @@ export class ScreenStore {
    * once (roll, create restricted key) so the TEST API can recognise it later.
    */
   private readonly keyDigests = new Map<string, string>();
+  /** Sandbox merchant id → its first TEST keys in full (Stripe lets test keys be copied from the dashboard). Memory only. */
+  private readonly sandboxKeySecrets = new Map<string, { publishable: string; secret: string }>();
   /** Webhook endpoint record id → signing secret, set when an endpoint is added or its secret rolled. */
   private readonly webhookSecrets = new Map<string, string>();
   /** Called after every change, e.g. to save the snapshot to disk. */
@@ -606,6 +620,42 @@ export class ScreenStore {
   }
 
   /**
+   * TEST only: the publishable and secret key of a sandbox made at Register,
+   * created the first time they are asked for (after the email is verified).
+   * They are ordinary API Keys records (ZP-STR-034), so the secret works with
+   * the TEST API and can be rolled there like any other key.
+   */
+  sandboxKeys(merchant: Merchant, at: string): SandboxKeys {
+    const tail = merchant.id.slice(4, 40).replace(/[^A-Za-z0-9]/g, "");
+    const pkId = `pk_sbx_${tail}`;
+    const skId = `sk_sbx_${tail}`;
+    const rows = this.records.get(API_KEYS) ?? [];
+    const sk = rows.find((r) => r.id === skId);
+    const pk = rows.find((r) => r.id === pkId);
+    const known = this.sandboxKeySecrets.get(merchant.id);
+    if (sk && pk && known) {
+      const current = this.keyDigests.get(skId) === digestOf(known.secret);
+      return { publishable: known.publishable, secretMasked: String(sk.fields.token), ...(current ? { secret: known.secret } : {}) };
+    }
+    const fresh = (prefix: string) => prefix + randomBytes(18).toString("base64url").replace(/[-_]/g, "x").slice(0, 24);
+    const publishable = fresh("pk_test_");
+    const secret = fresh("sk_test_");
+    const secretMasked = `sk_test_••••${secret.slice(-4)}`;
+    const key = (id: string, name: string, token: string): ScreenRecord => ({
+      id, status: "ACTIVE", version: 1, tenantId: merchant.tenantId, merchantId: merchant.id, legalEntityId: merchant.legalEntityId, environment: "TEST",
+      fields: { merchant: merchant.displayName, name, token, lastUsed: "—" },
+      timeline: [{ at, event: "Key created for the sandbox after the email was verified", actor: "Zoiko Pay (TEST)" }], updatedAt: at,
+    });
+    const made = [key(pkId, "Publishable key", publishable), key(skId, "Secret key", secretMasked)];
+    this.records.set(API_KEYS, [...made, ...rows.filter((r) => r.id !== pkId && r.id !== skId)]);
+    for (const r of made) this.touched.add(`${API_KEYS} ${r.id}`);
+    this.keyDigests.set(skId, digestOf(secret));
+    this.sandboxKeySecrets.set(merchant.id, { publishable, secret });
+    this.onChange?.();
+    return { publishable, secretMasked, secret };
+  }
+
+  /**
    * TEST API: the ACTIVE key whose secret is `secret`, or null. Publishable keys
    * never match (they are not secret). Updates the key's "last used" date.
    */
@@ -664,7 +714,7 @@ export class ScreenStore {
     }
     return { version: 1, savedAt: new Date(now).toISOString(), merchants: onboardedMerchants(),
       payments: this.testPayments, records, created: Object.fromEntries(this.created), apiKeyDigests: Object.fromEntries(this.keyDigests),
-      webhookSecrets: Object.fromEntries(this.webhookSecrets) };
+      webhookSecrets: Object.fromEntries(this.webhookSecrets), sandboxKeys: Object.fromEntries(this.sandboxKeySecrets) };
   }
 
   /**
@@ -693,6 +743,9 @@ export class ScreenStore {
     for (const [screenId, n] of Object.entries(snap.created)) this.created.set(screenId, Math.max(this.created.get(screenId) ?? 0, n));
     for (const [keyId, d] of Object.entries(snap.apiKeyDigests ?? {})) if (/^[a-f0-9]{64}$/.test(d)) this.keyDigests.set(keyId, d);
     for (const [endpointId, secret] of Object.entries(snap.webhookSecrets ?? {})) if (WEBHOOK_SECRET.test(secret)) this.webhookSecrets.set(endpointId, secret);
+    for (const [merchantId, k] of Object.entries(snap.sandboxKeys ?? {})) {
+      if (/^pk_test_[A-Za-z0-9]{8,64}$/.test(k.publishable) && /^sk_test_[A-Za-z0-9]{8,64}$/.test(k.secret)) this.sandboxKeySecrets.set(merchantId, k);
+    }
     // A delivery still in progress when the console stopped will not finish by itself.
     for (const evt of this.rawRows(EVENTS)) {
       if (evt.status !== "SENDING" && evt.status !== "RETRYING") continue;

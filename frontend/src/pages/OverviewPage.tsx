@@ -15,7 +15,7 @@ import { useSession } from '../hooks/useSession';
 import dots from '../assets/world-dots.svg';
 import { api } from '../services/api';
 import { formatCount, formatDay, formatMoney, formatRelative, humanize, percentChange, percentChangeMinor } from '../services/format';
-import type { ActivityResponse, Kpi, Period, Permission, RecordView } from '../types/api';
+import type { ActivityResponse, Kpi, Period, Permission, RecordView, SandboxKeys } from '../types/api';
 
 type Glyph = typeof Activity;
 function ReadMore({ to, children = 'View all' }: { to: string; children?: ReactNode }) {
@@ -107,6 +107,18 @@ function ApiKeysCard({ rows, error }: { rows?: RecordView[]; error: boolean }) {
   </Card>;
 }
 
+/** Stripe home "API keys" for a sandbox made at Register: shown masked, copied in full (TEST keys only). */
+function SandboxKeysCard({ keys, error }: { keys?: SandboxKeys; error: boolean }) {
+  const short = (token: string) => token.includes('•') ? token : token.replace(/^(pk_test_|sk_test_).*(.{4})$/, '$1…$2');
+  const copy = (label: string, value: string) => { void navigator.clipboard?.writeText(value).then(() => showToast(label + ' copied')); };
+  const row = (label: string, shown: string, full?: string) => <div className="key-row"><span><strong>{label}</strong></span><span className="mono">{short(shown)}</span>
+    {full ? <button className="icon-btn" aria-label={'Copy ' + label.toLowerCase()} title="Copy" onClick={() => copy(label, full)}><Copy size={14} /></button> : <span className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>Rolled</span>}</div>;
+  return <Card title={<span className="row"><KeyRound size={16} />API keys</span>} actions={<ReadMore to="/workbench?screen=ZP-STR-034">Go to API keys</ReadMore>}>
+    <p className="cc-panel-note">Set up integrations with secret and publishable keys.</p>
+    {error ? <p className="cc-panel-note">API keys could not be loaded.</p> : !keys ? <Skeleton height={60} /> : <div>{row('Secret key', keys.secretMasked, keys.secret)}{row('Publishable key', keys.publishable, keys.publishable)}</div>}
+  </Card>;
+}
+
 function Recommendations() {
   const { can } = useSession();
   const [dismissed, setDismissed] = useState<string[]>(() => readList(TIPS_KEY));
@@ -148,10 +160,14 @@ export function OverviewPage() {
   const toggleWidget = (widget: WidgetKey) => setHidden((old) => { const next = old.includes(widget) ? old.filter((w) => w !== widget) : [...old, widget]; saveList(HIDDEN_KEY, next); return next; });
   // A sandbox made at Register starts with an empty dashboard, like a new Stripe account; the Setup guide (AppShell) stays.
   const onboarding = useOnboarding(me?.environment === 'TEST' && !!me.personas.includes('MOWN'));
+  // After the email is verified the sandbox shows Recommendations and its API keys, like Stripe's home page.
+  const keysReady = !!onboarding.data?.sandbox && onboarding.data.emailVerified;
+  const sandboxKeys = useApi(keysReady ? (signal) => api.sandboxKeys(signal) : null, 'sandbox-keys-' + String(keysReady));
   if (!me) return null;
   if (onboarding.data?.sandbox) {
     return <div className="command-center">
       {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
+      {keysReady && <div className="cc-sandbox-side"><Recommendations /><SandboxKeysCard keys={sandboxKeys.data} error={!!sandboxKeys.error} /></div>}
     </div>;
   }
   const metrics = Object.fromEntries((kpis.data?.kpis ?? []).map((item) => [item.key, item]));

@@ -56,7 +56,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     idp: deps.idp,
     now,
   };
-  if (config.testStateFile && !config.production) persistTestState(config.testStateFile, services.screens, services.data, now, log);
+  if (config.testStateFile && !config.production) persistTestState(config.testStateFile, services.screens, services.data, now, log, services.onboarding);
   const health = deps.health ?? new HealthMonitor(config.goServices, config.oidc.issuer, log);
 
   const app = express();

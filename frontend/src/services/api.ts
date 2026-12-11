@@ -76,6 +76,8 @@ export const api = {
 
   // Business setup wizard, instant TEST sandbox and "Verify your business" (OPEN_QUESTIONS Q42).
   onboarding: (s?: AbortSignal) => http.get<OnboardingStatus>(`${V1}/onboarding`, s),
+  /** The sandbox's TEST publishable and secret key, once the email is verified. */
+  sandboxKeys: (s?: AbortSignal) => http.get<SandboxKeys>(`${V1}/onboarding/keys`, s),
   /** Try again after the sandbox could not be made at Register; the name and country come from the account. */
   createSandbox: () => http.post<{ sandbox: CreatedSandbox; next: string }>(`${V1}/onboarding/sandbox`, {}),
   saveSetup: (body: SetupBody) => http.patch<{ setup: SetupAnswers }>(`${V1}/onboarding/setup`, body),

@@ -101,6 +101,12 @@
   background: var(--surface-2);
   font-size: var(--fs-sm);
 }
+.cc-sandbox-side {
+  display: grid;
+  gap: var(--s-4);
+  width: min(400px, 100%);
+  margin: var(--s-4) 0 0 auto;
+}
 .cc-side-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
