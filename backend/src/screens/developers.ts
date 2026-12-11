@@ -2,8 +2,9 @@
  * Stripe-parity developer workbench (ZP-STR-032 events, 033 request logs,
  * 034 API keys), for the TEST environment.
  *
- * DEVELOPMENT FIXTURES ONLY (ADR 0003). Events and logs are derived from the
- * TEST payment fixtures; nothing is delivered to a real endpoint. Keys are
+ * DEVELOPMENT FIXTURES ONLY (ADR 0003). Generated events and logs are derived
+ * from the TEST payment fixtures. Events raised in the console are POSTed, signed,
+ * to webhook endpoints the merchant added (services/webhooks.ts, TEST only). Keys are
  * fictional and always shown masked: a new or rolled secret is returned in
  * full once (the create/roll response) and never stored or returned again.
  */
@@ -42,7 +43,8 @@ const events: ScreenDef = {
     } satisfies ScreenRecord;
   }),
   summary: (rows) => [{ label: "Delivered", value: count(rows, "DELIVERED") }, { label: "Failed", value: count(rows, "FAILED") }, { label: "No endpoint", value: count(rows, "NO_ENDPOINT") }],
-  actions: { resend: routine("Resend", ["FAILED"], "DELIVERED", { effect: (f) => ({ ...f, delivered: "200 OK (resent)" }) }) },
+  // An event for an endpoint with a signing secret is really sent again (store.resend); others are only marked resent.
+  actions: { resend: routine("Resend", ["FAILED"], "DELIVERED", { effect: (f) => ({ ...f, delivered: "200 OK (resent)" }), webhook: "resend" }) },
 };
 
 const logs: ScreenDef = {

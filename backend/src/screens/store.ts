@@ -6,6 +6,7 @@ import { allMerchants, onboardedMerchants, ONBOARDED_PREFIX, registerTestMerchan
 import { auditActor, type CallContext, type Services } from "../services/context.js";
 import type { Merchant, Payment } from "../types/domain.js";
 import { AppError, errors } from "../types/errors.js";
+import type { AttemptResult, WebhookDispatch } from "../services/webhooks.js";
 import { country, money, toMinor } from "./fixtureKit.js";
 import { SCREEN_DEFS } from "./registry.js";
 import type { ActionRule, CreateRule, Money, ScreenDef, ScreenRecord, TestPaymentSpec } from "./types.js";
@@ -73,6 +74,8 @@ export interface TestStateSnapshot {
   created: Record<string, number>;
   /** API key record id → SHA-256 of its secret (ZP-STR-034). Never the secret itself. */
   apiKeyDigests?: Record<string, string>;
+  /** Webhook endpoint record id → its signing secret (TEST only; needed to sign deliveries). */
+  webhookSecrets?: Record<string, string>;
 }
 
 /** A TEST API key that matched a request's bearer secret: the key's record and its merchant. */
@@ -86,6 +89,9 @@ export interface ApiKeyMatch {
 
 const API_KEYS = "ZP-STR-034";
 const REQUEST_LOGS = "ZP-STR-033";
+const EVENTS = "ZP-STR-032";
+const WEBHOOKS = "ZP-BRW-013";
+const WEBHOOK_SECRET = /^whsec_[A-Za-z0-9]{24,64}$/;
 /** Request logs kept from the TEST API (newest first); older ones are dropped. */
 const MAX_API_LOGS = 500;
 const digestOf = (secret: string) => createHash("sha256").update(secret, "utf8").digest("hex");
@@ -108,8 +114,12 @@ export class ScreenStore {
    * once (roll, create restricted key) so the TEST API can recognise it later.
    */
   private readonly keyDigests = new Map<string, string>();
+  /** Webhook endpoint record id → signing secret, set when an endpoint is added or its secret rolled. */
+  private readonly webhookSecrets = new Map<string, string>();
   /** Called after every change, e.g. to save the snapshot to disk. */
   onChange?: () => void;
+  /** TEST only: sends events to webhook endpoints for real. Unset: events are only recorded. */
+  webhooks?: { dispatch: WebhookDispatch; now: () => number };
 
   /**
    * @param soloLimitMinor TEST only, Stripe-like: a requester may finish their own
@@ -358,6 +368,10 @@ export class ScreenStore {
     this.touched.add(`${id} ${r.id}`);
     const ev = rule.event?.(r);
     if (ev && r.merchantId) this.recordEvent(r.merchantId, ev.type, ev.resource, at);
+    if (rule.webhook === "test" && r.merchantId) {
+      this.recordEvent(r.merchantId, "payment_intent.succeeded", "pi_test_webhook", at, { endpointId: r.id, idPrefix: `evt_test_${r.id.slice(4)}_` });
+    }
+    if (rule.webhook === "resend") this.resend(r);
     this.onChange?.();
     s.audit.append({ ...auditActor(ctx), action: audit, outcome: "SUCCEEDED", resource: { type: id, id: recordId },
       detail: { to: r.status, version: input.version, stepUp: rule.stepUp, ...(soloNote ? { solo: true } : {}), ...(emitted.length ? { emitted: emitted.map((e) => `${e.screenId}:${e.record.id}`).join(",") } : {}) } });
@@ -465,24 +479,72 @@ export class ScreenStore {
     this.onChange?.();
   }
 
-  private recordEvent(merchantId: string, type: string, resource: string, at: string): void {
+  /**
+   * `endpointId`: send to that endpoint only (a test event), whatever it listens for.
+   * An endpoint with a signing secret gets a real signed POST when delivery is on;
+   * the attempts then update this Events entry (see onAttempt).
+   */
+  private recordEvent(merchantId: string, type: string, resource: string, at: string, opts: { endpointId?: string; idPrefix?: string } = {}): void {
     const m = allMerchants().find((x) => x.id === merchantId);
     if (!m) return;
-    const endpoint = this.rawRows("ZP-BRW-013").find((e) => e.merchantId === m.id && e.fields.kind === "Webhook endpoint"
-      && (e.status === "ACTIVE" || e.status === "FAILING") && listensFor(e.fields.scopes, type));
-    const seq = (this.created.get("ZP-STR-032") ?? 0) + 1;
-    this.created.set("ZP-STR-032", seq);
-    const status = !endpoint ? "NO_ENDPOINT" : endpoint.status === "FAILING" ? "FAILED" : "DELIVERED";
+    const endpoint = this.rawRows(WEBHOOKS).find((e) => e.merchantId === m.id && e.fields.kind === "Webhook endpoint"
+      && (e.status === "ACTIVE" || e.status === "FAILING") && (opts.endpointId ? e.id === opts.endpointId : listensFor(e.fields.scopes, type)));
+    const seq = (this.created.get(EVENTS) ?? 0) + 1;
+    this.created.set(EVENTS, seq);
+    const secret = endpoint ? this.webhookSecrets.get(endpoint.id) : undefined;
+    const real = !!(endpoint && secret && this.webhooks);
+    const status = !endpoint ? "NO_ENDPOINT" : real ? "SENDING" : endpoint.status === "FAILING" ? "FAILED" : "DELIVERED";
+    const url = endpoint ? String(endpoint.fields.value) : "—";
     const r: ScreenRecord = {
-      id: `evt_new_${seq}`, status, version: 1, tenantId: m.tenantId, merchantId: m.id, legalEntityId: m.legalEntityId, environment: "TEST",
+      id: `${opts.idPrefix ?? "evt_new_"}${seq}`, status, version: 1, tenantId: m.tenantId, merchantId: m.id, legalEntityId: m.legalEntityId, environment: "TEST",
       fields: { merchant: m.displayName, type, resource,
-        delivered: !endpoint ? "Not sent: no webhook endpoint listens for this event" : status === "FAILED" ? "500 from endpoint (TEST)" : "200 OK (TEST, not sent)",
-        endpoint: endpoint ? String(endpoint.fields.value) : "—" },
-      timeline: [{ at, event: `${type} recorded${endpoint ? ` for ${String(endpoint.fields.value)}; nothing sent over the internet` : ""}`, actor: "event relay (TEST)" }],
+        delivered: !endpoint ? "Not sent: no webhook endpoint listens for this event" : real ? "Sending…" : status === "FAILED" ? "500 from endpoint (TEST)"
+          : secret ? "200 OK (TEST, not sent: delivery is off)" : "200 OK (TEST, not sent: sample endpoint without a signing secret)",
+        endpoint: url, ...(real && endpoint ? { endpointId: endpoint.id, attempts: "0" } : {}) },
+      timeline: [{ at, event: `${type} recorded${endpoint ? (real ? `; sending a signed POST to ${url}` : ` for ${url}; nothing sent over the internet`) : ""}`, actor: "event relay (TEST)" }],
       updatedAt: at,
     };
-    this.records.set("ZP-STR-032", [r, ...(this.records.get("ZP-STR-032") ?? [])]);
-    this.touched.add(`ZP-STR-032 ${r.id}`);
+    this.records.set(EVENTS, [r, ...(this.records.get(EVENTS) ?? [])]);
+    this.touched.add(`${EVENTS} ${r.id}`);
+    if (real && endpoint && secret) this.send(r, url, secret);
+  }
+
+  private send(evt: ScreenRecord, url: string, secret: string): void {
+    this.webhooks?.dispatch({ eventId: evt.id, url, secret, body: eventBody(evt) }, (attempt, result, final) => this.onAttempt(evt.id, attempt, result, final));
+  }
+
+  /** "Resend" on an Events entry whose endpoint has a signing secret: send it again for real (same event id, new signature). */
+  private resend(evt: ScreenRecord): void {
+    const endpointId = typeof evt.fields.endpointId === "string" ? evt.fields.endpointId : undefined;
+    const endpoint = endpointId ? this.rawRows(WEBHOOKS).find((e) => e.id === endpointId) : undefined;
+    const secret = endpointId ? this.webhookSecrets.get(endpointId) : undefined;
+    if (!endpoint || !secret || !this.webhooks || !(endpoint.status === "ACTIVE" || endpoint.status === "FAILING")) return;
+    evt.status = "SENDING";
+    evt.fields = { ...evt.fields, delivered: "Sending again…", attempts: "0" };
+    this.send(evt, String(endpoint.fields.value), secret);
+  }
+
+  /** One delivery attempt finished: update the Events entry, and the endpoint's health once it is known. */
+  private onAttempt(eventId: string, attempt: number, result: AttemptResult, final: boolean): void {
+    const evt = this.rawRows(EVENTS).find((e) => e.id === eventId);
+    if (!evt) return;
+    const at = new Date(this.webhooks?.now() ?? Date.now()).toISOString();
+    evt.status = result.ok ? "DELIVERED" : final ? "FAILED" : "RETRYING";
+    evt.fields = { ...evt.fields, delivered: result.outcome, attempts: String(attempt) };
+    evt.timeline = [...evt.timeline, { at, event: `Attempt ${attempt}: ${result.outcome}${final || result.ok ? "" : "; will retry"}`, actor: "webhook sender (TEST)" }];
+    evt.version += 1;
+    evt.updatedAt = at;
+    this.touched.add(`${EVENTS} ${evt.id}`);
+    const endpoint = this.rawRows(WEBHOOKS).find((e) => e.id === evt.fields.endpointId);
+    const health = result.ok ? "ACTIVE" : final ? "FAILING" : undefined;
+    if (endpoint && health && endpoint.status !== health && (endpoint.status === "ACTIVE" || endpoint.status === "FAILING")) {
+      endpoint.status = health;
+      endpoint.version += 1;
+      endpoint.updatedAt = at;
+      endpoint.timeline = [...endpoint.timeline, { at, event: health === "ACTIVE" ? "Deliveries succeeding again" : `Delivery of ${evt.id} failed after ${attempt} attempts`, actor: "webhook sender (TEST)" }];
+      this.touched.add(`${WEBHOOKS} ${endpoint.id}`);
+    }
+    this.onChange?.();
   }
 
   /**
@@ -539,6 +601,8 @@ export class ScreenStore {
   /** A secret shown once on the API Keys screen: keep its digest (a roll replaces the old one, so the old secret stops working). */
   private rememberKey(screenId: string, r: ScreenRecord, once: string | undefined): void {
     if (screenId === API_KEYS && once && r.environment === "TEST") this.keyDigests.set(r.id, digestOf(once));
+    // Unlike an API key, a signing secret is needed in full: deliveries are signed with it.
+    if (screenId === WEBHOOKS && once && WEBHOOK_SECRET.test(once) && r.environment === "TEST") this.webhookSecrets.set(r.id, once);
   }
 
   /**
@@ -599,7 +663,8 @@ export class ScreenStore {
       if (kept.length) records[screenId] = kept;
     }
     return { version: 1, savedAt: new Date(now).toISOString(), merchants: onboardedMerchants(),
-      payments: this.testPayments, records, created: Object.fromEntries(this.created), apiKeyDigests: Object.fromEntries(this.keyDigests) };
+      payments: this.testPayments, records, created: Object.fromEntries(this.created), apiKeyDigests: Object.fromEntries(this.keyDigests),
+      webhookSecrets: Object.fromEntries(this.webhookSecrets) };
   }
 
   /**
@@ -627,6 +692,13 @@ export class ScreenStore {
     }
     for (const [screenId, n] of Object.entries(snap.created)) this.created.set(screenId, Math.max(this.created.get(screenId) ?? 0, n));
     for (const [keyId, d] of Object.entries(snap.apiKeyDigests ?? {})) if (/^[a-f0-9]{64}$/.test(d)) this.keyDigests.set(keyId, d);
+    for (const [endpointId, secret] of Object.entries(snap.webhookSecrets ?? {})) if (WEBHOOK_SECRET.test(secret)) this.webhookSecrets.set(endpointId, secret);
+    // A delivery still in progress when the console stopped will not finish by itself.
+    for (const evt of this.rawRows(EVENTS)) {
+      if (evt.status !== "SENDING" && evt.status !== "RETRYING") continue;
+      evt.status = "FAILED";
+      evt.fields = { ...evt.fields, delivered: "Interrupted by a restart: use Resend" };
+    }
   }
 
   /** Records the caller may act on now: the basis for notifications. */
@@ -670,6 +742,15 @@ const SUBSCRIPTION: Record<string, string> = {
 function listensFor(scopes: unknown, type: string): boolean {
   const list = Array.isArray(scopes) ? scopes.map(String) : [];
   return list.includes("All payment events") || list.includes(SUBSCRIPTION[type] ?? type);
+}
+
+/** The JSON a webhook endpoint receives for an Events entry (Stripe's event shape; TEST, livemode false). */
+function eventBody(evt: ScreenRecord): string {
+  const type = String(evt.fields.type);
+  const object = type.startsWith("charge.dispute.") ? "dispute" : type.split(".").slice(0, -1).join(".");
+  const created = Math.floor(Date.parse(evt.timeline[0]?.at ?? evt.updatedAt) / 1000);
+  return JSON.stringify({ id: evt.id, object: "event", api_version: "2026-11-01", created, livemode: false, type,
+    data: { object: { id: String(evt.fields.resource), object } } });
 }
 
 const TEST_CARD_OK = TEST_CARDS["4242424242424242"] as TestCard;

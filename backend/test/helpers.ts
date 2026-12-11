@@ -25,6 +25,7 @@ export const testConfig: Config = {
   goServices: [],
   dataSource: "fixtures",
   soloApprovalLimitMinor: 0, // two people for every approval; solo.test.ts turns the TEST limit on
+  webhookDelivery: false, // nothing leaves the process; webhooks.test.ts attaches its own sender
 };
 
 /** Accepts every directory user with PASSWORD; records logouts. */

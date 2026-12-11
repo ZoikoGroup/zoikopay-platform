@@ -69,6 +69,12 @@ export interface ActionRule {
    * recorded in Developers → Events and delivered to the merchant's webhook endpoint.
    */
   event?: (r: ScreenRecord) => { type: string; resource: string } | null;
+  /**
+   * TEST only: "test" sends a sample event to this webhook endpoint; "resend"
+   * sends this Events entry again. Endpoints with a signing secret get a real,
+   * signed POST (when delivery is on); others are only recorded.
+   */
+  webhook?: "test" | "resend";
   /** TEST only: an evidence entry this action adds to an existing payment's timeline (e.g. refund approved). */
   notesPayment?: (r: ScreenRecord) => { paymentId: string; type: string; note: string } | null;
 }
