@@ -49,9 +49,12 @@ const RESULT_ERRORS: Record<string, string> = {
   PASSWORD_CHANGE_FAILED: "Your password could not be changed. Try again.",
   SIGN_IN_EXPIRED: "That took too long, so nothing was changed. Try again.",
   SESSION_EXPIRED: "Your session expired. Sign in again.",
+  EMAIL_VERIFY_FAILED: "Your email could not be verified. Try again.",
+  EMAIL_CHANGE_FAILED: "Your email could not be changed. Try again.",
 };
 const RESULT_NOTICES: Record<string, string> = {
   PASSWORD_CHANGED: "Your password was changed.",
+  EMAIL_CHANGED: "Your email was changed. Verify the new address to verify your business.",
 };
 
 type Result = { tone: "error" | "notice"; text: string };

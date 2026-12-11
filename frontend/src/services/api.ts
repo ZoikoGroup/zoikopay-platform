@@ -3,6 +3,7 @@ import type {
   AuditResponse, Notification, RecordView, SandboxIntent, ScreenList, SearchHit,
   ActivityResponse, Environment, KpiResponse, Me, Page, Payment, PaymentDetail, Period, RecentActivityItem, ScopeOptions,
   SystemHealth, PlatformSummary, XaList, XaGrant, XaOptions, XaPayment, AccessMembers, AccessMember, AccessOptions, AccessRequestBody,
+  CreatedSandbox, OnboardingStatus, SetupAnswers, SetupBody, VerificationBody, VerificationSummary,
 } from "../types/api";
 import { http, qs, request } from "./http";
 
@@ -72,6 +73,13 @@ export const api = {
   setPreferences: (section: "personal" | "branding" | "portal", values: Record<string, string>) =>
     request<Record<string, string>>("PUT", `${V1}/preferences/${section}`, values),
   setupProgress: (s?: AbortSignal) => http.get<Record<string, boolean>>(`${V1}/setup-progress`, s),
+
+  // Business setup wizard, instant TEST sandbox and "Verify your business" (OPEN_QUESTIONS Q42).
+  onboarding: (s?: AbortSignal) => http.get<OnboardingStatus>(`${V1}/onboarding`, s),
+  /** Try again after the sandbox could not be made at Register; the name and country come from the account. */
+  createSandbox: () => http.post<{ sandbox: CreatedSandbox; next: string }>(`${V1}/onboarding/sandbox`, {}),
+  saveSetup: (body: SetupBody) => http.patch<{ setup: SetupAnswers }>(`${V1}/onboarding/setup`, body),
+  submitVerification: (body: VerificationBody) => http.post<{ verification: VerificationSummary }>(`${V1}/onboarding/verification`, body),
 
   screen: (id: string, q: { status?: string; q?: string }, s?: AbortSignal) => http.get<ScreenList>(`${V1}/screens/${id}${qs(q)}`, s),
   record: (id: string, recordId: string, s?: AbortSignal) => http.get<RecordView>(`${V1}/screens/${id}/records/${encodeURIComponent(recordId)}`, s),

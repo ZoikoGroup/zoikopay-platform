@@ -477,3 +477,71 @@ export interface TestGuide {
   steps: TestGuideStep[];
   notice: string;
 }
+
+// ------------------------------------------------ Instant TEST sandbox and verification (Q42)
+export type SandboxProduct = "payments" | "billing" | "payouts" | "platform" | "other";
+export type SetupPath = "guided" | "developer";
+
+export interface CreatedSandbox {
+  tenantId: string;
+  merchantId: string;
+  environment: "TEST";
+  businessName: string;
+  country?: string;
+  website?: string;
+  description?: string;
+  products: SandboxProduct[];
+  setupPath?: SetupPath;
+  createdAt: string;
+  grantExpiresAt: string;
+}
+
+export interface VerificationSummary {
+  status: "SUBMITTED";
+  submittedAt: string;
+  legalName: string;
+  businessType?: string;
+  country?: string;
+  industry?: string;
+  statementDescriptor?: string;
+  payoutAccountLast4: string;
+}
+
+/** What the setup wizard after Register asks (Q42 42.16). Answers only: the sandbox keeps its name. */
+export type SetupNeed = "online_payments" | "payment_links" | "invoicing" | "recurring_billing";
+export interface SetupAnswers {
+  state: "pending" | "done";
+  businessName?: string;
+  country?: string;
+  website?: string;
+  description?: string;
+  needs: SetupNeed[];
+  otherNeed?: string;
+  setupPath?: SetupPath;
+}
+export type SetupBody = Partial<Omit<SetupAnswers, "state">> & { complete?: true };
+
+export interface OnboardingStatus {
+  hasAccess: boolean;
+  /** Registered here, but the sandbox could not be made yet: Try again is offered. */
+  canCreateSandbox: boolean;
+  email: string | null;
+  emailVerified: boolean;
+  /** A verified email, the person's own sandbox, an owner, and nothing submitted yet. */
+  canVerifyBusiness: boolean;
+  sandbox: CreatedSandbox | null;
+  /** The setup wizard: "pending" right after Register until it is finished or skipped. */
+  setup: SetupAnswers | null;
+  verification: VerificationSummary | null;
+  live: { available: boolean; reason: string };
+}
+
+export interface VerificationBody {
+  business: { type: string; legalName: string; registrationNumber: string; industry: string; addressLine1: string; city: string;
+    postcode: string; country: string; productDescription: string };
+  representative: { firstName: string; lastName: string; email: string; phone: string; dateOfBirth: string; title: string; isOwner: boolean };
+  publicDetails: { statementDescriptor: string; supportEmail: string; supportPhone?: string };
+  payout: { accountHolderName: string; accountNumber: string; routingCode?: string };
+  confirmTestData: boolean;
+  confirmAccurate: boolean;
+}

@@ -1,11 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from "react-router";
+import { BrowserRouter, createBrowserRouter, Navigate, RouterProvider, type RouteObject } from "react-router";
 import { ErrorState } from "./components/States";
 import { useSession } from "./hooks/useSession";
 import { AppShell } from "./layouts/AppShell";
 import { isVisible, NAV, type NavItem, visibleNav } from "./navigation/navConfig";
 import { LoginPage } from "./pages/LoginPage";
-import { ForbiddenRoute, NoAccessPage, NotFoundPage } from "./pages/MiscPages";
+import { ForbiddenRoute, NotFoundPage } from "./pages/MiscPages";
+import { ChangeEmailPage, EmailVerifiedPage } from "./pages/EmailPages";
+import { SandboxGate } from "./pages/SandboxGate";
+import { VerifyBusinessPage } from "./pages/VerifyBusinessPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { UNAUTHENTICATED_EVENT } from "./services/http";
 
@@ -32,6 +35,11 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       ...NAV.map((item) => (item.path === "/" ? { index: true, element: <Area item={item} /> } : { path: item.path.slice(1), element: <Area item={item} /> })),
+      // "Verify your business" for the sandbox made at Register, and the email pages around
+      // Zoiko iD's own verify and change-email pages (Q42). The server checks who may submit.
+      { path: "verify", element: <VerifyBusinessPage /> },
+      { path: "email-verified", element: <EmailVerifiedPage /> },
+      { path: "change-email", element: <ChangeEmailPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },
@@ -41,7 +49,9 @@ const router = createBrowserRouter(routes);
 
 /**
  * Signed out: the console side of the one sign-in page (ADR 0008, Q41).
- * Signed in: the workspace the person's role allows, or "no access yet".
+ * Signed in: the workspace the person's role allows. With no access yet:
+ * Try again for someone whose TEST sandbox could not be made at Register
+ * (Q42), or "no access yet" for someone waiting for an invitation.
  */
 export function App() {
   const { status, me, error, refresh } = useSession();
@@ -59,6 +69,6 @@ export function App() {
   if (status === "error" && error) {
     return <main style={{ minHeight: "100%", display: "grid", placeItems: "center" }}><div className="card" style={{ width: "min(520px, 100%)" }}><ErrorState error={error} onRetry={refresh} /></div></main>;
   }
-  if (!me?.hasAccess) return <NoAccessPage />;
+  if (!me?.hasAccess) return <BrowserRouter><SandboxGate onCreated={refresh} /></BrowserRouter>;
   return <RouterProvider router={router} />;
 }

@@ -1348,3 +1348,219 @@ a.list-row:hover {
 .list-row-btn:hover {
   background: var(--surface-hover);
 }
+
+/* ---------- Instant TEST sandbox: setup panel, setup wizard, Setup guide, email pages, "Verify your business" (Q42) ---------- */
+
+/* Setup panel: a large white panel over the blurred dashboard. */
+.zp-setup-overlay {
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px;
+  background: rgba(3, 27, 54, 0.32); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.zp-setup-sheet {
+  width: min(1080px, 100%); height: min(760px, 100%); display: flex; flex-direction: column;
+  background: var(--surface-1); border-radius: 18px; box-shadow: 0 24px 64px rgba(3, 27, 54, 0.28); overflow: hidden;
+}
+.zp-setup-top { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px 32px 0; }
+.zp-setup-top .zoiko-brand img { height: 30px; width: auto; display: block; }
+.zp-setup-progress { width: 160px; height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; flex: none; }
+.zp-setup-progress > span { display: block; height: 100%; background: var(--brand); border-radius: inherit; transition: width var(--dur) var(--ease); }
+.zp-setup-col {
+  flex: 1; min-height: 0; overflow-y: auto; width: min(440px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0 0;
+  display: flex; flex-direction: column; gap: 20px;
+}
+.zp-setup-col[data-wide="true"] { width: min(720px, calc(100% - 32px)); }
+.zp-setup-title { margin: 0; font-size: var(--fs-xl); line-height: 1.35; font-weight: 400; letter-spacing: -0.01em; outline: none; }
+.zp-setup-title strong { font-weight: 700; color: var(--text); }
+.zp-setup-lead { color: var(--text-2); }
+.zp-setup-fields { display: grid; gap: 16px; align-content: start; }
+.zp-setup-alert { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: #fdeef0; color: #9b1c30; border: 1px solid #f1c3cb; font-size: var(--fs-sm); }
+.zp-setup-alert ul { margin: 0; padding-left: 18px; }
+.zp-setup-foot {
+  position: sticky; bottom: 0; margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 20px 0 28px; background: var(--surface-1);
+}
+.zp-setup-foot-right { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.zp-setup-back svg { margin-right: 2px; }
+
+/* Check box and picture cards. */
+.zp-setup-cards { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.zp-setup-option {
+  display: flex; gap: 12px; align-items: flex-start; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface-1); cursor: pointer; transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.zp-setup-option:hover { background: var(--surface-hover); }
+.zp-setup-option[data-checked="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); background: var(--brand-soft); }
+.zp-setup-option input { margin-top: 3px; accent-color: var(--brand); flex: none; }
+.zp-setup-option strong { display: block; font-size: var(--fs-md); }
+.zp-setup-option small { display: block; color: var(--text-2); margin-top: 2px; font-size: var(--fs-sm); }
+.zp-setup-option:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+.zp-setup-other { align-items: center; }
+.zp-setup-picture { flex-wrap: wrap; padding: 12px 12px 16px; }
+.zp-setup-picture .zp-pic { flex: 1 0 100%; height: auto; border-radius: 8px; }
+.zp-setup-picture > span { flex: 1; }
+
+/* Get started in your sandbox: three numbered steps and a drawing of the dashboard. */
+.zp-setup-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 28px; align-items: center; }
+.zp-setup-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.zp-setup-steps li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; }
+.zp-setup-steps strong { display: block; }
+.zp-setup-steps small { display: block; color: var(--text-2); margin-top: 2px; font-size: var(--fs-sm); }
+.zp-setup-num { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand); }
+.zp-pic { display: block; width: 100%; height: auto; }
+.zp-pic-bg { fill: var(--surface-3); }
+.zp-pic-window, .zp-pic-card { fill: var(--surface-1); stroke: var(--line); }
+.zp-pic-nav { fill: var(--navy); }
+.zp-pic-nav-line { fill: rgba(255, 255, 255, 0.35); }
+.zp-pic-line { fill: var(--line-strong); }
+.zp-pic-soft { fill: var(--line); }
+.zp-pic-brand { fill: var(--brand); }
+.zp-pic-accent { fill: var(--brand-bright); }
+.zp-pic-red { fill: var(--red); }
+.zp-pic-tick { fill: none; stroke: var(--white); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.zp-pic-code { fill: var(--navy); }
+.zp-pic-code-line { fill: rgba(255, 255, 255, 0.3); }
+.zp-pic-dot { fill: rgba(255, 255, 255, 0.35); }
+.zp-pic-mono { fill: var(--brand-bright); font: 600 18px var(--font-mono); }
+.zp-pic-strip { fill: var(--navy); }
+.zp-pic-strip-text { fill: var(--white); font: 700 8px var(--font-sans); letter-spacing: 0.08em; }
+.zp-pic-chart { fill: none; stroke: var(--chart-line); stroke-width: 2.5; stroke-linejoin: round; }
+.zp-pic-area { fill: var(--chart-area); }
+
+/* Setup guide: a floating panel at the bottom right (or a pill when minimised). */
+.zp-guide-float {
+  position: fixed; right: 20px; bottom: 20px; z-index: 120; width: 340px; max-height: min(560px, calc(100vh - 120px)); overflow-y: auto;
+  display: grid; gap: 10px; align-content: start; padding: 16px 18px; background: var(--surface-1);
+  border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 16px 40px rgba(3, 27, 54, 0.18);
+}
+.zp-guide-float-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.zp-guide-float-head h2 { margin: 0; font-size: var(--fs-lg); }
+.zp-guide-float .zp-setup-progress { width: 100%; height: 6px; }
+.zp-guide-count { margin: 0; font-size: var(--fs-xs); color: var(--text-2); }
+.zp-guide-groups { display: grid; gap: 4px; }
+.zp-guide-group { border-top: 1px solid var(--line-faint); }
+.zp-guide-group h3 { margin: 0; font-size: inherit; }
+.zp-guide-group-btn {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 0; background: none; border: 0; font: inherit;
+  font-weight: 600; color: var(--text); text-align: left; cursor: pointer;
+}
+.zp-guide-group-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+.zp-group-title { flex: 1; }
+.zp-group-count { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
+.zp-group-chevron { color: var(--text-2); transition: transform var(--dur) var(--ease); }
+.zp-guide-group-btn[aria-expanded="true"] .zp-group-chevron { transform: rotate(180deg); }
+.zp-guide-items { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.zp-guide-items li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.zp-guide-items li > svg, .zp-guide-mark svg { color: var(--line-max); flex: none; }
+.zp-guide-items li[data-state="done"] svg { color: var(--brand); }
+.zp-guide-items li[data-state="done"] > span { color: var(--text-2); text-decoration: line-through; }
+.zp-guide-mark { width: 24px; height: 24px; }
+.zp-guide-form { display: inline; margin: 0; }
+.zp-guide-link { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; cursor: pointer; }
+.zp-guide-locked { background: none; border: 0; padding: 0; font: inherit; color: var(--text-2); cursor: not-allowed; }
+.zp-guide-locked:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 4px; }
+.zp-tip-wrap { position: relative; display: inline-flex; }
+.zp-tip {
+  position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 1; width: max-content; max-width: 240px; padding: 6px 10px;
+  border-radius: var(--radius-sm); background: var(--navy); color: var(--white); font-size: var(--fs-xs); line-height: 1.4;
+  visibility: hidden; opacity: 0; transition: opacity var(--dur) var(--ease);
+}
+.zp-tip-wrap:hover .zp-tip, .zp-guide-locked:focus-visible + .zp-tip { visibility: visible; opacity: 1; }
+.zp-guide-more { font-size: var(--fs-xs); }
+.zp-guide-pill {
+  position: fixed; right: 20px; bottom: 20px; z-index: 120; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); font: inherit; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(3, 27, 54, 0.16); cursor: pointer;
+}
+.zp-guide-pill:hover { background: var(--surface-hover); }
+.zp-guide-pill:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.zp-guide-pill-count { padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: var(--fs-xs); }
+
+/* Sandbox strip: the business name, and Verify your business at the right. */
+.sandbox-strip { position: relative; flex-wrap: wrap; }
+.zp-strip-name { font-weight: 600; }
+.zp-strip-name::after { content: "·"; margin-left: 8px; opacity: 0.7; }
+.zp-strip-action { position: absolute; right: var(--s-4); top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 8px; }
+.zp-strip-action[data-state="done"] { gap: 6px; color: #c9f2d6; }
+.zp-strip-button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  background: var(--white); color: var(--navy); font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+a.zp-strip-button:hover { background: var(--brand-soft); }
+a.zp-strip-button:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+.zp-strip-button[aria-disabled="true"] { background: rgba(255, 255, 255, 0.18); color: var(--white); cursor: not-allowed; }
+.zp-strip-hint { opacity: 0.85; white-space: nowrap; }
+
+/* Email verified / Change your email: a small top bar, then one centred column. */
+.zp-email-wrap { max-width: 720px; margin: 0 auto; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.zp-email-top { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 12px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.zp-email-close { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: var(--text-2); }
+.zp-email-close:hover { background: var(--surface-hover); color: var(--text); }
+.zp-email-close:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.zp-email-page { width: min(460px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0 56px; display: grid; gap: 12px; justify-items: center; text-align: center; }
+.zp-email-page h1 { margin: 0; font-size: var(--fs-2xl); }
+.zp-email-page p { margin: 0; color: var(--text-2); }
+.zp-email-page p strong { color: var(--text); }
+.zp-email-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
+.zp-email-actions form { margin: 0; }
+.zp-email-actions .btn { min-width: 150px; justify-content: center; }
+.zp-email-icon { color: var(--brand); }
+
+/* Verify your business: cards; each opens its questions in the setup panel. */
+.zp-vb { width: min(720px, 100%); margin: 0 auto; display: grid; gap: 20px; }
+.zp-vb-head h1 { margin: 0 0 6px; }
+.zp-vb-head p { margin: 4px 0 0; color: var(--text-2); }
+.zp-vb-test { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--brand-soft); color: var(--text); font-size: var(--fs-sm); }
+.zp-vb-test strong { margin-right: 6px; }
+.zp-vb-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.zp-vb-card {
+  position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 16px; align-items: center; gap: 14px;
+  padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.zp-vb-card:hover:not([data-locked="true"]) { border-color: var(--brand); box-shadow: 0 2px 10px rgba(16, 24, 40, 0.06); }
+.zp-vb-card:has(.zp-vb-open:focus-visible) { box-shadow: var(--focus-ring); }
+.zp-vb-card[data-locked="true"] { opacity: 0.7; }
+.zp-vb-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.zp-vb-card-text h2 { margin: 0; font-size: var(--fs-md); }
+.zp-vb-card-text p { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-sm); }
+/* The title button covers the whole card, so the card is one click target. */
+.zp-vb-open { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.zp-vb-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.zp-vb-open:focus-visible { outline: none; }
+.zp-vb-open:disabled { cursor: not-allowed; }
+.zp-vb-status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--surface-hover); color: var(--text-2); font-size: var(--fs-xs); white-space: nowrap; }
+.zp-vb-status[data-done="true"] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.zp-vb-arrow { color: var(--text-2); }
+.zp-vb-screen { width: min(560px, 100%); margin: 0 auto; display: grid; gap: 14px; padding: 32px; }
+.zp-vb-screen h1 { margin: 0; font-size: var(--fs-2xl); line-height: 1.2; }
+.zp-vb-screen > p { margin: 0; }
+.zp-vb-lock { color: var(--text-2); }
+.zp-verify-note { margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
+.zp-verify-check { display: flex; gap: 10px; align-items: flex-start; font-size: var(--fs-sm); }
+.zp-verify-check input { margin-top: 3px; accent-color: var(--brand); }
+.zp-verify-review { display: grid; grid-template-columns: 170px 1fr; gap: 8px 16px; margin: 0; font-size: var(--fs-sm); }
+.zp-verify-review dt { color: var(--text-2); }
+.zp-verify-review dd { margin: 0; overflow-wrap: anywhere; }
+.zp-verify-done { justify-items: start; }
+.zp-verify-done > svg { color: var(--brand); }
+
+@media (max-width: 760px) {
+  .zp-setup-overlay { padding: 0; }
+  .zp-setup-sheet { width: 100%; height: 100%; border-radius: 0; }
+  .zp-setup-top { padding: 16px 16px 0; }
+  .zp-setup-progress { width: 96px; }
+  .zp-setup-col { padding-top: 28px; }
+  .zp-setup-cards, .zp-setup-start { grid-template-columns: minmax(0, 1fr); }
+  .zp-guide-float { left: 12px; right: 12px; bottom: 12px; width: auto; }
+  .zp-guide-pill { right: 12px; bottom: 12px; }
+  .zp-strip-action { position: static; transform: none; }
+  .zp-vb-card { grid-template-columns: 40px minmax(0, 1fr); }
+  .zp-vb-status { grid-column: 2; justify-self: start; }
+  .zp-vb-arrow { display: none; }
+  .zp-vb-screen { padding: 24px 18px; }
+  .zp-verify-review { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zp-setup-progress > span, .zp-group-chevron, .zp-tip { transition: none; }
+}

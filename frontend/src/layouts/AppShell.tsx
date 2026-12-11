@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { AuthResultBanner } from "../components/AuthForms";
+import { SetupGuidePanel } from "../components/SetupGuidePanel";
+import { SetupWizard } from "../components/SetupWizard";
 import { useMediaQuery } from "../hooks/ui";
 import { Sidebar } from "../navigation/Sidebar";
 import { Header, ScopeBar } from "./Header";
@@ -57,6 +59,9 @@ export function AppShell() {
         </main>
         <DeveloperBar />
       </div>
+      {/* Setup guide at the bottom right, and the setup wizard over the dashboard after Register (Q42). */}
+      <SetupGuidePanel />
+      <SetupWizard />
     </div>
   );
 }
