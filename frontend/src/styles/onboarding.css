@@ -200,3 +200,38 @@
 .onboarding-extras .extras-preview-lines { height:26px; width:65%; background:repeating-linear-gradient(to bottom,#eee 0 5px,transparent 5px 12px); margin-bottom:20px; }
 .onboarding-extras .extras-preview-pay { background:#17212f; color:white; border-radius:5px; padding:8px; text-align:center; }
 .onboarding-extras .extras-climate-preview p,.onboarding-extras .extras-climate-preview figcaption {font-size:12px;line-height:1.5;}
+
+/* Keep review context visible while long applications scroll. */
+.onboarding-header{position:sticky;top:0;z-index:20;background:var(--surface-1)}
+.onboarding-layout>nav{top:112px;max-height:calc(100dvh - 136px);overflow-y:auto}
+.onboarding-form{scroll-margin-top:112px}
+.onboarding-review{max-width:620px;line-height:1.5}
+.onboarding-review>fieldset{margin:0}
+.onboarding-review-issues{margin:24px 0;border:1px solid var(--line);border-radius:8px;padding:12px 16px}
+.onboarding-review-issues>summary{cursor:pointer;font-weight:600;display:list-item;min-height:24px}
+.onboarding-review-issues>ul{max-height:260px;overflow-y:auto;margin:8px 0 0;padding-left:20px}
+.onboarding-review-issues li{margin:0;padding:0}
+.onboarding-review-issues .onboarding-correction{min-height:36px;padding:6px 0;line-height:1.5}
+.onboarding-review .onboarding-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;padding:18px 0}
+.onboarding-review .onboarding-summary .btn{min-width:112px;font-size:13px}
+.onboarding-review .onboarding-consent{margin:16px 0}
+.onboarding-consent>span{display:flex!important;align-items:flex-start;gap:10px;line-height:1.5}
+.onboarding-consent input{flex:0 0 auto;width:16px;height:16px;margin:3px 0 0;accent-color:var(--brand)}
+.onboarding-review fieldset>.btn-primary{display:flex;width:100%;justify-content:center;margin-top:24px}
+.onboarding-review .onboarding-footer{margin-top:24px}
+@media(max-width:750px){
+ .onboarding-header{gap:8px;padding:8px 0 12px}
+ .onboarding-header>img{width:120px;height:auto}
+ .onboarding-layout>nav{position:static;max-height:none;overflow:visible}
+ .onboarding-review{max-width:100%}
+ .onboarding-review .onboarding-summary{grid-template-columns:minmax(0,1fr);gap:10px}
+ .onboarding-review .onboarding-summary .btn{justify-self:start}
+}
+
+/* Present the existing registration flow as one centered card. */
+.onboarding-dialog{width:min(1200px,calc(100vw - 64px));max-width:none;height:min(900px,calc(100dvh - 64px));max-height:calc(100dvh - 64px);margin:auto;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--surface-1);color:var(--text);box-shadow:0 24px 80px #00152b55;overflow:auto;overscroll-behavior:contain}
+.onboarding-dialog::backdrop{background:rgb(9 24 42 / 50%);backdrop-filter:blur(4px)}
+.onboarding-dialog .merchant-registration,.onboarding-dialog .onboarding-shell{min-height:100%;}
+.onboarding-dialog .onboarding-shell{padding-top:0;}
+.onboarding-dialog .onboarding-header{margin-top:0;padding-top:16px;}
+@media(max-width:750px){.onboarding-dialog{width:calc(100vw - 20px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);border-radius:12px;}.onboarding-dialog .onboarding-shell{padding:0 16px 16px;}}

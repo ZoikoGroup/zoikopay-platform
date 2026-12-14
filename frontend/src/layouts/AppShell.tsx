@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import "../styles/onboarding.css";
+import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { AuthResultBanner } from "../components/AuthForms";
 import { SetupGuidePanel } from "../components/SetupGuidePanel";
@@ -25,6 +26,7 @@ export function AppShell() {
   const phone = useMediaQuery("(max-width: 720px)");
   const { pathname, search } = useLocation();
   const { me } = useSession();
+  const onboardingDialog = useRef<HTMLDialogElement>(null);
   // The phone drawer belongs to the page it was opened on, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const mobileOpen = openedOn === pathname;
@@ -47,7 +49,17 @@ export function AppShell() {
   };
 
   const onboarding = pathname === '/merchants' && (new URLSearchParams(search).get('screen') ?? 'ZP-BRW-002') === 'ZP-BRW-002' && me?.personas.includes('MOWN');
-  if (onboarding) return <div className="merchant-registration"><a className="skip-link" href="#registration-main">Skip to registration</a><Outlet /></div>;
+  useEffect(() => {
+    if (!onboarding) return;
+    const dialog = onboardingDialog.current;
+    const previousOverflow = document.body.style.overflow;
+    dialog?.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      dialog?.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onboarding]);
   return (
     <div className="shell" data-collapsed={collapsed} data-mobile-open={mobileOpen} data-command-center={pathname === "/"}>
       <a className="skip-link" href="#main">Skip to content</a>
@@ -59,13 +71,15 @@ export function AppShell() {
         <ScopeBar />
         <main id="main" className="content" tabIndex={-1}>
           <AuthResultBanner />
-          <Outlet />
+          {!onboarding && <Outlet />}
         </main>
         <DeveloperBar />
       </div>
       {/* Setup guide at the bottom right, and the setup wizard over the dashboard after Register (Q42). */}
-      <SetupGuidePanel />
-      <SetupWizard />
+      {!onboarding && <><SetupGuidePanel /><SetupWizard /></>}
+      {onboarding && <dialog ref={onboardingDialog} autoFocus tabIndex={-1} className="onboarding-dialog" aria-label="Business onboarding" onCancel={event => event.preventDefault()}>
+        <div className="merchant-registration"><a className="skip-link" href="#registration-main">Skip to registration</a><Outlet /></div>
+      </dialog>}
     </div>
   );
 }
