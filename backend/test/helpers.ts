@@ -12,6 +12,7 @@ import { HealthMonitor } from "../src/services/health.js";
 import { AppError } from "../src/types/errors.js";
 import { LOCAL_USERS, TestDirectory } from "./memberships.js";
 
+export class FakeAccounts {async securityMethods(_sub:string):Promise<string[]>{return [];}}
 export const ORIGIN = "http://localhost:5173";
 type Agent = ReturnType<typeof request.agent>;
 const SECRET = "test-only-session-secret-0123456789abcdef";
@@ -146,13 +147,14 @@ export async function stepUp(agent: Agent, username: string, returnTo = "/") {
 export function makeTestApp<D extends MembershipDirectory = TestDirectory>(
   opts: { now?: () => number; config?: Partial<Config>; idp?: FakeIdp; log?: Logger; directory?: D; sandboxes?: SandboxProvisioner } = {},
 ) {
+  const accounts = new FakeAccounts();
   const store = new MemoryStore();
   const idp = opts.idp ?? new FakeIdp(opts.now);
   const config = { ...testConfig, ...opts.config };
   const log = opts.log ?? pino({ level: "silent" });
   const health = new HealthMonitor([], config.oidc.issuer, log);
   const directory = (opts.directory ?? new TestDirectory()) as D;
-  const { app, services } = createApp({ config, log, idp, sessionStore: store, health, now: opts.now, directory, sandboxes: opts.sandboxes });
+  const { app, services } = createApp({ accounts, legacyKycExercises:true, config, log, idp, sessionStore: store, health, now: opts.now, directory, sandboxes: opts.sandboxes });
 
   /** Creates a real server-side session for a local user and returns its signed cookie. */
   function loginAs(username: string, o: { environment?: Environment; loginAgoMs?: number; tokenExpiresInMs?: number } = {}): string {
@@ -174,5 +176,5 @@ export function makeTestApp<D extends MembershipDirectory = TestDirectory>(
     return `${SESSION_COOKIE}=${encodeURIComponent(`s:${sid}.${sig}`)}`;
   }
 
-  return { app, services, idp, store, loginAs, directory };
+  return { app, services, idp, accounts, store, loginAs, directory };
 }

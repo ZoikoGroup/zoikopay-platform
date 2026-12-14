@@ -1,3 +1,9 @@
+import type { AccountAdmin } from '../integrations/accounts.js';
+import { passkeyRoutes, PasskeyStore } from '../security/passkeys.js';
+import { securityEnrollmentController } from '../controllers/securityEnrollmentController.js';
+import { onboardingRoutes } from '../onboarding/routes.js';
+import { AppError } from '../types/errors.js';
+import type { OnboardingService } from '../onboarding/service.js';
 import type { Config } from "../config.js";
 import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -21,8 +27,12 @@ const limiterProblem = {
  * Password guessing is limited by Zoiko iD's brute-force protection; these
  * limits stop the console being used to flood it with attempts.
  */
-export function authRoutes(s: Services, idp: IdentityProvider, config: Config): Router {
+export function authRoutes(s: Services, idp: IdentityProvider, config: Config, accounts: AccountAdmin): Router {
   const r = Router();
+  r.use('/passkeys',passkeyRoutes(config,s,config.passkeyDatabaseUrl?new PasskeyStore(config.passkeyDatabaseUrl):undefined,idp));
+  const enrollment = securityEnrollmentController(config,idp,accounts,s);
+  r.post('/security/enroll',rateLimit({windowMs:60000,limit:10}),enrollment.start);
+  r.get('/security/callback',enrollment.callback);
   const c = authController(s, idp, config);
   const limit = () => rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false,
     handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } });
@@ -46,7 +56,7 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config): 
  * route declares the permission it needs. Services then apply object-level
  * scope checks; the route guard alone is never the whole decision.
  */
-export function apiRoutes(s: Services, health: HealthMonitor): Router {
+export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false): Router {
   const r = Router();
   const c = apiController(s, health, new NotificationService(), new SandboxService());
   const can = (...p: Parameters<typeof requireAny>[1][]) => requireAny(s, ...p);
@@ -57,6 +67,10 @@ export function apiRoutes(s: Services, health: HealthMonitor): Router {
   r.get("/health/live", (_req, res) => { res.json({ data: { status: "ok" } }); });
 
   r.use(authenticate(s));
+  r.use('/screens/ZP-BRW-002', (req, _res, next) => {
+    if (!legacyKycExercises && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next(new AppError(409, 'INVALID_STATE', 'Fixture KYB commands are retired', 'Use the persisted onboarding workflow. Historical TEST approvals are not verification.'));
+    next();
+  });
   r.get("/me", c.me);
   r.get("/scope", can("overview.view"), c.scope);
   r.put("/session/environment", c.setEnvironment);
@@ -121,5 +135,6 @@ export function apiRoutes(s: Services, health: HealthMonitor): Router {
   r.post("/exceptional-access/:id/actions/:action", can("area.exceptional"), c.xaAction);
   r.get("/exceptional-access/:id/payments", can("area.exceptional"), c.xaPayments);
   r.get("/exceptional-access/:id/payments/:paymentId", can("area.exceptional"), c.xaPayment);
+  r.use('/onboarding', onboardingRoutes(onboarding));
   return r;
 }

@@ -1,3 +1,10 @@
+import { KeycloakAccountAdmin, type AccountAdmin } from './integrations/accounts.js';
+import { PasskeyStore, passkeyScope } from './security/passkeys.js';
+import { rateLimit } from 'express-rate-limit';
+import { VerificationRuntime } from './onboarding/verificationRuntime.js';
+import { AppError } from './types/errors.js';
+import { PgRepository, loadOnboardingKey } from './onboarding/repository.js';
+import { OnboardingService } from './onboarding/service.js';
 import { PreferenceStore } from "./services/preferences.js";
 import express, { type Express } from "express";
 import session, { MemoryStore, type Store } from "express-session";
@@ -28,16 +35,22 @@ export interface AppDeps {
   config: Config;
   log: Logger;
   idp: IdentityProvider;
+  accounts?: AccountAdmin;
   sessionStore?: Store;
   data?: ConsoleDataSource;
   directory?: MembershipDirectory;
   sandboxes?: SandboxProvisioner;
   now?: () => number;
   health?: HealthMonitor;
+  onboarding?: OnboardingService;
+  verification?: VerificationRuntime;
+  /** Explicit fixture-test harness only; never enabled by server.ts or environment. */
+  legacyKycExercises?: boolean;
 }
 
-export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor } {
+export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime } {
   const { config, log } = deps;
+  const accounts = deps.accounts ?? new KeycloakAccountAdmin(config);
   const now = deps.now ?? Date.now;
   const startedAt = now();
   const data = deps.data ?? new FixtureDataSource(startedAt);
@@ -59,6 +72,18 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   if (config.testStateFile && !config.production) persistTestState(config.testStateFile, services.screens, services.data, now, log, services.onboarding);
   const health = deps.health ?? new HealthMonitor(config.goServices, config.oidc.issuer, log);
 
+  const passkeys = config.passkeyDatabaseUrl ? new PasskeyStore(config.passkeyDatabaseUrl) : undefined;
+  const onboardingKey = !config.production ? loadOnboardingKey(process.env) : undefined;
+  const repository = !config.production && process.env.ONBOARDING_DATABASE_URL && onboardingKey ? new PgRepository(process.env.ONBOARDING_DATABASE_URL, onboardingKey) : undefined;
+  const verification = !config.production ? deps.verification ?? (repository ? new VerificationRuntime(repository, process.env.ONBOARDING_SUMSUB_CONFIG_FILE) : undefined) : undefined;
+  const onboarding = deps.onboarding ?? (repository
+    ? new OnboardingService(repository, async sub => {
+      if(passkeys && (await passkeys.list(passkeyScope(config,sub,'TEST'))).length) return {methods:['webauthn-passwordless'],confirmed:true,accountUrl:config.oidc.issuer+'/account/'};
+      if (!deps.idp.authorizationRequest || !deps.idp.authorizationCallback) throw new AppError(503, 'IDENTITY_PROVIDER_UNAVAILABLE', 'Secure hosted sign-in is not configured', 'Confirm a hosted sign-in path supporting enrolled factors before account-security setup; password-only login must not be used for enrollment.');
+      const methods = await accounts.securityMethods?.(sub) ?? [];
+      return { methods, confirmed: methods.some(m => ['otp', 'webauthn', 'webauthn-passwordless'].includes(m)), accountUrl: config.oidc.issuer + '/account/' };
+    }, undefined, verification) : undefined);
+
   const app = express();
   app.disable("x-powered-by");
   // Behind the frontend server's proxy (Vite in development).
@@ -68,7 +93,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(pinoHttp({
     logger: log,
     // The callback carries the one-time code and state: log the path only.
-    serializers: { req: (request) => typeof request.url === 'string' && request.url.startsWith('/auth/callback')
+    serializers: { req: (request) => typeof request.url === 'string' && /^\/auth\/(security\/)?callback/.test(request.url)
       ? { ...request, url: '/auth/callback', query: undefined } : request },
     genReqId: (req) => (req as express.Request).requestId,
     redact: ["req.headers.cookie", "req.headers.authorization", "req.headers.referer", 'res.headers["set-cookie"]', 'res.headers.location'],
@@ -84,6 +109,14 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
     res.setHeader("Cache-Control", "no-store");
     next();
   });
+  // Provider callbacks use exact raw bytes and cryptographic authentication, never browser sessions.
+  if (!config.production) app.post('/api/v1/onboarding/providers/sumsub/callback', rateLimit({ windowMs: 60000, limit: 120 }), express.raw({ type: 'application/json', limit: '256kb' }), async (req, res) => {
+    if (!verification) throw new AppError(503, 'INVALID_STATE', 'Provider sandbox unavailable');
+    if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'VALIDATION_FAILED', 'Raw JSON callback required');
+    await verification.callback(req.body, { 'x-payload-digest': req.get('x-payload-digest') ?? '', 'x-payload-digest-alg': req.get('x-payload-digest-alg') ?? '' });
+    res.status(202).json({ accepted: true });
+  });
+  app.use("/api/v1/onboarding", express.json({ limit: "3mb" }));
   app.use(express.json({ limit: "32kb" }));
   // TEST API for merchants' servers (sk_test_ keys, no session, no browser origin). Never in production.
   if (!config.production) app.use("/v1", publicApiRoutes(services, config.publicOrigin));
@@ -98,10 +131,10 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   }));
   app.use(originCheck(config.publicOrigin));
 
-  app.use("/auth", authRoutes(services, deps.idp, config));
-  app.use("/api/v1", apiRoutes(services, health));
+  app.use("/auth", authRoutes(services, deps.idp, config, accounts));
+  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true));
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 
-  return { app, services, health };
+  return { app, services, health, verification };
 }

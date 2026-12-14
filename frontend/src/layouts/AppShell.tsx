@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router";
 import { AuthResultBanner } from "../components/AuthForms";
 import { SetupGuidePanel } from "../components/SetupGuidePanel";
 import { SetupWizard } from "../components/SetupWizard";
+import { useSession } from "../hooks/useSession";
 import { useMediaQuery } from "../hooks/ui";
 import { Sidebar } from "../navigation/Sidebar";
 import { Header, ScopeBar } from "./Header";
@@ -22,7 +23,8 @@ export function AppShell() {
   const [collapsedPref, setCollapsedPref] = useState(readCollapsed);
   const tablet = useMediaQuery("(max-width: 1024px) and (min-width: 721px)");
   const phone = useMediaQuery("(max-width: 720px)");
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const { me } = useSession();
   // The phone drawer belongs to the page it was opened on, so navigating closes it.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   const mobileOpen = openedOn === pathname;
@@ -44,6 +46,8 @@ export function AppShell() {
     });
   };
 
+  const onboarding = pathname === '/merchants' && (new URLSearchParams(search).get('screen') ?? 'ZP-BRW-002') === 'ZP-BRW-002' && me?.personas.includes('MOWN');
+  if (onboarding) return <div className="merchant-registration"><a className="skip-link" href="#registration-main">Skip to registration</a><Outlet /></div>;
   return (
     <div className="shell" data-collapsed={collapsed} data-mobile-open={mobileOpen} data-command-center={pathname === "/"}>
       <a className="skip-link" href="#main">Skip to content</a>

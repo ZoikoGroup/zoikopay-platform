@@ -4,6 +4,9 @@ import { z } from "zod";
 export interface Config {
   port: number;
   production: boolean;
+  passkeyDatabaseUrl?: string;
+  accountAdmin?: {clientId:string;clientSecret:string};
+  securityEnrollmentProductionEnabled?: boolean;
   logLevel: string;
   publicOrigin: string;
   oidc: { issuer: string; clientId: string; clientSecret: string };
@@ -33,6 +36,10 @@ export interface Config {
 }
 
 const schema = z.object({
+  SECURITY_ENROLLMENT_PRODUCTION_ENABLED: z.enum(['true','false']).default('false'),
+  OIDC_SECURITY_CLIENT_ID: z.string().min(1).optional(),
+  OIDC_SECURITY_CLIENT_SECRET: z.string().min(1).optional(),
+  PASSKEY_DATABASE_URL: z.string().optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -75,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   }
   const e = parsed.data;
+  if (Boolean(e.OIDC_SECURITY_CLIENT_ID) !== Boolean(e.OIDC_SECURITY_CLIENT_SECRET)) throw new Error('Both security credential-reader credentials are required');
   const production = e.NODE_ENV === "production";
   if (production && (e.SESSION_SECRET.startsWith("local-dev-only") || e.OIDC_CLIENT_SECRET.startsWith("local-dev-only"))) {
     throw new Error("SESSION_SECRET and OIDC_CLIENT_SECRET must be replaced outside local development");
@@ -86,8 +94,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("GATEWAY_URL must be set to the gateway's https:// address outside local development");
   }
   return {
+    ...(e.OIDC_SECURITY_CLIENT_ID && e.OIDC_SECURITY_CLIENT_SECRET ? {accountAdmin:{clientId:e.OIDC_SECURITY_CLIENT_ID,clientSecret:e.OIDC_SECURITY_CLIENT_SECRET}} : {}),
     port: e.PORT,
     production,
+    passkeyDatabaseUrl: e.PASSKEY_DATABASE_URL,
+    securityEnrollmentProductionEnabled: e.SECURITY_ENROLLMENT_PRODUCTION_ENABLED === 'true',
     logLevel: e.LOG_LEVEL,
     publicOrigin: new URL(e.CONSOLE_PUBLIC_ORIGIN).origin,
     oidc: { issuer: e.OIDC_ISSUER, clientId: e.OIDC_CLIENT_ID, clientSecret: e.OIDC_CLIENT_SECRET },
