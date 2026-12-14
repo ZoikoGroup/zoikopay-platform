@@ -12,7 +12,7 @@ Server verifies challenge, origin, relying party, user presence and user verific
 - Non-superuser row isolation: wrong account scope sees no credential. Transactional schema rollback retains the credential.
 
 ## Migration and activation
-New db/migrations/security/0001_passkeys.sql was applied ONLY to an isolated disposable PostgreSQL instance under /private/tmp. No existing database or runtime configuration changed. Set PASSKEY_DATABASE_URL only after separately approving an application database migration. Until then Add passkey fails closed with storage unavailable. Direct enrollment is intentionally blocked in production pending independent security review. Local origin must match CONSOLE_PUBLIC_ORIGIN exactly (localhost and 127.0.0.1 are different relying parties).
+New backend/sql/sandbox/0001_passkeys.sql was applied ONLY to an isolated disposable PostgreSQL instance under /private/tmp. No existing database or runtime configuration changed. Set PASSKEY_DATABASE_URL only after separately approving an application database migration. Until then Add passkey fails closed with storage unavailable. Direct enrollment is intentionally blocked in production pending independent security review. Local origin must match CONSOLE_PUBLIC_ORIGIN exactly (localhost and 127.0.0.1 are different relying parties).
 
 Database runtime role must be non-superuser with NOBYPASSRLS and minimum schema/table privileges; database owner/migration access must not be used at runtime. Scope is a server derived account boundary, not a merchant-controlled tenant parameter.
 

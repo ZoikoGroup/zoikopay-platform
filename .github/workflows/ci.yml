@@ -70,6 +70,10 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ matrix.part }}/package-lock.json
       - run: npm ci
+      # Frontend onboarding reuses validation modules from backend/src.
+      - name: Install shared validation dependencies
+        if: matrix.part == 'frontend'
+        run: npm ci --prefix ../backend
       - name: Lint
         run: npm run lint
       - name: Typecheck
