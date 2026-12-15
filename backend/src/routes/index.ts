@@ -112,6 +112,7 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   const o = onboardingController(s);
   r.get("/onboarding", o.status);
   r.get("/onboarding/keys", o.keys);
+  r.get("/sandbox/today", can("overview.view"), o.today);
   r.post("/onboarding/sandbox", rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
     keyGenerator: (req) => `sandbox:${req.session.user?.sub ?? "none"}`,
     handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } }), o.createSandbox);

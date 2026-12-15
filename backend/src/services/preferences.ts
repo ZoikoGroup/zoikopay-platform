@@ -69,10 +69,22 @@ const STEPS: Record<string, string[]> = {
   webhook: ["screen.ZP-BRW-013.create", "screen.ZP-BRW-013.send_test"],
   product: ["screen.ZP-COM-002.create"],
   payment: ["sandbox.payment_intent.preview", "screen.ZP-STR-015.simulate_payment"],
+  // Groups that follow the setup wizard's "What do you need?" (Q42 42.18).
+  customer: ["screen.ZP-COM-001.create"],
+  link: ["screen.ZP-COM-003.create"],
+  link_paid: ["screen.ZP-COM-003.simulate_payment"],
+  invoice: ["screen.ZP-COM-005.create"],
+  invoice_sent: ["screen.ZP-COM-005.finalize"],
+  subscription: ["screen.ZP-COM-004.create"],
 };
 
 export function setupProgress(s: Services, ctx: CallContext): Record<string, boolean> {
   const mine = s.audit.list({ actorSub: ctx.principal.sub, outcome: "SUCCEEDED" });
   const done = new Set(mine.map((e) => e.action));
-  return Object.fromEntries(Object.entries(STEPS).map(([step, actions]) => [step, actions.some((a) => done.has(a))]));
+  const progress: Record<string, boolean> = Object.fromEntries(Object.entries(STEPS).map(([step, actions]) => [step, actions.some((a) => done.has(a))]));
+  // "Create a product with a recurring price": a product this user created whose billing is recurring (a one-off product does not count).
+  const created = new Set(mine.filter((e) => e.action === "screen.ZP-COM-002.create").map((e) => e.resource?.id));
+  progress.recurring_product = s.screens.rawRows("ZP-COM-002")
+    .some((r) => created.has(r.id) && String(r.fields.billing ?? "").startsWith("Recurring"));
+  return progress;
 }

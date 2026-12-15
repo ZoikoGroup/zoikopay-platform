@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { COUNTRIES } from "../data/countries";
 import { onboardingChanged, useOnboarding } from "../hooks/useOnboarding";
 import { useSession } from "../hooks/useSession";
+import { useBusinessFlow } from "../hooks/useSetupGuide";
 import { api } from "../services/api";
 import type { SetupAnswers, SetupBody, SetupNeed, SetupPath } from "../types/api";
 import { SetupPanel } from "./SetupPanel";
@@ -13,7 +14,8 @@ import { DashboardPreview, DeveloperPicture, GuidedPicture } from "./SetupPictur
  * review). The TEST sandbox already exists: it was made at Register. The
  * wizard opens over the new dashboard, saves each screen's answers (the
  * sandbox keeps its name, decision 1A) and can always be skipped. LIVE stays
- * refused: "Get your live account now" opens Verify your business.
+ * refused: "Get your live account now" opens Verify your business: merchant
+ * onboarding when its database is configured, otherwise /verify (Q42 42.21).
  */
 const NEEDS: { key: SetupNeed; title: string; text: string }[] = [
   { key: "online_payments", title: "Online payments", text: "Take card payments on a hosted Checkout page." },
@@ -42,11 +44,12 @@ export function SetupWizard() {
   const [closed, setClosed] = useState(false);
   const o = status.data;
   if (!owner || closed || !o?.sandbox || o.setup?.state !== "pending") return null;
-  return <Wizard setup={o.setup} country={o.setup.country ?? o.sandbox.country ?? ""} onClosed={() => setClosed(true)} />;
+  return <Wizard setup={o.setup} country={o.setup.country ?? o.sandbox.country ?? ""} submitted={!!o.verification} onClosed={() => setClosed(true)} />;
 }
 
-function Wizard({ setup, country, onClosed }: { setup: SetupAnswers; country: string; onClosed: () => void }) {
+function Wizard({ setup, country, submitted, onClosed }: { setup: SetupAnswers; country: string; submitted: boolean; onClosed: () => void }) {
   const { can } = useSession();
+  const business = useBusinessFlow(true, submitted);
   const navigate = useNavigate();
   const [screen, setScreen] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -196,7 +199,7 @@ function Wizard({ setup, country, onClosed }: { setup: SetupAnswers; country: st
     <SetupPanel {...common} wide title="Get started in your sandbox." lead="Your sandbox is ready. Try Zoiko Pay with TEST data before you go live."
       actions={(
         <>
-          <button type="button" className="btn" onClick={() => void finish("/verify")} disabled={busy}>Get your live account now</button>
+          <button type="button" className="btn" onClick={() => void finish(business.to)} disabled={busy}>Get your live account now</button>
           <button type="button" className="btn btn-primary" onClick={() => void finish(home)} disabled={busy}>Go to sandbox</button>
         </>
       )}>

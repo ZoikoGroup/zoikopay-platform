@@ -4,6 +4,7 @@ import type {
   ActivityResponse, Environment, KpiResponse, Me, Page, Payment, PaymentDetail, Period, RecentActivityItem, ScopeOptions,
   SystemHealth, PlatformSummary, XaList, XaGrant, XaOptions, XaPayment, AccessMembers, AccessMember, AccessOptions, AccessRequestBody,
   CreatedSandbox, OnboardingStatus, SandboxKeys, SetupAnswers, SetupBody, VerificationBody, VerificationSummary,
+  MerchantApplicationSummary, MerchantOnboardingOptions, SandboxToday,
 } from "../types/api";
 import { http, qs, request } from "./http";
 
@@ -82,6 +83,11 @@ export const api = {
   createSandbox: () => http.post<{ sandbox: CreatedSandbox; next: string }>(`${V1}/onboarding/sandbox`, {}),
   saveSetup: (body: SetupBody) => http.patch<{ setup: SetupAnswers }>(`${V1}/onboarding/setup`, body),
   submitVerification: (body: VerificationBody) => http.post<{ verification: VerificationSummary }>(`${V1}/onboarding/verification`, body),
+  /** Today on the sandbox dashboard, in calendar days of the given time zone. */
+  sandboxToday: (timeZone: string, s?: AbortSignal) => http.get<SandboxToday>(`${V1}/sandbox/today${qs({ tz: timeZone })}`, s),
+  /** Merchant onboarding (PR #11): is its database configured, and the person's applications. */
+  merchantOnboardingOptions: (s?: AbortSignal) => http.get<MerchantOnboardingOptions>(`${V1}/onboarding/options`, s),
+  merchantApplications: (tenant: string, s?: AbortSignal) => http.get<MerchantApplicationSummary[]>(`${V1}/onboarding/applications${qs({ tenant })}`, s),
 
   screen: (id: string, q: { status?: string; q?: string }, s?: AbortSignal) => http.get<ScreenList>(`${V1}/screens/${id}${qs(q)}`, s),
   record: (id: string, recordId: string, s?: AbortSignal) => http.get<RecordView>(`${V1}/screens/${id}/records/${encodeURIComponent(recordId)}`, s),

@@ -544,6 +544,25 @@ export interface OnboardingStatus {
   live: { available: boolean; reason: string };
 }
 
+/** "Today" on a TEST sandbox dashboard: real figures from the sandbox's own TEST records (Q42, decisions E and F). */
+export interface SandboxToday {
+  currency: string;
+  timeZone: string;
+  today: { grossMinor: string; payments: number };
+  yesterday: { grossMinor: string; payments: number };
+  /** Gross volume per hour of today (minor units), oldest first. */
+  hourly: string[];
+  balance: { availableMinor: string; note: string };
+}
+
+/** Merchant onboarding (PR #11): only what the Setup guide reads to choose the "Verify your business" flow. */
+export interface MerchantOnboardingOptions {
+  databaseConfigured: boolean;
+  tenantIds: string[];
+}
+export type MerchantApplicationState = "DRAFT" | "VERIFICATION_PENDING" | "INFORMATION_REQUIRED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED";
+export interface MerchantApplicationSummary { id: string; legalName?: string; state: MerchantApplicationState; version: number; updated: string }
+
 export interface VerificationBody {
   business: { type: string; legalName: string; registrationNumber: string; industry: string; addressLine1: string; city: string;
     postcode: string; country: string; productDescription: string };
