@@ -15,18 +15,21 @@ export const steps = stages.flatMap(x => x.steps);
 export const labels: Record<string, string> = { INDIVIDUAL: 'Individual', SOLE_PROPRIETOR: 'Sole proprietor', PARTNERSHIP: 'Partnership', LLP: 'LLP', COMPANY: 'Private limited company', TRUST: 'Trust', PAN_CARD: 'PAN card', REGISTRATION: 'Registration certificate', UDYAM: 'Udyam registration', SHOP_LICENSE: 'Shop licence', TAX_RETURN: 'Tax return', GST_CERTIFICATE: 'GST certificate', IEC_LICENSE: 'IEC licence', UTILITY_BILL: 'Utility bill', BANK_STATEMENT: 'Bank statement', GOVERNMENT_ADDRESS: 'Government address proof', CANCELLED_CHEQUE: 'Cancelled cheque', PASSPORT: 'Passport', DRIVING_LICENSE: 'Driving licence', VOTER_ID: 'Voter ID', OTHER: 'Other accepted identity document', CONSTITUTION: 'Governing document', OWNERSHIP_DECLARATION: 'Ownership declaration', AUTHORIZATION: 'Signatory authorization', EDD_EVIDENCE: 'Additional business evidence' };
 
 export const referenceHeadings: Record<string, string> = {
- businessType: "Let’s start with your business type", businessStructure: 'Business structure', tax: 'Enter your tax details', business: 'Tell us about your business', representative: 'Verify you represent this business', owners: 'Verify you represent this business', products: 'What products or services will you offer?', bank: 'Bank account and settlement details', public: 'Add customer support details', descriptor: 'Add a statement descriptor', documents: 'Documents and evidence', security: 'Keep your account secure', extras: 'Add extras', fraud: 'Fraud protection', taxExtra: 'Automate tax collection on your sales', climate: 'Show customers your climate commitment', review: 'Review and submit'
+ businessType: 'Set up your business profile', businessStructure: 'Choose your business structure', tax: 'Business tax records', business: 'Your business at a glance',
+ representative: 'Confirm your role in the business', owners: 'People behind your business', products: 'Your products and services', bank: 'Where you receive settlements',
+ public: 'Help customers contact you', descriptor: 'Choose your payment reference', documents: 'Upload business evidence', security: 'Protect your Zoiko Pay account',
+ extras: 'Explore optional tools', fraud: 'Choose a fraud protection preference', taxExtra: 'Set your tax preferences', climate: 'Choose a climate preference', review: 'Check your details and submit'
 };
 export const referenceDescriptions: Record<string, string> = {
- tax: 'Provide the tax information shown on your business records. Authorized verification is required to confirm these details.',
- businessType: 'This helps ZoikoPay set up your account correctly. Not sure which to choose?',
- business: 'This information is collected to better serve your business and comply with regulators and financial partners, as indicated in the',
- representative: 'We will use this information to verify your identity and keep your account safe.',
- owners: 'We will use this information to verify your identity and keep your account safe.',
- products: 'We use this information to ensure your product or service offerings meet regulatory and banking partner requirements. Some businesses may have restrictions.',
- public: 'We require this so that we know customers can reach you if they have questions about a charge – which helps reduce disputes. It’s also required by our financial partners.',
- descriptor: 'This shows up on your customers’ bank or credit card statements. To prevent chargebacks and disputes, it must be similar to your business name or URL.',
- security: 'These settings apply only to you. Anyone you invite to your team will need to configure their own two-step authentication.'
+ businessType: 'Choose the location and structure that match your business records.',
+ tax: 'Add the tax identifiers registered to this business. We check them as part of verification.',
+ business: 'Tell us how your business operates so we can assess your account application. Read our',
+ representative: 'We check the identity of the person authorised to manage this Zoiko Pay account.',
+ owners: 'Add the people who own or control your business, using their official records.',
+ products: 'Describe your offering and choose its closest category. This helps us assess payment eligibility.',
+ public: 'Provide the contact details customers should use when they need help with a payment.',
+ descriptor: 'Choose a recognisable name for customers’ bank statements. Use a name connected to your business or website.',
+ security: 'Add a sign-in protection method for your own account. Each team member sets up their own protection.'
 };
 
 export const sidebarSteps = [['businessType','Business type'],['business','Business details'],['representative','Account representative'],['owners','Business owners'],['products','Products or services'],['public','Public details'],['descriptor','Statement descriptor']];

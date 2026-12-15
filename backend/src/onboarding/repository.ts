@@ -104,7 +104,7 @@ export function loadOnboardingKey(env: NodeJS.ProcessEnv) {
     if (!file)
         return env.ONBOARDING_DATA_KEY;
     const stat = lstatSync(file);
-    if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0)
+    if (!stat.isFile() || stat.isSymbolicLink() || (process.platform !== 'win32' && (stat.mode & 0o077) !== 0))
         throw new Error('Onboarding key file must be a private regular file');
     const value = readFileSync(file, 'utf8').trim();
     cipher(value);
