@@ -8,9 +8,11 @@
 #      to a file in a fresh log directory.
 #   3. Runs backend/scripts/e2e-auth.mjs, which prints PASS/FAIL per check.
 #   4. Stops the three servers. The Docker stack is left running.
-#   5. Pass or fail, puts Keycloak's email back on the settings in
+#   5. Pass or fail, recreates Keycloak with the email settings in
 #      deploy/compose/.env (Gmail if ZP_SMTP_* are set, Mailpit if not): this
-#      run uses Mailpit only. Accounts are kept (scripts/keycloak-email.mjs).
+#      run uses Mailpit only. Recreating it here, while it holds only this
+#      run's test accounts, keeps a later `make up` from recreating it (and
+#      deleting accounts registered by then) because its settings differ.
 #
 # LOCAL STACK AND SYNTHETIC DATA ONLY. Needs Docker, Go, Node, and `npm ci`
 # done in backend/ and frontend/. Ports 8080, 4000 and 5173 must be free.
@@ -42,9 +44,15 @@ cleanup() {
   local code=$?
   for pid in "${pids[@]}"; do stop "$pid"; done
   printf '\nServers stopped. Logs: %s\n' "$logs"
-  # This run sent email to Mailpit only: give Keycloak back the settings in .env.
-  if [ "$stack_up" = 1 ] && ! node scripts/keycloak-email.mjs; then
-    printf 'e2e-auth: could not restore Keycloak email; run: node scripts/keycloak-email.mjs\n' >&2
+  # This run started Keycloak with Mailpit only. Recreate it now with the settings in
+  # .env (the shell's empty ZP_SMTP_* removed, so .env applies), while it holds only
+  # this run's test accounts; otherwise the next `make up` would recreate it later.
+  if [ "$stack_up" = 1 ]; then
+    printf '\n== Keycloak: back to the email settings in deploy/compose/.env\n'
+    if (unset ZP_SMTP_HOST ZP_SMTP_PORT ZP_SMTP_USER ZP_SMTP_PASSWORD ZP_SMTP_FROM; make up) >"$logs/keycloak-restore.log" 2>&1 \
+      && node scripts/keycloak-email.mjs; then :; else
+      printf 'e2e-auth: could not restore Keycloak email (see %s); run: make up\n' "$logs/keycloak-restore.log" >&2
+    fi
   fi
   exit "$code"
 }
