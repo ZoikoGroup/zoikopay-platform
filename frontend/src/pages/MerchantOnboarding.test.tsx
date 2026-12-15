@@ -17,7 +17,7 @@ function fixture() { return { id, version: 1, state: 'DRAFT', step: 'businessTyp
     }[], requirements: [{ key: 'PAN:business', name: 'Business PAN', subject: 'business', types: ['PAN_CARD'], checks: ['PAN'], basis: 'IN_SANDBOX_ONBOARDING_1' }], issues: [{ path: 'pan', message: 'Enter PAN.' }], checks: [], decisions: [] }; }
 function mount() { return render(<MemoryRouter><MerchantOnboarding /></MemoryRouter>); }
 async function open(step = 'businessType') { app.step = step; mount(); fireEvent.click(await screen.findByRole('button', { name: 'Untitled draft · DRAFT' })); await screen.findByRole('main'); }
-beforeEach(() => { vi.resetAllMocks(); app = fixture(); vi.spyOn(window, 'confirm').mockReturnValue(true); vi.mocked(http.get).mockImplementation(async (path) => ({ data: path.endsWith('/options') ? { terms: 'ZOIKO_SANDBOX_TERMS_1', policy: 'IN_SANDBOX_ONBOARDING_1', tenantIds: ['ten_fictional'], entityTypes: ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'], reviewer: false, databaseConfigured: true, extras: [{ id: 'fraud', status: 'UNAVAILABLE', reason: 'No approved fraud plans configured.' }] } : path.includes('/security') ? { confirmed: false, methods: [], accountUrl: 'https://idp.example.test/account/' } : path.includes('/applications/') ? structuredClone(app) : [{ id, legalName: app.profile.legalName, state: app.state, version: app.version }], meta: {} } as never)); vi.mocked(request).mockImplementation(async (_method, path, body) => { const b = body as {
+beforeEach(() => { vi.resetAllMocks(); app = fixture(); vi.spyOn(window, 'confirm').mockReturnValue(true); vi.mocked(http.get).mockImplementation(async (path) => ({ data: path.includes('/registration?') ? {openApplication:['DRAFT','INFORMATION_REQUIRED'].includes(app.state)?{id,legalName:app.profile.legalName,state:app.state,version:app.version}:null,businessName:''} : path.endsWith('/options') ? { terms: 'ZOIKO_SANDBOX_TERMS_1', policy: 'IN_SANDBOX_ONBOARDING_1', tenantIds: ['ten_fictional'], entityTypes: ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'], reviewer: false, databaseConfigured: true, extras: [{ id: 'fraud', status: 'UNAVAILABLE', reason: 'No approved fraud plans configured.' }] } : path.includes('/security') ? { confirmed: false, methods: [], accountUrl: 'https://idp.example.test/account/' } : path.includes('/applications/') ? structuredClone(app) : [{ id, legalName: app.profile.legalName, state: app.state, version: app.version }], meta: {} } as never)); vi.mocked(request).mockImplementation(async (_method, path, body) => { const b = body as {
     version: number;
     profile: Profile;
     step: string;
@@ -86,7 +86,7 @@ it('persists the destination step before Continue completes',async()=>{
 
 it('shows a simple registration entry for a new customer, without empty application controls', async () => {
     const previous=vi.mocked(http.get).getMockImplementation()!;
-    vi.mocked(http.get).mockImplementation(async (path, ...args) => path.includes('application-queue') || path.includes('/applications?') ? ({data:[],meta:{}} as never) : previous(path,...args));
+    vi.mocked(http.get).mockImplementation(async (path, ...args) => path.includes('/registration?') ? ({data:{openApplication:null,businessName:''},meta:{}} as never) : path.includes('application-queue') || path.includes('/applications?') ? ({data:[],meta:{}} as never) : previous(path,...args));
     mount(); await screen.findByRole('heading',{name:'Register your business'});
     await waitFor(()=>expect(screen.getByRole('button',{name:'Register your business'})).toBeEnabled());
     expect(screen.queryByLabelText('Search loaded applications')).toBeNull();
@@ -304,3 +304,28 @@ it('continues from confirmed security to saved extras and then review', async ()
  expect(app.step).toBe('review');
 });
 it('resumes the saved extras page',async()=>{await open('extras');expect(await screen.findByRole('heading',{name:'Choose a fraud protection preference'})).toBeVisible();});
+
+it.each(['DRAFT','INFORMATION_REQUIRED'])('resumes an existing %s registration without creating another draft',async state=>{
+ app.state=state;app.profile.legalName='Fictional sandbox business';
+ mount();const button=await screen.findByRole('button',{name:'Continue registration'});
+ await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+ await screen.findByRole('main');expect(request).not.toHaveBeenCalled();
+ expect(screen.queryByLabelText('Search loaded applications')).toBeNull();expect(screen.queryByLabelText('Application status')).toBeNull();
+ expect(screen.queryByRole('button',{name:'Previous applications'})).toBeNull();expect(screen.queryByRole('button',{name:'Next applications'})).toBeNull();
+});
+it('names unnamed owner drafts with the sandbox business name without changing legal details',async()=>{
+ const original=vi.mocked(http.get).getMockImplementation()!;
+ vi.mocked(http.get).mockImplementation(async (...args)=>args[0].includes('/registration?')?{data:{openApplication:{id,legalName:'',state:'DRAFT',version:1},businessName:'Fictional sandbox business'},meta:{}} as never:original(...args));
+ mount();expect(await screen.findByRole('button',{name:'Fictional sandbox business · DRAFT'})).toBeVisible();expect(app.profile.legalName).toBe('');
+});
+it('keeps search, status and pagination available to staff reviewers',async()=>{
+ const original=vi.mocked(http.get).getMockImplementation()!;
+ vi.mocked(http.get).mockImplementation(async (...args)=>args[0].endsWith('/options')?{data:{terms:'TEST',policy:'TEST',tenantIds:['ten_fictional'],entityTypes:[],reviewer:true,databaseConfigured:true,extras:[]},meta:{}} as never:original(...args));
+ mount();expect(await screen.findByLabelText('Search loaded applications')).toBeVisible();expect(screen.getByLabelText('Application status')).toBeVisible();expect(screen.getByRole('button',{name:'Next applications'})).toBeVisible();
+});
+it('finds an open draft even when it is outside the first queue page',async()=>{
+ const original=vi.mocked(http.get).getMockImplementation()!;
+ vi.mocked(http.get).mockImplementation(async (...args)=>args[0].includes('/application-queue?')?{data:{items:Array.from({length:20},(_,i)=>({id:'closed-'+i,legalName:'Closed '+i,state:'REJECTED',version:1})),nextCursor:'older-page'},meta:{}} as never:original(...args));
+ mount();const resume=await screen.findByRole('button',{name:'Continue registration'});await waitFor(()=>expect(resume).toBeEnabled());fireEvent.click(resume);
+ await screen.findByRole('main');expect(request).not.toHaveBeenCalled();expect(vi.mocked(http.get).mock.calls.some(([path])=>path.includes('/applications/'+id))).toBe(true);
+});

@@ -46,6 +46,10 @@ jobs:
           ONBOARDING_TEST_DATABASE_URL: postgresql://zp_sandbox_runtime:local-only-sandbox-runtime@127.0.0.1:55481/zoikopay_sandbox
           PASSKEY_TEST_DATABASE_URL: postgresql://zp_sandbox_runtime:local-only-sandbox-runtime@127.0.0.1:55490/zoikopay_sandbox
         run: node backend/scripts/check-sandbox-databases.mjs
+      - name: Registration concurrency regressions
+        env:
+          ONBOARDING_TEST_DATABASE_URL: postgresql://zp_sandbox_runtime:local-only-sandbox-runtime@127.0.0.1:55481/zoikopay_sandbox
+        run: npm test --prefix backend -- test/openRegistrationPg.test.ts
       - name: Stack logs on failure
         if: failure()
         run: docker compose -f deploy/compose/compose.yaml logs --no-color
