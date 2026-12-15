@@ -30,3 +30,9 @@ Check `docker compose -f deploy/compose/compose.yaml ps` and `docker compose -f 
 - `make e2e-auth` remains the existing real-auth regression check. It resets its selected Compose stack and temporarily changes its test realm, so run only on a disposable isolated project, never against personal data. This PR does not change that test's login configuration.
 
 Production still requires managed keys, hardened databases/scanning, configured providers and separately approved activation. Local drafts and passkeys do not simulate verified merchants or enable live payments.
+
+## Continuing an owner registration
+
+The merchant-owner entry point resumes a saved DRAFT or INFORMATION_REQUIRED application. A dedicated lookup finds it even outside the first queue page. Creation requests are serialized by the sandbox's tenant/legal-entity scope in PostgreSQL, so double clicks and concurrent tabs cannot create another open registration through the API. Existing legacy duplicates are retained unchanged; Continue selects the most recently updated open application deterministically, and saved applications remain selectable. No cleanup/deletion migration runs.
+
+An unfinished application has the sandbox business name as a display label, without filling the legal business name automatically. Search, status filtering and pagination belong to the staff review queue, not the owner entry page. The dialog focuses its loaded heading and keeps keyboard focus in the native modal; use Save and exit to leave safely.

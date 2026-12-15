@@ -6,7 +6,7 @@ import type { OnboardingService } from './service.js';
 import { reviewer } from './service.js';
 import { AppError, errors } from '../types/errors.js';
 import { entityTypes, countryPolicies, POLICY, TERMS } from './policy.js';
-export function onboardingRoutes(service: OnboardingService | undefined) {
+export function onboardingRoutes(service: OnboardingService | undefined, businessName: (p: import('../authorization/principal.js').Principal, tenant: string) => string = () => '') {
     const r = Router();
     const actor = (req: import('express').Request) => { if (!req.principal)
         throw errors.unauthenticated(); return req.principal; };
@@ -26,7 +26,8 @@ export function onboardingRoutes(service: OnboardingService | undefined) {
     r.get('/security', async (req, res) => { res.json({ data: await connected().securityStatus(actor(req).sub), meta: { source: 'console' } }); });
     r.get('/application-queue', async (req, res) => { if (req.query.cursor !== undefined && typeof req.query.cursor !== 'string' || req.query.state !== undefined && typeof req.query.state !== 'string') throw new AppError(400, 'VALIDATION_FAILED', 'Invalid queue query'); res.json({ data: await connected().applicationPage(actor(req), tenant(req), req.query.cursor as string | undefined, req.query.state as string | undefined), meta: { source: 'console' } }); });
     r.get('/applications', async (req, res) => { res.json({ data: await connected().list(actor(req), tenant(req)), meta: { source: 'console' } }); });
-    r.post('/applications', async (req, res) => { res.status(201).json({ data: await connected().command(actor(req), tenant(req), undefined, 'create', req.body, req.get('Idempotency-Key') ?? '', req.requestId), meta: { source: 'console' } }); });
+    r.get('/registration', async (req,res) => { const p=actor(req), t=tenant(req); res.json({data:{openApplication:await connected().openRegistration(p,t), businessName:businessName(p,t)},meta:{source:'console'}}); });
+    r.post('/applications', async (req, res) => { res.status(201).json({ data: await connected().command(actor(req), tenant(req), undefined, 'create', req.body, req.get('Idempotency-Key') ?? '', req.requestId, {businessName:businessName(actor(req),tenant(req))}), meta: { source: 'console' } }); });
     r.get('/applications/:id/activation', async (req, res) => { const application = await connected().get(actor(req), tenant(req), String(req.params.id)); res.json({ data: application.paymentEligibility, meta: { source: 'console' } }); });
     r.get('/applications/:id', async (req, res) => { if (!z.uuid().safeParse(req.params.id).success)
         throw errors.notFound(); res.json({ data: await connected().get(actor(req), tenant(req), String(req.params.id)), meta: { source: 'console' } }); });

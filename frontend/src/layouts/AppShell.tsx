@@ -54,8 +54,18 @@ export function AppShell() {
     const dialog = onboardingDialog.current;
     const previousOverflow = document.body.style.overflow;
     dialog?.showModal();
+    const focusHeading = () => {
+      const heading = dialog?.querySelector<HTMLElement>('h1, h2');
+      if (!heading) return false;
+      heading.tabIndex = -1;
+      heading.focus();
+      return true;
+    };
+    const observer = new MutationObserver(() => { if (focusHeading()) observer.disconnect(); });
+    if (!focusHeading() && dialog) observer.observe(dialog, { childList: true, subtree: true });
     document.body.style.overflow = "hidden";
     return () => {
+      observer.disconnect();
       dialog?.close();
       document.body.style.overflow = previousOverflow;
     };
@@ -78,7 +88,7 @@ export function AppShell() {
       {/* Setup guide at the bottom right, and the setup wizard over the dashboard after Register (Q42). */}
       {!onboarding && <><SetupGuidePanel /><SetupWizard /></>}
       {onboarding && <dialog ref={onboardingDialog} autoFocus tabIndex={-1} className="onboarding-dialog" aria-label="Business onboarding" onCancel={event => event.preventDefault()}>
-        <div className="merchant-registration"><a className="skip-link" href="#registration-main">Skip to registration</a><Outlet /></div>
+        <div className="merchant-registration"><Outlet /></div>
       </dialog>}
     </div>
   );
