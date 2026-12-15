@@ -136,6 +136,6 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   r.post("/exceptional-access/:id/actions/:action", can("area.exceptional"), c.xaAction);
   r.get("/exceptional-access/:id/payments", can("area.exceptional"), c.xaPayments);
   r.get("/exceptional-access/:id/payments/:paymentId", can("area.exceptional"), c.xaPayment);
-  r.use('/onboarding', onboardingRoutes(onboarding));
+  r.use('/onboarding', onboardingRoutes(onboarding, (p,tenant) => { const sandbox=s.onboarding.sandboxFor(p.sub); if (sandbox?.tenantId===tenant) return sandbox.businessName; return s.data.merchants('TEST').find(m=>m.tenantId===tenant && p.scope.tenantIds.includes(tenant) && (p.scope.merchantIds==='*' || p.scope.merchantIds.includes(m.id)))?.displayName ?? ''; }));
   return r;
 }
