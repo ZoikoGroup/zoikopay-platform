@@ -1,11 +1,10 @@
 import { BadgeCheck, ChevronDown, ChevronUp, Lock, Plus, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { STEPS, toggleSetupGuide } from "../components/SetupGuidePanel";
+import { toggleSetupGuide } from "../components/SetupGuidePanel";
+import { useSetupGuide } from "../hooks/useSetupGuide";
 import { useDismiss } from "../hooks/ui";
-import { useApi } from "../hooks/useApi";
 import { useOnboarding } from "../hooks/useOnboarding";
-import { api } from "../services/api";
 import { useSession } from "../hooks/useSession";
 import type { OnboardingStatus, Permission } from "../types/api";
 
@@ -72,16 +71,14 @@ function Ring({ done, total }: { done: number; total: number }) {
   );
 }
 
-/** The header's Setup guide button: opens or minimises the floating Setup guide (SetupGuidePanel). */
+/** The header's Setup guide button: opens (also after Close) or minimises the floating Setup guide; counts what the panel counts. */
 export function SetupGuide() {
-  const { can } = useSession();
-  const progress = useApi((signal) => api.setupProgress(signal), "setup-progress-button");
-  const steps = STEPS.filter((s) => can(s.permission));
-  if (!steps.length) return null;
-  const finished = steps.filter((s) => progress.data?.[s.key] === true).length;
+  const guide = useSetupGuide();
+  if (!guide.groups.length) return null;
   return (
-    <button type="button" className="btn btn-sm setup-guide-btn hide-phone" onClick={toggleSetupGuide}>
-      Setup guide <Ring done={finished} total={steps.length} />
+    <button type="button" className="btn btn-sm setup-guide-btn hide-phone" onClick={toggleSetupGuide}
+      aria-label={`Setup guide, ${guide.done} of ${guide.total} done`}>
+      Setup guide <Ring done={guide.done} total={guide.total} />
     </button>
   );
 }

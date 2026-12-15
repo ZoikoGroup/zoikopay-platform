@@ -117,7 +117,7 @@ describe("sandbox bar: Verify your business at the top right", () => {
 /** Shows where the router is, so a test can see where a button went. */
 function Where() {
   const l = useLocation();
-  return <output data-testid="where">{l.pathname}</output>;
+  return <output data-testid="where">{l.pathname + l.search}</output>;
 }
 const where = () => screen.getByTestId("where").textContent;
 
@@ -270,6 +270,18 @@ describe("setup wizard after Register (Q42 42.16): before the dashboard, saves a
     click("Get your live account now");
     await vi.waitFor(() => expect(where()).toBe("/verify"));
     expect(patches(calls)).toEqual([{ complete: true }]);
+  });
+
+  it("Get your live account now opens merchant onboarding when its database is configured (Q42 42.21)", async () => {
+    wizard((c) => envelope(c.method === "PATCH" ? { setup: { state: "pending", needs: [] } }
+      : c.url.includes("/onboarding/options") ? { databaseConfigured: true, tenantIds: ["ten_x"] }
+        : c.url.includes("/onboarding/applications") ? [] : PENDING));
+    await heading(/^Welcome to Zoiko Pay\./);
+    for (let i = 0; i < 4; i += 1) click("Skip");
+    await heading(/^Get started in your sandbox/);
+    await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/onboarding/applications"))).toBe(true));
+    click("Get your live account now");
+    await vi.waitFor(() => expect(where()).toBe("/merchants?screen=ZP-BRW-002"));
   });
 
   it("is not shown once finished, or to anyone who is not the owner of a sandbox made here", async () => {

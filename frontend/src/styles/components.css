@@ -1475,6 +1475,56 @@ a.list-row:hover {
 .zp-guide-pill:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .zp-guide-pill-count { padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: var(--fs-xs); }
 
+/* Setup guide top bar: Edit, Expand, Minimise, Close (Q42 42.20). */
+.zp-guide-tools { display: flex; align-items: center; gap: 2px; }
+.zp-guide-tools .btn-sm { padding-inline: 10px; }
+.zp-guide-float--wide { width: min(560px, calc(100vw - 40px)); max-height: min(760px, calc(100vh - 80px)); }
+.zp-guide-float--wide .zp-guide-items li { font-size: var(--fs-md, 15px); }
+.zp-guide-note { margin: 0; font-size: var(--fs-xs); color: var(--text-2); }
+.zp-guide-edit { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.zp-guide-edit input { width: 16px; height: 16px; accent-color: var(--brand); }
+.zp-guide-edit input:disabled + span { color: var(--text-2); }
+.zp-guide-edit small { color: var(--text-2); font-size: var(--fs-xs); }
+.zp-guide-group-btn:disabled { cursor: default; }
+.zp-guide-showall { justify-self: start; font-size: var(--fs-xs); }
+
+/* TEST sandbox dashboard: Today and the Next step card (Q42 42.17, 42.19). */
+.cc-sandbox { display: grid; gap: var(--s-4); align-items: start; }
+.cc-sandbox > :not(.cc-sandbox-main):not(.cc-sandbox-side) { grid-column: 1 / -1; }
+.cc-sandbox .cc-sandbox-side { margin: 0; width: 100%; }
+@media (min-width: 1100px) {
+  .cc-sandbox { grid-template-columns: minmax(0, 1fr) 380px; }
+}
+.cc-sandbox-main { display: grid; gap: var(--s-4); min-width: 0; }
+.cc-today, .cc-next-step {
+  padding: var(--s-5); background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-lg);
+}
+.cc-today h2, .cc-next-step h2 { margin: 0; font-size: var(--fs-lg); }
+.cc-today h2 { display: flex; align-items: center; gap: 8px; }
+.cc-today-env { padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: var(--fs-xs); font-weight: 600; }
+.cc-today-error { margin: var(--s-3) 0 0; color: var(--red); font-size: var(--fs-sm); }
+.cc-today-grid { display: grid; gap: var(--s-5); margin-top: var(--s-4); }
+@media (min-width: 760px) {
+  .cc-today-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .cc-today-balance { border-left: 1px solid var(--line-faint); padding-left: var(--s-5); }
+}
+.cc-today-figures { display: flex; flex-wrap: wrap; gap: var(--s-6, 32px); margin: 0; }
+.cc-today-figures dt { color: var(--text-2); font-size: var(--fs-sm); }
+.cc-today-figures dd { margin: 2px 0 0; font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cc-today-figures dd.cc-today-muted { color: var(--text-2); }
+.cc-today-chart {
+  display: flex; align-items: flex-end; gap: 3px; height: 72px; margin-top: var(--s-4); padding-bottom: 1px; border-bottom: 1px solid var(--line);
+}
+.cc-today-bar { flex: 1; min-width: 2px; border-radius: 2px 2px 0 0; background: var(--brand); }
+.cc-today-bar[data-empty] { background: var(--line); }
+.cc-today-note { margin: var(--s-3) 0 0; color: var(--text-2); font-size: var(--fs-xs); }
+.cc-next-step { display: grid; gap: var(--s-2, 8px); border-left: 4px solid var(--brand); }
+.cc-next-step p { margin: 0; color: var(--text-2); }
+.cc-next-step .cc-next-kicker { font-size: var(--fs-xs); font-weight: 600; color: var(--brand); text-transform: uppercase; letter-spacing: 0.04em; }
+.cc-next-actions { display: flex; align-items: center; gap: 8px; margin-top: var(--s-2, 8px); }
+.cc-next-actions .zp-guide-form { display: inline-flex; }
+.cc-next-arrow { display: none; }
+
 /* Sandbox strip: the business name, and Verify your business at the right. */
 .sandbox-strip { position: relative; flex-wrap: wrap; }
 .zp-strip-name { font-weight: 600; }
@@ -1552,6 +1602,7 @@ a.zp-strip-button:focus-visible { outline: 2px solid var(--white); outline-offse
   .zp-setup-col { padding-top: 28px; }
   .zp-setup-cards, .zp-setup-start { grid-template-columns: minmax(0, 1fr); }
   .zp-guide-float { left: 12px; right: 12px; bottom: 12px; width: auto; }
+  .zp-guide-float--wide { top: 12px; max-height: none; }
   .zp-guide-pill { right: 12px; bottom: 12px; }
   .zp-strip-action { position: static; transform: none; }
   .zp-vb-card { grid-template-columns: 40px minmax(0, 1fr); }
