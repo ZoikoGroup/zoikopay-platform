@@ -768,6 +768,27 @@ const afterVerify = (await fresh.get("/api/v1/onboarding")).body?.data;
 check("verify your business: submitted for review (TEST), only the last 4 bank digits kept, LIVE still locked", verification.status === 201
   && afterVerify?.verification?.payoutAccountLast4 === "5555" && !JSON.stringify(afterVerify).includes("GB33BUKB") && afterVerify?.live?.available === false);
 
+// Today on the sandbox dashboard (Q42 42.19): real TEST figures from the sandbox's own records, 0.00 until a test payment.
+const todayPath = "/api/v1/sandbox/today?tz=Europe%2FLondon";
+const todayBefore = (await fresh.get(todayPath)).body?.data;
+check("today: 0.00 before any test payment (gross today, yesterday, balance)", todayBefore?.today?.grossMinor === "0"
+  && todayBefore?.yesterday?.grossMinor === "0" && todayBefore?.balance?.availableMinor === "0" && todayBefore?.timeZone === "Europe/London"
+  && Array.isArray(todayBefore?.hourly) && todayBefore.hourly.length >= 23, JSON.stringify(todayBefore?.today ?? null));
+const sandboxSecret = keep((await fresh.get("/api/v1/onboarding/keys")).body?.data?.secret);
+const testApi = async (path, body) => {
+  const res = await fetch(`${CONSOLE}/v1${path}`, { method: "POST", headers: { authorization: `Bearer ${sandboxSecret}`, "content-type": "application/json" },
+    body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+const testIntent = sandboxSecret ? await testApi("/payment_intents", { amount_minor: 1234 }) : { status: 0 };
+const testPaid = testIntent.body?.id ? await testApi(`/payment_intents/${testIntent.body.id}/confirm`, { card_number: "4242424242424242", expiry: "12/34", cvc: "123" }) : { status: 0 };
+const todayAfter = (await fresh.get(todayPath)).body?.data;
+check("today: a TEST payment with the sandbox key fills in today's gross volume, its hour and the balance (after fees)", testPaid.status === 200
+  && todayAfter?.today?.grossMinor === "1234" && todayAfter?.today?.payments === 1 && todayAfter?.hourly?.some((h) => h === "1234")
+  && Number(todayAfter?.balance?.availableMinor) > 0 && Number(todayAfter?.balance?.availableMinor) < 1234, `${testIntent.status}/${testPaid.status} ${JSON.stringify(todayAfter?.today ?? null)}`);
+check("today: only for the owner of a sandbox made at Register", [403, 404].includes((await mops.get(todayPath)).status)
+  && [401, 403, 404].includes((await staff.get(todayPath)).status));
+
 const change = await fresh.start("/auth/password");
 check("console: Change password opens Keycloak's own password page", change.status === 303 && new URL(change.location ?? CONSOLE).searchParams.get("kc_action") === "UPDATE_PASSWORD");
 const changePage = await followToConsole(fresh.kc, await browse(fresh.kc, change.location));

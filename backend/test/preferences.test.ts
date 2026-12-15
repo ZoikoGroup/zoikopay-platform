@@ -31,4 +31,25 @@ describe("settings and setup guide (TEST, per user)", () => {
     await request(t.app).put("/api/v1/preferences/personal").set("Cookie", ops).set("Origin", ORIGIN).send({ phone: "+44 20 7946 0000" });
     expect(await progress()).toMatchObject({ product: true, details: true, webhook: false });
   });
+
+  it("ticks the steps that follow 'What do you need?'; only a recurring product ticks the recurring step", async () => {
+    const t = makeTestApp();
+    const ops = t.loginAs("merchant.ops");
+    const progress = async () => (await request(t.app).get("/api/v1/setup-progress").set("Cookie", ops)).body.data as Record<string, boolean>;
+    const create = (screen: string, values: Record<string, string>) => request(t.app).post(`/api/v1/screens/${screen}/records`)
+      .set("Cookie", ops).set("Origin", ORIGIN).send({ merchantId: FIXTURE_IDS.merchants.northwindUk, values });
+    expect(await progress()).toMatchObject({ customer: false, link: false, link_paid: false, invoice: false, invoice_sent: false,
+      recurring_product: false, subscription: false });
+
+    expect((await create("ZP-COM-002", { name: "Mug", price: "9", billing: "One-off" })).status).toBe(201);
+    expect(await progress()).toMatchObject({ product: true, recurring_product: false });
+    expect((await create("ZP-COM-002", { name: "Club", price: "5", billing: "Recurring · monthly" })).status).toBe(201);
+    expect((await create("ZP-COM-001", { name: "Ada", email: "ada@example.test" })).status).toBe(201);
+    expect((await create("ZP-COM-003", { product: "Mug", price: "9" })).status).toBe(201);
+    expect(await progress()).toMatchObject({ recurring_product: true, customer: true, link: true, link_paid: false });
+
+    // Someone else's recurring product does not tick this user's step.
+    const other = t.loginAs("merchant.owner");
+    expect((await request(t.app).get("/api/v1/setup-progress").set("Cookie", other)).body.data.recurring_product).toBe(false);
+  });
 });
