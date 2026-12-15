@@ -54,6 +54,12 @@ export interface OnboardingSnapshot {
   verificationByTenant: Record<string, VerificationSummary>;
 }
 
+/** Catalogue metadata only: gateway membership checks still decide all access. */
+function registerSandboxMerchant(sandbox: CreatedSandbox) {
+  return registerTestMerchant({ id: sandbox.merchantId, tenantId: sandbox.tenantId, legalEntityId: "cell_uk_01",
+    displayName: sandbox.businessName, currencies: ["GBP"], environment: "TEST" });
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 export class OnboardingStore {
@@ -75,6 +81,7 @@ export class OnboardingStore {
       for (const [k, v] of Object.entries(from)) if (isRecord(v) && ok(v)) into[k] = v as T;
     };
     copy(snap.sandboxBySub, this.sandboxBySub, (v) => typeof v.tenantId === "string" && typeof v.merchantId === "string" && v.environment === "TEST");
+    for (const sandbox of Object.values(this.sandboxBySub)) registerSandboxMerchant(sandbox);
     copy(snap.setupBySub, this.setupBySub, () => true);
     copy(snap.verificationByTenant, this.verificationByTenant, () => true);
   }
@@ -83,6 +90,7 @@ export class OnboardingStore {
     return this.sandboxBySub[sub];
   }
   rememberSandbox(sub: string, sandbox: CreatedSandbox): void {
+    registerSandboxMerchant(sandbox);
     this.sandboxBySub[sub] = sandbox;
     this.onChange?.();
   }
@@ -112,8 +120,7 @@ export async function sandboxKeys(s: Services, ctx: CallContext, user: SessionUs
   const sandbox = s.onboarding.sandboxFor(ctx.principal.sub);
   if (!sandbox) throw new AppError(404, "NOT_FOUND", "No sandbox for this account", "API keys here are for a sandbox made at Register.");
   if (user.emailVerified !== true) throw new AppError(409, "INVALID_STATE", "Verify your email first", "Your TEST API keys appear once your email is verified.");
-  const merchant = registerTestMerchant({ id: sandbox.merchantId, tenantId: sandbox.tenantId, legalEntityId: "cell_uk_01",
-    displayName: sandbox.businessName, currencies: ["GBP"], environment: "TEST" });
+  const merchant = registerSandboxMerchant(sandbox);
   return s.screens.sandboxKeys(merchant, new Date(s.now()).toISOString());
 }
 

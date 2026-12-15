@@ -58,7 +58,7 @@ export interface AuthorizationOptions {
   /** Pre-fills the email on the provider's page; never trusted on return. */
   loginHint?: string;
   /** Keycloak application-initiated action. */
-  kcAction?: "UPDATE_PASSWORD" | "VERIFY_EMAIL" | "UPDATE_EMAIL";
+  kcAction?: "UPDATE_PASSWORD" | "VERIFY_EMAIL" | "UPDATE_EMAIL" | "webauthn-register-passwordless" | "webauthn-register" | "CONFIGURE_TOTP" | "generate-recovery-authn-codes";
 }
 
 export interface AuthorizationTransaction extends AuthorizationRequest {

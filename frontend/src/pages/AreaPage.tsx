@@ -1,3 +1,4 @@
+import { MerchantOnboarding } from './MerchantOnboarding';
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { AuditView } from "../components/AuditView";
@@ -30,6 +31,7 @@ function PaymentExplorer() {
 }
 
 function Screen({ id }: { id: string }) {
+  if (id === "ZP-BRW-002") return <MerchantOnboarding />;
   if (MODULES[id]) return <ParityScreen id={id} />;
   if (id === "ZP-BRW-005") return <PaymentExplorer />;
   if (id === "ZP-BRW-004") return <SandboxIntent />;
@@ -44,6 +46,7 @@ export function AreaPage({ item }: { item: NavItem }) {
   const active = fromLink && item.screens.includes(fromLink) ? fromLink : tab;
   const spec = SCREENS[active];
 
+  if (item.key === "merchants" && active === "ZP-BRW-002") return <MerchantOnboarding applicationId={params.get("application") ?? undefined} />;
   if (item.key === "platform") return <PlatformPage />;
   if (item.key === "access") return <AccessPage />;
   if (item.key === "exceptional") return <ExceptionalPage />;
