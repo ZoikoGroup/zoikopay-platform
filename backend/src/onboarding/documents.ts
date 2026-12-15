@@ -1,3 +1,4 @@
+import { clamdScan } from './clamd.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm, stat } from 'node:fs/promises';
@@ -50,5 +51,6 @@ export async function configuredScan(config: ScannerConfig, mime: string, bytes:
 export const digest = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 export async function scan(mime: string, bytes: Buffer): Promise<'CLEAN' | 'INFECTED' | 'UNAVAILABLE'> {
+    if (process.env.NODE_ENV !== 'production' && process.env.ONBOARDING_CLAMAV_HOST) return clamdScan(process.env.ONBOARDING_CLAMAV_HOST, Number(process.env.ONBOARDING_CLAMAV_PORT ?? 3310), bytes);
     return configuredScan({ executable: process.env.ONBOARDING_CLAMSCAN_PATH ?? '', signatureFile: process.env.ONBOARDING_CLAMAV_SIGNATURE_FILE ?? '' }, mime, bytes);
 }

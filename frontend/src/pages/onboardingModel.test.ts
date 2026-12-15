@@ -7,11 +7,11 @@ describe('reference-sidebar merchant onboarding model', () => {
     it.each(['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'])('offers readable business structure %s', type => { expect(labels[type]).toBeTruthy(); });
 });
 
-it('uses the reference headings with ZoikoPay branding and keeps all steps covered', () => {
+it('uses original Zoiko Pay headings and keeps all steps covered', () => {
  for (const [step] of steps) expect(referenceHeadings[step!]).toBeTruthy();
- expect(referenceHeadings.businessType).toBe('Let’s start with your business type');
- expect(referenceHeadings.security).toBe('Keep your account secure');
- expect(referenceDescriptions.businessType).toContain('ZoikoPay');
+ expect(referenceHeadings.businessType).toBe('Set up your business profile');
+ expect(referenceHeadings.security).toBe('Protect your Zoiko Pay account');
+ expect(referenceDescriptions.businessType).toContain('business records');
  expect(JSON.stringify(referenceDescriptions)).not.toContain('Stripe');
 });
 
