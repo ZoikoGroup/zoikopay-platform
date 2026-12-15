@@ -1,6 +1,6 @@
 # Local merchant onboarding and passkeys (TEST only)
 
-Prerequisites: Docker Desktop/Engine with Compose v2, Node.js 22.16+ and npm. `make` runs the repository stack targets (Windows: Git Bash plus make, or WSL). Backend startup itself is plain Node.js and works from PowerShell, Terminal, or a Linux shell. No Homebrew, local PostgreSQL, OpenSSL CLI, or installed ClamAV is required.
+Prerequisites: Docker Desktop/Engine with Compose v2, Node.js 22.16+ and npm. `make` runs the repository stack targets (Windows: Git Bash plus make, or WSL). Backend startup itself is plain Node.js and works from PowerShell, Terminal, or a Linux shell. No Homebrew, local PostgreSQL, OpenSSL CLI, or installed ClamAV is required. Sandbox bootstrap files are checked out with LF endings even when Windows uses autocrlf.
 
 1. From the repository root, run `make up`. Compose initializes `onboarding-db`, `passkeys-db`, and `document-scanner` alongside the existing stack. ClamAV's first signature download can take several minutes. Its official image is x86-only and runs through Docker emulation on Apple Silicon; allow sufficient Docker memory (at least 6 GB for the full stack).
 2. Run `npm ci` in `backend/` and `frontend/`.
