@@ -96,8 +96,13 @@ docker compose -f deploy/compose/compose.yaml up -d --force-recreate keycloak
 ```
 
 This re-imports the realm and **deletes accounts you registered locally**
-(seeded users come back). `make e2e-auth` always clears these settings for its
-run and reads the emails from Mailpit (OPEN_QUESTIONS Q42 42.14, 42.L7).
+(seeded users come back). To change only the email settings and keep accounts,
+run `make keycloak-email` instead: it sets the realm's email from `.env` through
+Keycloak's admin API (`make keycloak-email-test` also sends a test verification
+email to the sender address). `make e2e-auth` always clears these settings for
+its run and reads the emails from Mailpit; when it finishes, pass or fail, it
+puts Keycloak back on the settings in `.env` (Gmail if `ZP_SMTP_*` are set,
+Mailpit if not) the same way (OPEN_QUESTIONS Q42 42.14, 42.L7).
 
 ## 3. Start the local stack
 

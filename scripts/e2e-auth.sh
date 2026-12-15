@@ -8,6 +8,9 @@
 #      to a file in a fresh log directory.
 #   3. Runs backend/scripts/e2e-auth.mjs, which prints PASS/FAIL per check.
 #   4. Stops the three servers. The Docker stack is left running.
+#   5. Pass or fail, puts Keycloak's email back on the settings in
+#      deploy/compose/.env (Gmail if ZP_SMTP_* are set, Mailpit if not): this
+#      run uses Mailpit only. Accounts are kept (scripts/keycloak-email.mjs).
 #
 # LOCAL STACK AND SYNTHETIC DATA ONLY. Needs Docker, Go, Node, and `npm ci`
 # done in backend/ and frontend/. Ports 8080, 4000 and 5173 must be free.
@@ -19,6 +22,7 @@ cd "$root"
 logs="${E2E_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/zoikopay-e2e.XXXXXX")}"
 mkdir -p "$logs/bin"
 pids=()
+stack_up=0
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'e2e-auth: %s\n' "$*" >&2; exit 2; }
@@ -38,6 +42,10 @@ cleanup() {
   local code=$?
   for pid in "${pids[@]}"; do stop "$pid"; done
   printf '\nServers stopped. Logs: %s\n' "$logs"
+  # This run sent email to Mailpit only: give Keycloak back the settings in .env.
+  if [ "$stack_up" = 1 ] && ! node scripts/keycloak-email.mjs; then
+    printf 'e2e-auth: could not restore Keycloak email; run: node scripts/keycloak-email.mjs\n' >&2
+  fi
   exit "$code"
 }
 trap cleanup EXIT INT TERM
@@ -73,6 +81,7 @@ else
   make nuke
   make up
 fi
+stack_up=1
 make migrate
 say "Synthetic seed"
 make seed-local >"$logs/seed.log"
