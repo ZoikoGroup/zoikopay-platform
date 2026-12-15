@@ -1,0 +1,4 @@
+# These files execute inside Linux containers even from Windows checkouts.
+deploy/compose/sandbox/*.sh text eol=lf
+deploy/compose/sandbox/*.sql text eol=lf
+backend/sql/sandbox/*.sql text eol=lf

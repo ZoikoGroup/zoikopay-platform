@@ -112,6 +112,67 @@ services:
       timeout: 3s
       retries: 30
 
+  onboarding-db:
+    image: postgres:18.1-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zoikopay_sandbox
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ZP_SANDBOX_SUPER_PASSWORD:-local-only-sandbox-super}
+      ZP_SANDBOX_PASSWORD: ${ZP_SANDBOX_PASSWORD:-local-only-sandbox-runtime}
+      ZP_SANDBOX_KIND: onboarding
+    ports:
+      - "127.0.0.1:${ZP_ONBOARDING_PORT:-55481}:5432"
+    volumes:
+      - onboardingdata:/var/lib/postgresql
+      - ./sandbox/init.sql:/docker-entrypoint-initdb.d/01-sandbox.sql:ro
+      - ./sandbox/init.sh:/sandbox-init.sh:ro
+      - ../../backend/sql/sandbox:/sandbox-sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d zoikopay_sandbox -tAc \"SELECT (to_regclass('onboarding.applications') IS NOT NULL AND to_regclass('onboarding.audit') IS NOT NULL AND has_table_privilege('zp_sandbox_runtime','onboarding.applications','UPDATE'))::text\" | grep -qx true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  passkeys-db:
+    image: postgres:18.1-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zoikopay_sandbox
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ZP_SANDBOX_SUPER_PASSWORD:-local-only-sandbox-super}
+      ZP_SANDBOX_PASSWORD: ${ZP_SANDBOX_PASSWORD:-local-only-sandbox-runtime}
+      ZP_SANDBOX_KIND: passkeys
+    ports:
+      - "127.0.0.1:${ZP_PASSKEYS_PORT:-55490}:5432"
+    volumes:
+      - passkeysdata:/var/lib/postgresql
+      - ./sandbox/init.sql:/docker-entrypoint-initdb.d/01-sandbox.sql:ro
+      - ./sandbox/init.sh:/sandbox-init.sh:ro
+      - ../../backend/sql/sandbox:/sandbox-sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d zoikopay_sandbox -tAc \"SELECT (to_regclass('zoiko_security.passkeys') IS NOT NULL AND to_regclass('zoiko_security.recovery_codes') IS NOT NULL AND has_table_privilege('zp_sandbox_runtime','zoiko_security.ceremonies','DELETE'))::text\" | grep -qx true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  document-scanner:
+    image: clamav/clamav:1.5.1
+    platform: linux/amd64 # Official image is x86; Docker emulates it on Apple Silicon.
+    environment:
+      TZ: UTC
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ZP_CLAMAV_PORT:-3310}:3310"
+    volumes:
+      - clamavdata:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      start_period: 180s
+      retries: 60
+
   # Grafana + Tempo + Loki + Prometheus (Mimir-compatible) + OTel Collector
   # in one image. Grafana on http://localhost:3001 (3000 is often taken by other dev servers); OTLP on 4317 (gRPC) / 4318 (HTTP).
   lgtm:
@@ -129,3 +190,6 @@ volumes:
   temporaldata:
   miniodata:
   lgtmdata:
+  onboardingdata:
+  passkeysdata:
+  clamavdata:
