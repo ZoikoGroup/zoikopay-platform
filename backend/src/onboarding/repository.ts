@@ -13,6 +13,8 @@ export interface Repository {
     openApplication?(tenant: string, owner: string, legalEntityIds: string[]): Promise<Application | undefined>;
     applicationPage?(tenant: string, options: PageOptions): Promise<{ records: Application[]; nextCursor?: string }>;
     list(tenant: string): Promise<Application[]>;
+    /** Every application of a tenant in creation order, one page at a time (background jobs such as sanctions rescreening). */
+    applicationsAfter?(tenant: string, cursor?: string, limit?: number): Promise<{ records: Application[]; nextCursor?: string }>;
     get(tenant: string, id: string): Promise<Application | undefined>;
     command(tenant: string, actor: string, key: string, digest: string, id: string, request: string, change: (current: Application | undefined) => Promise<{
         app: Application;
@@ -67,6 +69,14 @@ export class PgRepository implements Repository {
         id: string;
         cipher: string;
     }[]).map(x => this.crypto.open<Application>(x.cipher, t + ':' + x.id))); }
+    async applicationsAfter(t: string, cursor?: string, limit = 100) {
+        const size = Math.max(1, Math.min(100, limit));
+        return this.tx(t, async c => {
+            // Creation order, not update order: a job that updates what it reads must not skip or repeat applications.
+            const rows = (await c.query('SELECT id,cipher FROM onboarding.applications a WHERE tenant_id=$1 AND ($2::uuid IS NULL OR (created_at,id)>(SELECT created_at,id FROM onboarding.applications WHERE tenant_id=$1 AND id=$2::uuid)) ORDER BY created_at,id LIMIT $3', [t, cursor ?? null, size + 1])).rows as { id: string; cipher: string }[];
+            return { records: rows.slice(0, size).map(row => this.crypto.open<Application>(row.cipher, t + ':' + row.id)), nextCursor: rows.length > size ? rows[size - 1]?.id : undefined };
+        });
+    }
     async openApplication(t: string, owner: string, entities: string[]) {
         return this.tx(t, async c => {
             const row = (await c.query("SELECT id,cipher FROM onboarding.applications WHERE tenant_id=$1 AND owner_sub=$2 AND legal_entity_id=ANY($3::text[]) AND state IN ('DRAFT','INFORMATION_REQUIRED') ORDER BY updated_at DESC,id DESC LIMIT 1", [t,owner,entities])).rows[0] as {id:string;cipher:string} | undefined;

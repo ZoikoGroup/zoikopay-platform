@@ -11,6 +11,8 @@ import { FRESHNESS_MS } from '../src/onboarding/sanctions/sources.js';
 import type { ListEntry } from '../src/onboarding/sanctions/types.js';
 import type { Application } from '../src/onboarding/service.js';
 import { MemoryScreeningRecords, fixtureLists, memoryRepository, screeningApp } from './sanctionsHelpers.js';
+import { ScreeningDispatcher } from '../src/onboarding/sanctions/dispatcher.js';
+import { ZoikoSanctionsAdapter } from '../src/onboarding/sanctions/adapter.js';
 
 const newEntry: ListEntry = { source: 'UK', uid: 'FIC0099', kind: 'INDIVIDUAL', names: [{ full: 'Amelia THORNBURY', type: 'PRIMARY', weak: false }], dobs: [], programs: ['Fictional'] };
 
@@ -129,5 +131,34 @@ describe('rescreening', () => {
 
     it('covers exactly the approved, suspended and in-review states', () => {
         expect([...RESCREEN_STATES].sort()).toEqual(['APPROVED', 'INFORMATION_REQUIRED', 'SUSPENDED', 'UNDER_REVIEW', 'VERIFICATION_PENDING']);
+    });
+
+    it('reads every application of a tenant, page by page, not only the first 100', async () => {
+        const clock = Date.parse('2026-12-17T09:00:00Z');
+        const { store, lists } = await fixtureLists(() => clock);
+        const records = new MemoryScreeningRecords(() => clock);
+        const screener = new SanctionsScreener(lists, records);
+        const approved = Array.from({ length: 250 }, () => screeningApp([{ name: 'Amelia Thornbury' }], clock, { state: 'APPROVED' }));
+        const memory = memoryRepository(approved);
+        expect(await memory.repo.list('ten_fictional')).toHaveLength(100);
+        const rescreener = new Rescreener(memory.repo, screener, lists, store, () => ['ten_fictional'], () => clock);
+        await rescreener.catchUp();
+        expect(new Set(records.runs.map(r => r.applicationId)).size).toBe(250);
+        expect(memory.pages).toEqual([null, approved[99]!.id, approved[199]!.id]);
+        // The last application, on the third page, was rescreened and audited.
+        expect(memory.audit.filter(e => e.applicationId === approved[249]!.id).map(e => e.name)).toEqual(['screening.rescreen.recorded']);
+    });
+
+    it('lets the onboarding sweep reach applications after the first 100 too', async () => {
+        const clock = Date.parse('2026-12-17T09:00:00Z');
+        const { lists } = await fixtureLists(() => clock);
+        const records = new MemoryScreeningRecords(() => clock);
+        const apps = Array.from({ length: 120 }, () => screeningApp([{ name: 'Amelia Thornbury' }], clock));
+        const memory = memoryRepository(apps);
+        const dispatcher = new ScreeningDispatcher(memory.repo, new ZoikoSanctionsAdapter(new SanctionsScreener(lists, records), () => clock), lists, records, () => ['ten_fictional'], () => clock);
+        dispatcher.pageSize = 50;
+        expect(await dispatcher.sweep()).toEqual({ status: 'DONE', screened: 120, failed: 0 });
+        expect(memory.app(apps[119]!.id)!.checks.find(c => c.kind === 'SANCTIONS')!.state).toBe('PASSED');
+        expect(memory.pages).toHaveLength(3);
     });
 });

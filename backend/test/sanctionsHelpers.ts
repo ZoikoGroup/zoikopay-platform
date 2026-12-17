@@ -122,9 +122,18 @@ export function memoryRepository(apps: Application[]) {
     const audit: { tenant: string; applicationId: string; actor: string; name: string; detail: Record<string, unknown> }[] = [];
     const keys = new Map<string, Application>();
     let queue = Promise.resolve();
+    const pages: (string | null)[] = [];
     const repo: Repository = {
         get: async (t, id) => { const a = byId.get(id); return a && a.tenant === t ? structuredClone(a) : undefined; },
-        list: async t => [...byId.values()].filter(a => a.tenant === t).map(a => structuredClone(a)),
+        // Like PgRepository: list() stops at 100; applicationsAfter() pages through everything in creation order.
+        list: async t => [...byId.values()].filter(a => a.tenant === t).slice(0, 100).map(a => structuredClone(a)),
+        applicationsAfter: async (t, cursor, limit = 100) => {
+            pages.push(cursor ?? null);
+            const all = [...byId.values()].filter(a => a.tenant === t);
+            const from = cursor ? all.findIndex(a => a.id === cursor) + 1 : 0;
+            const records = all.slice(from, from + limit).map(a => structuredClone(a));
+            return { records, ...(from + limit < all.length ? { nextCursor: records.at(-1)?.id } : {}) };
+        },
         history: async () => [],
         command: async (t, actor, key, _digest, id, _request, change) => {
             let result: Application | undefined;
@@ -142,5 +151,5 @@ export function memoryRepository(apps: Application[]) {
             if (!result) throw Error('missing'); return result;
         },
     };
-    return { repo, audit, app: (id: string) => byId.get(id) };
+    return { repo, audit, pages, app: (id: string) => byId.get(id) };
 }

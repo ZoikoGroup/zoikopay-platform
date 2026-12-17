@@ -19,6 +19,20 @@ const IN_REVIEW = ['VERIFICATION_PENDING', 'UNDER_REVIEW'];
 export const stableUuid = (hex: string) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 
 export interface Logger { warn(detail: object, message: string): void }
+
+/**
+ * Every application of a tenant, page by page, so no tenant is cut off at one page (Q44 44.17).
+ * A repository without paging (in-memory test doubles) is read with list().
+ */
+export async function* tenantApplications(repo: Repository, tenant: string, pageSize = 100): AsyncGenerator<Application> {
+    if (!repo.applicationsAfter) { yield* await repo.list(tenant); return; }
+    let cursor: string | undefined;
+    do {
+        const page = await repo.applicationsAfter(tenant, cursor, pageSize);
+        yield* page.records;
+        cursor = page.nextCursor;
+    } while (cursor);
+}
 export interface SweepResult { status: 'DONE' | 'REFUSED' | 'LISTS_STALE'; screened: number; failed: number; reason?: string }
 
 /**
@@ -73,6 +87,8 @@ export class ScreeningDispatcher {
     private worker: VerificationWorker;
     private running?: Promise<SweepResult>;
     private refusal?: string;
+    /** Applications read per database page. */
+    pageSize = 100;
 
     constructor(
         private repo: Repository,
@@ -102,28 +118,37 @@ export class ScreeningDispatcher {
         let screened = 0;
         let failed = 0;
         for (const tenant of new Set(await this.tenants())) {
-            let apps: Application[];
-            try { apps = await this.repo.list(tenant); } catch { failed++; continue; }
-            for (const app of apps) {
-                if (!IN_REVIEW.includes(app.state) || !app.binding || !app.consent?.external || Date.parse(app.consent.expiresAt) <= this.now()) continue;
-                for (const check of app.checks) {
-                    if (!due(app, check, this.now())) continue;
-                    const subject = subjectFor(app, check.slot);
-                    try {
-                        // A possible match waits for a person; it is not screened again meanwhile.
-                        if (await this.records.openAlert(tenant, app.id, subject.ref)) continue;
-                        this.adapter.prepare(check.id, { tenant, applicationId: app.id, binding: app.binding, subject });
-                        try { await this.worker.run(tenant, app.id, check.id, this.adapter.id); } finally {
-                            const screening = this.adapter.release(check.id);
-                            if (screening) { await auditScreening(this.repo, tenant, app.id, subject.ref, screening, this.now, check.id); screened++; }
-                        }
-                    } catch (e) {
-                        failed++;
-                        this.log?.warn({ applicationId: app.id, checkId: check.id, error: e instanceof Error ? e.message : 'unknown' }, 'sanctions screening attempt failed');
-                    }
+            try {
+                for await (const app of tenantApplications(this.repo, tenant, this.pageSize)) {
+                    const result = await this.screenApplication(tenant, app);
+                    screened += result.screened;
+                    failed += result.failed;
                 }
-            }
+            } catch { failed++; }
         }
         return { status: 'DONE', screened, failed };
+    }
+
+    private async screenApplication(tenant: string, app: Application) {
+        let screened = 0;
+        let failed = 0;
+        if (!IN_REVIEW.includes(app.state) || !app.binding || !app.consent?.external || Date.parse(app.consent.expiresAt) <= this.now()) return { screened, failed };
+        for (const check of app.checks) {
+            if (!due(app, check, this.now())) continue;
+            const subject = subjectFor(app, check.slot);
+            try {
+                // A possible match waits for a person; it is not screened again meanwhile.
+                if (await this.records.openAlert(tenant, app.id, subject.ref)) continue;
+                this.adapter.prepare(check.id, { tenant, applicationId: app.id, binding: app.binding, subject });
+                try { await this.worker.run(tenant, app.id, check.id, this.adapter.id); } finally {
+                    const screening = this.adapter.release(check.id);
+                    if (screening) { await auditScreening(this.repo, tenant, app.id, subject.ref, screening, this.now, check.id); screened++; }
+                }
+            } catch (e) {
+                failed++;
+                this.log?.warn({ applicationId: app.id, checkId: check.id, error: e instanceof Error ? e.message : 'unknown' }, 'sanctions screening attempt failed');
+            }
+        }
+        return { screened, failed };
     }
 }

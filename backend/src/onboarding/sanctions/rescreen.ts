@@ -7,7 +7,7 @@
 import { hash, type Repository } from '../repository.js';
 import type { Application } from '../service.js';
 import { businessSubject, subjectFor, type SanctionsScreener, type ScreeningSubject } from './adapter.js';
-import { SCREENING_ACTOR, stableUuid, type Logger } from './dispatcher.js';
+import { SCREENING_ACTOR, stableUuid, tenantApplications, type Logger } from './dispatcher.js';
 import type { ListChange, SanctionsLists } from './lists.js';
 import { ALGORITHM, ScreeningIndex } from './match.js';
 import type { SnapshotStore } from './store.js';
@@ -26,6 +26,8 @@ export class Rescreener {
     private queue: Promise<unknown> = Promise.resolve();
     /** A full rescreen is owed beyond what the ALGORITHM log says (a list seen for the first time, or a change missed while lists were stale). */
     private owed = false;
+    /** Applications read per database page. */
+    pageSize = 100;
 
     constructor(
         private repo: Repository,
@@ -72,13 +74,15 @@ export class Rescreener {
 
     private async rescreen(index: ScreeningIndex, reason: RescreenReason, changedEntries?: number) {
         for (const tenant of new Set(await this.tenants())) {
-            let apps: Application[];
-            try { apps = await this.repo.list(tenant); } catch { continue; }
-            for (const app of apps) {
-                if (!RESCREEN_STATES.includes(app.state)) continue;
-                try { await this.rescreenApplication(tenant, app, index, reason, changedEntries); } catch (e) {
-                    this.log?.warn({ applicationId: app.id, error: e instanceof Error ? e.message : 'unknown' }, 'sanctions rescreen of an application failed');
+            try {
+                for await (const app of tenantApplications(this.repo, tenant, this.pageSize)) {
+                    if (!RESCREEN_STATES.includes(app.state)) continue;
+                    try { await this.rescreenApplication(tenant, app, index, reason, changedEntries); } catch (e) {
+                        this.log?.warn({ applicationId: app.id, error: e instanceof Error ? e.message : 'unknown' }, 'sanctions rescreen of an application failed');
+                    }
                 }
+            } catch (e) {
+                this.log?.warn({ error: e instanceof Error ? e.message : 'unknown' }, 'sanctions rescreen could not read a tenant');
             }
         }
     }
