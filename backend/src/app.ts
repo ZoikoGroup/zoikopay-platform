@@ -6,6 +6,7 @@ import { AppError } from './types/errors.js';
 import { PgRepository, loadOnboardingKey } from './onboarding/repository.js';
 import { OnboardingService } from './onboarding/service.js';
 import { SanctionsRuntime } from './onboarding/sanctions/runtime.js';
+import { ScreeningAlerts } from './onboarding/sanctions/alerts.js';
 import { PreferenceStore } from "./services/preferences.js";
 import express, { type Express } from "express";
 import session, { MemoryStore, type Store } from "express-session";
@@ -88,6 +89,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
       const methods = await accounts.securityMethods?.(sub) ?? [];
       return { methods, confirmed: methods.some(m => ['otp', 'webauthn', 'webauthn-passwordless'].includes(m)), accountUrl: config.oidc.issuer + '/account/' };
     }, undefined, verification) : undefined);
+  const screening = sanctions && onboarding ? new ScreeningAlerts(sanctions.records, sanctions.lists, onboarding, () => sanctions.dispatcher.refused, sanctions.screener.threshold) : undefined;
 
   const app = express();
   app.disable("x-powered-by");
@@ -137,7 +139,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(originCheck(config.publicOrigin));
 
   app.use("/auth", authRoutes(services, deps.idp, config, accounts));
-  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true));
+  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true, screening));
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 

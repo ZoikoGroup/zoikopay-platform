@@ -43,12 +43,14 @@ export interface Application {
         slot: string;
         kind: string;
         state: 'UNAVAILABLE' | 'PENDING' | 'PASSED' | 'FAILED' | 'UNKNOWN';
-        source: 'PROVIDER_SANDBOX' | 'NOT_CONNECTED';
+        source: 'PROVIDER_SANDBOX' | 'NOT_CONNECTED' | 'MANUAL_REVIEW';
         reason: string;
         binding: string;
         attempts: number;
         recovery?: JobRecovery;
         reference?: string;
+        /** MANUAL_REVIEW only: the reviewer who cleared a possible sanctions match (Q44). */
+        clearedBy?: string;
     }[];
     consent?: {
         actor: string;
@@ -91,17 +93,28 @@ const mutable = (a: Application) => { if (!['DRAFT', 'INFORMATION_REQUIRED'].inc
     throw new AppError(409, 'INVALID_STATE', 'Request corrected information before changing this application'); };
 const version = (a: Application, b: Record<string, unknown>) => { if (b.version !== a.version)
     throw new AppError(409, 'STALE_VERSION', 'This application changed. Reload before saving.'); };
+type Check = Application['checks'][number];
+/** A provider's result, or for SANCTIONS only a reviewer clearing a possible match (Q44 44.2). */
+const authoritative = (a: Application, c: Check) => c.state === 'PASSED' && Boolean(c.reference) && c.binding === a.binding
+    && (c.source === 'PROVIDER_SANDBOX' || (c.source === 'MANUAL_REVIEW' && c.kind === 'SANCTIONS' && Boolean(c.clearedBy)));
+/** Four-eyes: whoever cleared a sanctions match may not approve the same application. */
+export const sanctionsClearers = (a: Application) => a.checks.filter(c => c.source === 'MANUAL_REVIEW' && c.binding === a.binding && c.clearedBy).map(c => c.clearedBy as string);
+export const reviewReason = (reason: unknown): reason is string => typeof reason === 'string' && reason.trim().length >= 10 && reason.length <= 1000 && !/[0-9]{8,}|[A-Z]{5}[0-9]{4}[A-Z]/.test(reason);
+function independentlyApproved(a: Application) {
+    const clearers = sanctionsClearers(a);
+    return a.state === 'APPROVED' && !approvalIssues(a) && a.decisions.some(d => d.action === 'approve' && d.binding === a.binding && d.actor !== a.owner && d.actor !== a.recommendation?.actor && !clearers.includes(d.actor));
+}
 export function approvalIssues(a: Application) {
     const required = requirements(a.profile);
     const today = new Date().toISOString().slice(0, 10);
     const missingEvidence = required.some(r => !a.documents.some(d => d.slot === r.key && d.active && d.scan === 'CLEAN' && r.types.includes(d.type) && (!d.expiry || d.expiry > today)));
-    const missingChecks = required.some(r => r.checks.some(kind => !a.checks.some(c => c.slot === r.key && c.kind === kind && c.state === 'PASSED' && c.source === 'PROVIDER_SANDBOX' && Boolean(c.reference) && c.binding === a.binding)));
+    const missingChecks = required.some(r => r.checks.some(kind => !a.checks.some(c => c.slot === r.key && c.kind === kind && authoritative(a, c))));
     const consentExpiry = Date.parse(a.consent?.expiresAt ?? '');
-    return issues(a.profile, true).length > 0 || missingEvidence || missingChecks || !a.checks.length || a.checks.some(c => c.state !== 'PASSED' || c.source !== 'PROVIDER_SANDBOX' || !c.reference || c.binding !== a.binding) || !a.consent?.external || !Number.isFinite(consentExpiry) || consentExpiry <= Date.now() || a.binding !== hash([a.profile, a.documents.filter(d => d.active).map(d => [d.id, d.hash]), a.consent]) || !a.recommendation || a.recommendation.actor === a.owner || a.recommendation.binding !== a.binding;
+    return issues(a.profile, true).length > 0 || missingEvidence || missingChecks || !a.checks.length || a.checks.some(c => !authoritative(a, c)) || !a.consent?.external || !Number.isFinite(consentExpiry) || consentExpiry <= Date.now() || a.binding !== hash([a.profile, a.documents.filter(d => d.active).map(d => [d.id, d.hash]), a.consent]) || !a.recommendation || a.recommendation.actor === a.owner || a.recommendation.binding !== a.binding;
 }
 
 export function activationReadiness(a: Application) {
-    const validApproval = a.state === 'APPROVED' && !approvalIssues(a) && a.decisions.some(d => d.action === 'approve' && d.binding === a.binding && d.actor !== a.owner && d.actor !== a.recommendation?.actor);
+    const validApproval = independentlyApproved(a);
     return { environment: 'TEST', liveEnabled: false, eligible: false, kyc: validApproval ? 'SANDBOX_APPROVED' : 'NOT_VERIFIED', settlement: 'NOT_ACTIVATED', reason: validApproval ? 'Independent sandbox KYC approval recorded. Provider authorisation and separate financial activation are still required.' : 'Complete current verification and independent review before requesting financial activation.', capabilities: a.profile.capabilities.map(capability => ({ capability, decision: a.state === 'REJECTED' ? 'REJECTED' : validApproval ? 'APPROVED' : ['VERIFICATION_PENDING','UNDER_REVIEW'].includes(a.state) ? 'UNDER_REVIEW' : 'REQUESTED', activation: 'RESTRICTED', providerAuthorised: false, ...(capability === 'CROSS_BORDER' ? { reason: 'Separate cross-border compliance and provider authorisation required.' } : {}) })) };
 }
 
@@ -122,7 +135,7 @@ export class OnboardingService {
         checkScope(p, tenant);
         const records = this.repo.applicationPage ? (await this.repo.applicationPage(tenant, { owner: p.sub, legalEntityIds: p.scope.legalEntityIds, limit: 1 })).records : (await this.repo.list(tenant)).filter(a => a.owner === p.sub && p.scope.legalEntityIds.includes(a.legalEntity));
         const app = records[0];
-        const dashboardAllowed = Boolean(app && app.state === 'APPROVED' && !approvalIssues(app) && app.decisions.some(d => d.action === 'approve' && d.binding === app.binding && d.actor !== app.owner && d.actor !== app.recommendation?.actor));
+        const dashboardAllowed = Boolean(app && independentlyApproved(app));
         return { state: app?.state === 'APPROVED' && !dashboardAllowed ? 'REVERIFICATION_REQUIRED' : app?.state ?? 'NOT_STARTED', destination: dashboardAllowed ? '/' : '/merchants?screen=ZP-BRW-002' + (app ? '&application=' + app.id : ''), applicationId: app?.id, resumeStep: app?.state === 'INFORMATION_REQUIRED' && app.corrections?.length ? 'tax' : app?.step, dashboardAllowed, financialServicesEnabled: false as const, emailVerified: true, reason: app?.state === 'APPROVED' && !dashboardAllowed ? 'This stored approval requires current verification before dashboard access.' : app?.information };
     }
     async applicationPage(p: Principal, t: string, cursor?: string, state?: string) {
@@ -293,7 +306,7 @@ export class OnboardingService {
             else if (action === 'review') {
                 if (!reviewer(p) || p.sub === a.owner)
                     throw errors.forbidden('Independent compliance reviewer required.');
-                if (typeof b.reason !== 'string' || b.reason.trim().length < 10 || b.reason.length > 1000 || /[0-9]{8,}|[A-Z]{5}[0-9]{4}[A-Z]/.test(b.reason))
+                if (!reviewReason(b.reason))
                     throw invalid('Give a decision reason without sensitive identifiers (10–1000 characters).');
                 const decision = String(b.decision);
                 if (!['request_information', 'recommend', 'approve', 'reject', 'suspend', 'claim', 'note', 'escalate', 'resolve_escalation'].includes(decision))
@@ -334,6 +347,7 @@ export class OnboardingService {
                 }
                 if (decision === 'approve') {
                     if (!p.personas.includes('PCOMP')) throw errors.forbidden('Final approval requires compliance officer authority.');
+                    if (sanctionsClearers(a).includes(p.sub)) throw errors.forbidden('Whoever cleared a sanctions match cannot approve the same application.');
                     if (a.state !== 'UNDER_REVIEW' || a.recommendation?.actor === p.sub || approvalIssues(a))
                         throw invalid('Current authoritative checks and a different reviewer’s recommendation are required.');
                     a.state = 'APPROVED';
@@ -360,6 +374,35 @@ export class OnboardingService {
     async preview(p: Principal, t: string, id: string, did: string) { checkScope(p, t); const a = await this.repo.get(t, id); if (!a)
         throw errors.notFound(); access(p, a); const d = a.documents.find(d => d.id === did); if (!d || d.scan !== 'CLEAN')
         throw errors.notFound('Document'); return { mime: d.mime, content: d.content }; }
+    /**
+     * A reviewer's decision on a sanctions screening alert (Q44). Clearing passes only the SANCTIONS
+     * check the alert was raised for, as MANUAL_REVIEW; confirming fails it. Neither approves, rejects
+     * or suspends the application: those stay separate review decisions.
+     */
+    async screeningDecision(p: Principal, t: string, alert: { id: string; applicationId: string; runId: string; subject: string; purpose: string; checkId?: string }, decision: 'clear' | 'confirm', reason: unknown) {
+        checkScope(p, t);
+        if (!reviewer(p)) throw errors.forbidden('Independent compliance reviewer required.');
+        if (!reviewReason(reason)) throw invalid('Give a decision reason without sensitive identifiers (10–1000 characters).');
+        const key = hash(['screening.decision', t, alert.id, p.sub]);
+        const stable = key.slice(0, 8) + '-' + key.slice(8, 12) + '-4' + key.slice(13, 16) + '-8' + key.slice(17, 20) + '-' + key.slice(20, 32);
+        return this.repo.command(t, p.sub, stable, hash([decision, reason]), alert.applicationId, alert.id, async current => {
+            if (!current) throw errors.notFound('Application');
+            access(p, current);
+            if (current.owner === p.sub) throw errors.forbidden('Independent compliance reviewer required.');
+            const a = structuredClone(current);
+            a.version++;
+            a.updated = new Date().toISOString();
+            const check = a.checks.find(c => c.id === alert.checkId && c.kind === 'SANCTIONS' && c.binding === a.binding && c.state === 'PENDING');
+            if (check) {
+                check.state = decision === 'clear' ? 'PASSED' : 'FAILED';
+                check.source = 'MANUAL_REVIEW';
+                check.reference = 'zsa_' + alert.id;
+                check.reason = decision === 'clear' ? 'manual_review_cleared' : 'manual_review_confirmed_match';
+                if (decision === 'clear') check.clearedBy = p.sub;
+            }
+            return { app: a, event: { name: 'screening.alert.' + (decision === 'clear' ? 'cleared' : 'confirmed'), detail: { alertId: alert.id, runId: alert.runId, subject: alert.subject, purpose: alert.purpose, ...(alert.checkId ? { checkId: alert.checkId } : {}), checkUpdated: Boolean(check), reason, binding: a.binding ?? '' } } };
+        });
+    }
     async verificationAvailability() { return this.verification?.availability() ?? { configured: false, provider: 'SUMSUB', reason: 'Authorised provider access is not configured.' }; }
     async hosted(p: Principal, t: string, id: string, b: Record<string, unknown>, key: string) {
         checkScope(p, t); const a = await this.repo.get(t, id); if (!a) throw errors.notFound(); access(p, a, true);

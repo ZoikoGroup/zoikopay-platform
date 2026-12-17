@@ -8,6 +8,7 @@ import { ScreeningDispatcher, sumsubSanctionsConflict, type Logger } from './dis
 import { SanctionsLists } from './lists.js';
 import { PgScreeningRecords } from './records.js';
 import { PgScreeningStore } from './store.js';
+import { Rescreener } from './rescreen.js';
 
 export const SWEEP_INTERVAL_MS = 60_000;
 
@@ -27,6 +28,7 @@ export class SanctionsRuntime {
     readonly screener: SanctionsScreener;
     readonly adapter: ZoikoSanctionsAdapter;
     readonly dispatcher: ScreeningDispatcher;
+    readonly rescreener: Rescreener;
     private timer?: ReturnType<typeof setInterval>;
 
     constructor(private options: SanctionsRuntimeOptions) {
@@ -36,13 +38,15 @@ export class SanctionsRuntime {
         this.screener = new SanctionsScreener(this.lists, this.records);
         this.adapter = new ZoikoSanctionsAdapter(this.screener);
         this.dispatcher = new ScreeningDispatcher(options.repo, this.adapter, this.lists, this.records, options.tenants, Date.now, options.log);
+        this.rescreener = new Rescreener(options.repo, this.screener, this.lists, this.store, options.tenants, Date.now, options.log);
     }
 
     private tick = () => {
         void this.dispatcher.sweep().catch((e: unknown) => this.options.log.warn({ error: e instanceof Error ? e.message : 'unknown' }, 'sanctions screening sweep failed'));
+        if (!this.dispatcher.refused) void this.rescreener.catchUp();
     };
 
-    /** Checks the provider guard, loads and refreshes the lists, then sweeps every minute and after each list change. */
+    /** Checks the provider guard, loads and refreshes the lists, then sweeps every minute and rescreens after each list change. */
     async start() {
         if (this.timer) return;
         this.timer = setInterval(this.tick, SWEEP_INTERVAL_MS);
@@ -52,7 +56,10 @@ export class SanctionsRuntime {
             this.dispatcher.refuse(conflict);
             this.options.log.warn({}, 'sanctions screening refused: ' + conflict);
         }
-        this.lists.onChange(() => this.tick());
+        this.lists.onChange(changes => {
+            this.tick();
+            if (!this.dispatcher.refused) void this.rescreener.onListChange(changes);
+        });
         await this.lists.start();
         this.tick();
     }

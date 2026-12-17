@@ -102,6 +102,18 @@ describe.skipIf(!url)('screening schema on PostgreSQL', () => {
             expect(rows[1]!.candidates).toEqual([{ source: 'UK', uid: 'FIC0001', kind: 'INDIVIDUAL', score: 92, nameScore: 92, dobEffect: 0, weakAlias: false }]);
         }, tenant);
         await expect(records.recordRun({ ...run('CLEAR'), tenant: other })).rejects.toThrow();
+
+        // Reviewer reads and the single decision.
+        expect((await records.alerts(tenant, 'OPEN')).map(a => a.id).sort()).toEqual([first.alertId, otherSubject.alertId].sort());
+        expect(await records.alerts(other)).toEqual([]);
+        expect(await records.run(tenant, first.runId)).toMatchObject({ id: first.runId, applicationId: app, outcome: 'POSSIBLE_MATCH', topScore: 92, algorithm: 'ZP_NAME_DOB_1', candidates: [{ uid: 'FIC0001' }] });
+        expect(await records.run(other, first.runId)).toBeUndefined();
+        const decided = await records.decide(tenant, first.alertId!, 'CLEARED', 'fictional-reviewer', 'Fictional false positive');
+        expect(decided).toMatchObject({ status: 'CLEARED', decidedBy: 'fictional-reviewer', reason: 'Fictional false positive' });
+        expect(await records.decide(tenant, first.alertId!, 'CONFIRMED', 'another-reviewer', 'Fictional second opinion')).toMatchObject({ status: 'CLEARED', decidedBy: 'fictional-reviewer' });
+        expect(await records.decide(other, first.alertId!, 'CONFIRMED', 'another-reviewer', 'Fictional second opinion')).toBeUndefined();
+        expect(await records.alert(tenant, first.alertId!)).toMatchObject({ status: 'CLEARED' });
+        expect(await records.openAlert(tenant, app, 'person-1')).toBeUndefined();
     });
 
     it('records only TEST data', async () => {

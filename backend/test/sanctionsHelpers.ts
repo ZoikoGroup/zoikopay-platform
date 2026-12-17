@@ -4,7 +4,7 @@ import { SOURCES, type SourceDefinition } from '../src/onboarding/sanctions/sour
 import { packEntries, unpackEntries, type LogEvent, type SnapshotMeta, type SnapshotStore } from '../src/onboarding/sanctions/store.js';
 import { LIST_SOURCES, type ListSource, type ParsedList } from '../src/onboarding/sanctions/types.js';
 import { SanctionsLists } from '../src/onboarding/sanctions/lists.js';
-import type { Alert, RecordedRun, RunInput, ScreeningRecords } from '../src/onboarding/sanctions/records.js';
+import type { Alert, AlertRecords, AlertStatus, RecordedRun, RunInput, ScreeningRecords, StoredRun } from '../src/onboarding/sanctions/records.js';
 import { personSchema, profileSchema } from '../src/onboarding/policy.js';
 import type { Application } from '../src/onboarding/service.js';
 import type { Repository } from '../src/onboarding/repository.js';
@@ -61,22 +61,35 @@ export class MemorySnapshotStore implements SnapshotStore {
 }
 
 /** Runs and alerts in memory, with the same one-open-alert-per-subject rule as PostgreSQL. */
-export class MemoryScreeningRecords implements ScreeningRecords {
-    runs: (RunInput & { id: string })[] = [];
-    alerts: Alert[] = [];
+export class MemoryScreeningRecords implements ScreeningRecords, AlertRecords {
+    runs: (RunInput & { id: string; at: string })[] = [];
+    alertList: Alert[] = [];
     constructor(private now: () => number = Date.now) {}
     async recordRun(run: RunInput): Promise<RecordedRun> {
         const runId = randomUUID();
-        this.runs.push({ ...structuredClone(run), id: runId });
+        this.runs.push({ ...structuredClone(run), id: runId, at: new Date(this.now()).toISOString() });
         if (run.outcome !== 'POSSIBLE_MATCH') return { runId, alertIsNew: false };
         const open = await this.openAlert(run.tenant, run.applicationId, run.subject);
         if (open) return { runId, alertId: open.id, alertIsNew: false };
         const alert: Alert = { id: randomUUID(), tenant: run.tenant, applicationId: run.applicationId, runId, subject: run.subject, purpose: run.purpose, ...(run.checkId ? { checkId: run.checkId } : {}), status: 'OPEN', createdAt: new Date(this.now()).toISOString() };
-        this.alerts.push(alert);
+        this.alertList.push(alert);
         return { runId, alertId: alert.id, alertIsNew: true };
     }
     async openAlert(tenant: string, applicationId: string, subject: string) {
-        return this.alerts.find(a => a.tenant === tenant && a.applicationId === applicationId && a.subject === subject && a.status === 'OPEN');
+        return this.alertList.find(a => a.tenant === tenant && a.applicationId === applicationId && a.subject === subject && a.status === 'OPEN');
+    }
+    async alerts(tenant: string, status?: AlertStatus) { return this.alertList.filter(a => a.tenant === tenant && (!status || a.status === status)).map(a => structuredClone(a)); }
+    async alert(tenant: string, id: string) { const a = this.alertList.find(x => x.tenant === tenant && x.id === id); return a && structuredClone(a); }
+    async run(tenant: string, id: string): Promise<StoredRun | undefined> {
+        const r = this.runs.find(x => x.tenant === tenant && x.id === id);
+        if (!r) return undefined;
+        const { tenant: _t, ...rest } = structuredClone(r);
+        return rest;
+    }
+    async decide(tenant: string, id: string, status: 'CLEARED' | 'CONFIRMED', actor: string, reason: string) {
+        const a = this.alertList.find(x => x.tenant === tenant && x.id === id);
+        if (a?.status === 'OPEN') Object.assign(a, { status, decidedBy: actor, decidedAt: new Date(this.now()).toISOString(), reason });
+        return a && structuredClone(a);
     }
 }
 

@@ -51,10 +51,10 @@ describe('ZOIKO_SANCTIONS through the verification worker', () => {
         await s.dispatcher.sweep();
         expect(s.sanctionsCheck()).toMatchObject({ state: 'PENDING', source: 'PROVIDER_SANDBOX' });
         expect(s.memory.app(s.app.id)!.state).toBe('VERIFICATION_PENDING');
-        expect(s.records.alerts).toHaveLength(1);
-        expect(s.records.alerts[0]).toMatchObject({ status: 'OPEN', purpose: 'ONBOARDING', checkId: s.sanctionsCheck().id });
+        expect(s.records.alertList).toHaveLength(1);
+        expect(s.records.alertList[0]).toMatchObject({ status: 'OPEN', purpose: 'ONBOARDING', checkId: s.sanctionsCheck().id });
         expect(s.records.runs[0]!.candidates[0]).toMatchObject({ source: 'OFAC_SDN', uid: '900001', score: 100 });
-        expect(s.memory.audit.at(-1)!.detail).toMatchObject({ outcome: 'POSSIBLE_MATCH', alertId: s.records.alerts[0]!.id, alertIsNew: true });
+        expect(s.memory.audit.at(-1)!.detail).toMatchObject({ outcome: 'POSSIBLE_MATCH', alertId: s.records.alertList[0]!.id, alertIsNew: true });
         // While the alert is open the check is not screened again, however long the wait.
         s.advance(60 * 60 * 1000);
         expect(await s.dispatcher.sweep()).toMatchObject({ screened: 0 });

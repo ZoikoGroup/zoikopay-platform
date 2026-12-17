@@ -12,6 +12,8 @@ import { authController } from "../controllers/authController.js";
 import { onboardingController } from "../controllers/onboardingController.js";
 import type { IdentityProvider } from "../integrations/oidc.js";
 import { authenticate, requireAny } from "../middleware/auth.js";
+import { screeningRoutes } from '../onboarding/sanctions/routes.js';
+import type { ScreeningAlerts } from '../onboarding/sanctions/alerts.js';
 import type { Services } from "../services/context.js";
 import type { HealthMonitor } from "../services/health.js";
 import { SandboxService } from "../services/sandbox.js";
@@ -56,7 +58,7 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config, a
  * route declares the permission it needs. Services then apply object-level
  * scope checks; the route guard alone is never the whole decision.
  */
-export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false): Router {
+export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false, screening?: ScreeningAlerts): Router {
   const r = Router();
   const c = apiController(s, health, new NotificationService(), new SandboxService());
   const can = (...p: Parameters<typeof requireAny>[1][]) => requireAny(s, ...p);
@@ -136,6 +138,8 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   r.post("/exceptional-access/:id/actions/:action", can("area.exceptional"), c.xaAction);
   r.get("/exceptional-access/:id/payments", can("area.exceptional"), c.xaPayments);
   r.get("/exceptional-access/:id/payments/:paymentId", can("area.exceptional"), c.xaPayment);
+  // Sanctions screening alerts for reviewers (Q44); before /onboarding so its routes come first.
+  r.use('/onboarding/screening', screeningRoutes(screening));
   r.use('/onboarding', onboardingRoutes(onboarding, (p,tenant) => { const sandbox=s.onboarding.sandboxFor(p.sub); if (sandbox?.tenantId===tenant) return sandbox.businessName; return s.data.merchants('TEST').find(m=>m.tenantId===tenant && p.scope.tenantIds.includes(tenant) && (p.scope.merchantIds==='*' || p.scope.merchantIds.includes(m.id)))?.displayName ?? ''; }));
   return r;
 }

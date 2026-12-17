@@ -51,10 +51,21 @@ export interface Alert {
     createdAt: string;
 }
 
+export interface StoredRun extends Omit<RunInput, 'tenant'> { id: string; at: string }
+
 export interface ScreeningRecords {
     /** Appends a run; a possible match opens an alert unless one is already open for that subject. */
     recordRun(run: RunInput): Promise<RecordedRun>;
     openAlert(tenant: string, applicationId: string, subject: string): Promise<Alert | undefined>;
+}
+
+/** What the reviewers' alert API reads and the one change it makes. */
+export interface AlertRecords {
+    alerts(tenant: string, status?: AlertStatus): Promise<Alert[]>;
+    alert(tenant: string, id: string): Promise<Alert | undefined>;
+    run(tenant: string, id: string): Promise<StoredRun | undefined>;
+    /** OPEN to CLEARED or CONFIRMED, once. Returns the alert as it stands afterwards. */
+    decide(tenant: string, id: string, status: 'CLEARED' | 'CONFIRMED', actor: string, reason: string): Promise<Alert | undefined>;
 }
 
 type AlertRow = { id: string; tenant_id: string; application_id: string; run_id: string; subject: string; purpose: Purpose; check_id: string | null; status: AlertStatus; decided_by: string | null; decided_at: Date | null; reason: string | null; created_at: Date };
@@ -66,7 +77,7 @@ export const alertOf = (r: AlertRow): Alert => ({
     createdAt: r.created_at.toISOString(),
 });
 
-export class PgScreeningRecords implements ScreeningRecords {
+export class PgScreeningRecords implements ScreeningRecords, AlertRecords {
     constructor(private store: PgScreeningStore) {}
 
     async recordRun(run: RunInput): Promise<RecordedRun> {
@@ -89,6 +100,37 @@ export class PgScreeningRecords implements ScreeningRecords {
     async openAlert(tenant: string, applicationId: string, subject: string) {
         return this.store.tx(tenant, async c => {
             const row = (await c.query(`SELECT ${ALERT_COLUMNS} FROM screening.alerts WHERE tenant_id=$1 AND application_id=$2 AND subject=$3 AND status='OPEN' ORDER BY created_at LIMIT 1`, [tenant, applicationId, subject])).rows[0] as AlertRow | undefined;
+            return row ? alertOf(row) : undefined;
+        });
+    }
+
+    async alerts(tenant: string, status?: AlertStatus) {
+        return this.store.tx(tenant, async c => ((await c.query(`SELECT ${ALERT_COLUMNS} FROM screening.alerts WHERE tenant_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY created_at DESC LIMIT 100`, [tenant, status ?? null])).rows as AlertRow[]).map(alertOf));
+    }
+
+    async alert(tenant: string, id: string) {
+        return this.store.tx(tenant, async c => {
+            const row = (await c.query(`SELECT ${ALERT_COLUMNS} FROM screening.alerts WHERE tenant_id=$1 AND id=$2`, [tenant, id])).rows[0] as AlertRow | undefined;
+            return row ? alertOf(row) : undefined;
+        });
+    }
+
+    async run(tenant: string, id: string) {
+        return this.store.tx(tenant, async c => {
+            const r = (await c.query('SELECT id,application_id,subject,subject_kind,purpose,check_id,binding,snapshots,algorithm,threshold,top_score,outcome,candidates,at FROM screening.runs WHERE tenant_id=$1 AND id=$2', [tenant, id])).rows[0] as {
+                id: string; application_id: string; subject: string; subject_kind: 'PERSON' | 'BUSINESS'; purpose: Purpose; check_id: string | null; binding: string | null;
+                snapshots: RunInput['snapshots']; algorithm: string; threshold: number; top_score: number; outcome: RunInput['outcome']; candidates: StoredCandidate[]; at: Date;
+            } | undefined;
+            if (!r) return undefined;
+            const run: StoredRun = { id: r.id, applicationId: r.application_id, subject: r.subject, subjectKind: r.subject_kind, purpose: r.purpose, ...(r.check_id ? { checkId: r.check_id } : {}), ...(r.binding ? { binding: r.binding } : {}), snapshots: r.snapshots, algorithm: r.algorithm, threshold: r.threshold, topScore: r.top_score, outcome: r.outcome, candidates: r.candidates, at: r.at.toISOString() };
+            return run;
+        });
+    }
+
+    async decide(tenant: string, id: string, status: 'CLEARED' | 'CONFIRMED', actor: string, reason: string) {
+        return this.store.tx(tenant, async c => {
+            await c.query("UPDATE screening.alerts SET status=$3,decided_by=$4,decided_at=clock_timestamp(),reason=$5 WHERE tenant_id=$1 AND id=$2 AND status='OPEN'", [tenant, id, status, actor, reason]);
+            const row = (await c.query(`SELECT ${ALERT_COLUMNS} FROM screening.alerts WHERE tenant_id=$1 AND id=$2`, [tenant, id])).rows[0] as AlertRow | undefined;
             return row ? alertOf(row) : undefined;
         });
     }
