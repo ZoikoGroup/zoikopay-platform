@@ -31,5 +31,6 @@ export interface VerificationAdapter {
 export const providerDependencies = [
     { id: 'CASHFREE_SECUREID', checks: ['PAN', 'GST', 'BUSINESS', 'BANK'], status: 'UNAVAILABLE', reason: 'Authorised sandbox account, product entitlements, approved fixtures and private credentials required.' },
     { id: 'SUMSUB', checks: ['IDENTITY', 'SANCTIONS', 'OWNERSHIP', 'AUTHORITY', 'DOCUMENT_AUTHENTICITY', 'ADDRESS', 'EDD'], status: 'UNAVAILABLE', reason: 'Authorised sandbox token, signing key, webhook secret, entitled levels and approved fictional media required.' },
+    { id: 'ZOIKO_SANCTIONS', checks: ['SANCTIONS'], status: 'TEST_OPT_IN', reason: 'Self-hosted TEST screening against the official US OFAC, UK and UN sanctions lists. A possible match is reviewed by a person; nothing is rejected automatically.' },
     { id: 'CKYCR', checks: ['IDENTITY'], status: 'UNAVAILABLE', reason: 'Reporting-entity or authorised-partner access, approved contract, certificates and subject consent required.' },
 ];

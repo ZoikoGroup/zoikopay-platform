@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PgScreeningStore } from '../src/onboarding/sanctions/store.js';
+import { PgScreeningRecords, type RunInput } from '../src/onboarding/sanctions/records.js';
 import { parseList } from '../src/onboarding/sanctions/parse.js';
 import { fixture } from './sanctionsHelpers.js';
 
@@ -63,6 +64,44 @@ describe.skipIf(!url)('screening schema on PostgreSQL', () => {
             expect((await c.query('SELECT 1 FROM screening.runs WHERE id=$1', [run])).rowCount).toBe(0);
             await expect(c.query("INSERT INTO screening.runs(id,tenant_id,application_id,subject,subject_kind,purpose,snapshots,algorithm,threshold,top_score,outcome) VALUES($1,$2,$3,'business','BUSINESS','RESCREEN','{}','TEST',85,0,'CLEAR')", [randomUUID(), tenant, app])).rejects.toThrow(/row-level security/);
         }, other);
+    });
+
+    const fictionalApplication = async (tenant: string) => {
+        const app = randomUUID();
+        await runtime(async c => {
+            await c.query('BEGIN');
+            await c.query("INSERT INTO onboarding.applications(tenant_id,id,legal_entity_id,owner_sub,version,state,cipher) VALUES($1,$2,'le_fictional','fictional-owner',1,'DRAFT','fictional-cipher')", [tenant, app]);
+            await c.query("INSERT INTO onboarding.audit(tenant_id,application_id,version,actor_sub,event,request_id,detail) VALUES($1,$2,1,'fictional-owner','application.created','fictional','{}')", [tenant, app]);
+            await c.query('COMMIT');
+        }, tenant);
+        return app;
+    };
+
+    it('records runs and keeps one open alert per subject, inside the tenant', async () => {
+        const records = new PgScreeningRecords(store);
+        const tenant = 'ten_screening_' + randomUUID().slice(0, 8), other = 'ten_screening_' + randomUUID().slice(0, 8);
+        const app = await fictionalApplication(tenant);
+        const run = (outcome: RunInput['outcome'], subject = 'person-1'): RunInput => ({
+            tenant, applicationId: app, subject, subjectKind: 'PERSON', purpose: 'ONBOARDING', checkId: randomUUID(), binding: 'bound',
+            snapshots: [{ source: 'UK', id: randomUUID(), sha256: 'a'.repeat(64) }], algorithm: 'ZP_NAME_DOB_1', threshold: 85,
+            topScore: outcome === 'POSSIBLE_MATCH' ? 92 : 40, outcome,
+            candidates: outcome === 'POSSIBLE_MATCH' ? [{ source: 'UK', uid: 'FIC0001', kind: 'INDIVIDUAL', score: 92, nameScore: 92, dobEffect: 0, weakAlias: false }] : [],
+        });
+        expect(await records.recordRun(run('CLEAR'))).toMatchObject({ alertIsNew: false });
+        const first = await records.recordRun(run('POSSIBLE_MATCH'));
+        const second = await records.recordRun(run('POSSIBLE_MATCH'));
+        const otherSubject = await records.recordRun(run('POSSIBLE_MATCH', 'person-2'));
+        expect(first.alertIsNew).toBe(true);
+        expect(second).toMatchObject({ alertId: first.alertId, alertIsNew: false });
+        expect(otherSubject.alertId).not.toBe(first.alertId);
+        expect(await records.openAlert(tenant, app, 'person-1')).toMatchObject({ id: first.alertId, runId: first.runId, status: 'OPEN', purpose: 'ONBOARDING' });
+        expect(await records.openAlert(other, app, 'person-1')).toBeUndefined();
+        await runtime(async c => {
+            const rows = (await c.query('SELECT outcome,candidates FROM screening.runs WHERE application_id=$1 ORDER BY at', [app])).rows as { outcome: string; candidates: unknown[] }[];
+            expect(rows.map(r => r.outcome)).toEqual(['CLEAR', 'POSSIBLE_MATCH', 'POSSIBLE_MATCH', 'POSSIBLE_MATCH']);
+            expect(rows[1]!.candidates).toEqual([{ source: 'UK', uid: 'FIC0001', kind: 'INDIVIDUAL', score: 92, nameScore: 92, dobEffect: 0, weakAlias: false }]);
+        }, tenant);
+        await expect(records.recordRun({ ...run('CLEAR'), tenant: other })).rejects.toThrow();
     });
 
     it('records only TEST data', async () => {

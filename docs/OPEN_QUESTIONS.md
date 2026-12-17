@@ -374,6 +374,7 @@ refused and the previous snapshot stays in use.
 | 44.15 | Passing subject data | The adapter is given the subject's name and date of birth in memory for each check. `providers.ts` gets one new entry; its interface and the verification worker are unchanged. |
 | 44.16 | Audit | Every screening result and alert is written to `onboarding.audit` with the application, without names or dates of birth. |
 | 44.17 | Who is rescreened | Only TEST tenants the console knows (`merchants('TEST')`, which includes Register sandboxes). A registration still on its temporary `reg_…` tenant can't be listed (row-level security, no bypass role), so it is screened only by its own check. At most 100 applications per tenant are read per sweep. |
+| 44.18 | Turning it on | Off by default. `ONBOARDING_SANCTIONS_SCREENING=enabled` (with the onboarding database) starts it in the console backend; never in production. It refuses to run, and logs why, if a Sumsub configuration is set and covers SANCTIONS or cannot be read to confirm that it doesn't: only one provider may decide the check. Lists refresh every 12 hours; submitted applications are swept every minute and after each list change. While the lists are stale nothing is screened, so a check doesn't spend its five attempts on UNAVAILABLE. A check with an open alert is not screened again until a person decides the alert. |
 
 **Open, and what each waits for:**
 

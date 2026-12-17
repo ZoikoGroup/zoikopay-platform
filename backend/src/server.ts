@@ -10,9 +10,10 @@ if (!config.production) {
   log.warn("development mode: in-memory sessions, audit log and fixtures; not for production use");
 }
 
-const { app, health, verification } = createApp({ config, log, idp: new KeycloakProvider(config) });
+const { app, health, verification, sanctions } = createApp({ config, log, idp: new KeycloakProvider(config) });
 health.start();
 verification?.startRecovery();
+void sanctions?.start().catch((err: unknown) => log.error({ err }, "sanctions screening did not start"));
 
 const server = app.listen(config.port, () => {
   log.info({ port: config.port, publicOrigin: config.publicOrigin, dataSource: config.dataSource }, "console backend listening");
@@ -22,6 +23,7 @@ function shutdown(signal: string) {
   log.info({ signal }, "shutting down");
   health.stop();
   verification?.stopRecovery();
+  void sanctions?.stop();
   server.close((err) => {
     if (err) {
       log.error({ err }, "shutdown error");

@@ -5,6 +5,7 @@ import { VerificationRuntime } from './onboarding/verificationRuntime.js';
 import { AppError } from './types/errors.js';
 import { PgRepository, loadOnboardingKey } from './onboarding/repository.js';
 import { OnboardingService } from './onboarding/service.js';
+import { SanctionsRuntime } from './onboarding/sanctions/runtime.js';
 import { PreferenceStore } from "./services/preferences.js";
 import express, { type Express } from "express";
 import session, { MemoryStore, type Store } from "express-session";
@@ -48,7 +49,7 @@ export interface AppDeps {
   legacyKycExercises?: boolean;
 }
 
-export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime } {
+export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; sanctions?: SanctionsRuntime } {
   const { config, log } = deps;
   const accounts = deps.accounts ?? new KeycloakAccountAdmin(config);
   const now = deps.now ?? Date.now;
@@ -76,6 +77,10 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   const onboardingKey = !config.production ? loadOnboardingKey(process.env) : undefined;
   const repository = !config.production && process.env.ONBOARDING_DATABASE_URL && onboardingKey ? new PgRepository(process.env.ONBOARDING_DATABASE_URL, onboardingKey) : undefined;
   const verification = !config.production ? deps.verification ?? (repository ? new VerificationRuntime(repository, process.env.ONBOARDING_SUMSUB_CONFIG_FILE) : undefined) : undefined;
+  // Self-hosted SANCTIONS screening against the official lists (Q44): TEST only, opt-in.
+  const sanctions = !config.production && repository && process.env.ONBOARDING_DATABASE_URL && process.env.ONBOARDING_SANCTIONS_SCREENING === 'enabled'
+    ? new SanctionsRuntime({ databaseUrl: process.env.ONBOARDING_DATABASE_URL, repo: repository, tenants: () => services.data.merchants('TEST').map(m => m.tenantId), sumsubConfigFile: process.env.ONBOARDING_SUMSUB_CONFIG_FILE, log })
+    : undefined;
   const onboarding = deps.onboarding ?? (repository
     ? new OnboardingService(repository, async sub => {
       if(passkeys && (await passkeys.list(passkeyScope(config,sub,'TEST'))).length) return {methods:['webauthn-passwordless'],confirmed:true,accountUrl:config.oidc.issuer+'/account/'};
@@ -136,5 +141,5 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 
-  return { app, services, health, verification };
+  return { app, services, health, verification, sanctions };
 }

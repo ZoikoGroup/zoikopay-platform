@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { SOURCES, type SourceDefinition } from '../src/onboarding/sanctions/sources.js';
 import { packEntries, unpackEntries, type LogEvent, type SnapshotMeta, type SnapshotStore } from '../src/onboarding/sanctions/store.js';
-import type { ListSource, ParsedList } from '../src/onboarding/sanctions/types.js';
+import { LIST_SOURCES, type ListSource, type ParsedList } from '../src/onboarding/sanctions/types.js';
+import { SanctionsLists } from '../src/onboarding/sanctions/lists.js';
+import type { Alert, RecordedRun, RunInput, ScreeningRecords } from '../src/onboarding/sanctions/records.js';
+import { personSchema, profileSchema } from '../src/onboarding/policy.js';
+import type { Application } from '../src/onboarding/service.js';
+import type { Repository } from '../src/onboarding/repository.js';
 
 /** Fictional fixture files in each official format (made-up names only). */
 export const fixtureFiles: Record<ListSource, string> = { OFAC_SDN: 'ofac-sdn.xml', OFAC_CONS: 'ofac-cons.xml', UK: 'uk.xml', UN: 'un.xml' };
@@ -53,4 +58,76 @@ export class MemorySnapshotStore implements SnapshotStore {
     async markVerified(id: string) { const row = this.rows.find(r => r.id === id); if (row) row.verifiedAt = new Date(this.now()).toISOString(); }
     async log(source: ListSource | 'ALL', event: LogEvent, detail: Record<string, unknown>, snapshot?: { id: string; sha256: string }) { this.logs.push({ source, event, detail, snapshotId: snapshot?.id }); }
     async lastLog(event: LogEvent) { return [...this.logs].reverse().find(l => l.event === event)?.detail; }
+}
+
+/** Runs and alerts in memory, with the same one-open-alert-per-subject rule as PostgreSQL. */
+export class MemoryScreeningRecords implements ScreeningRecords {
+    runs: (RunInput & { id: string })[] = [];
+    alerts: Alert[] = [];
+    constructor(private now: () => number = Date.now) {}
+    async recordRun(run: RunInput): Promise<RecordedRun> {
+        const runId = randomUUID();
+        this.runs.push({ ...structuredClone(run), id: runId });
+        if (run.outcome !== 'POSSIBLE_MATCH') return { runId, alertIsNew: false };
+        const open = await this.openAlert(run.tenant, run.applicationId, run.subject);
+        if (open) return { runId, alertId: open.id, alertIsNew: false };
+        const alert: Alert = { id: randomUUID(), tenant: run.tenant, applicationId: run.applicationId, runId, subject: run.subject, purpose: run.purpose, ...(run.checkId ? { checkId: run.checkId } : {}), status: 'OPEN', createdAt: new Date(this.now()).toISOString() };
+        this.alerts.push(alert);
+        return { runId, alertId: alert.id, alertIsNew: true };
+    }
+    async openAlert(tenant: string, applicationId: string, subject: string) {
+        return this.alerts.find(a => a.tenant === tenant && a.applicationId === applicationId && a.subject === subject && a.status === 'OPEN');
+    }
+}
+
+/** All four fixture lists loaded and fresh at the given clock. */
+export async function fixtureLists(now: () => number = Date.now) {
+    const store = new MemorySnapshotStore(now);
+    const lists = new SanctionsLists(store, { sources: fixtureSources(), now });
+    for (const source of LIST_SOURCES) await lists.importFile(source, fixture(source));
+    return { store, lists };
+}
+
+/** A submitted TEST application with invented people, in the verification worker's eligible state. */
+export function screeningApp(people: { name: string; dob?: string; nameParts?: { first: string; last: string } }[], clock: number, overrides: Partial<Application> = {}): Application {
+    const persons = people.map(p => personSchema.parse({ id: randomUUID(), address: {}, roles: ['REPRESENTATIVE'], ...p }));
+    const profile = profileSchema.parse({ country: 'IN', entity: 'INDIVIDUAL', legalName: 'Fictional Lantern Studio', gstApplies: false, address: {}, operatingAddress: null, category: '', people: persons, support: { address: null, showPhone: false }, bank: {}, capabilities: [], pep: null, complexOwnership: null, extras: { fraud: 'BASELINE', tax: false, climate: false } });
+    return {
+        id: randomUUID(), tenant: 'ten_fictional', legalEntity: 'le_fictional', owner: 'owner-fictional', version: 1, state: 'VERIFICATION_PENDING', profile, step: 'review', documents: [],
+        checks: persons.flatMap(p => [
+            { id: randomUUID(), slot: 'IDENTITY:' + p.id, kind: 'IDENTITY', state: 'UNAVAILABLE' as const, source: 'NOT_CONNECTED' as const, reason: 'fixture', binding: 'bound', attempts: 0 },
+            { id: randomUUID(), slot: 'IDENTITY:' + p.id, kind: 'SANCTIONS', state: 'UNAVAILABLE' as const, source: 'NOT_CONNECTED' as const, reason: 'fixture', binding: 'bound', attempts: 0 },
+        ]),
+        binding: 'bound', consent: { actor: 'owner-fictional', version: 1, terms: 'test', at: new Date(clock).toISOString(), external: true, expiresAt: new Date(clock + 86400000).toISOString() },
+        decisions: [], updated: new Date(clock).toISOString(), ...overrides,
+    };
+}
+
+/** A repository over a few applications that records every audit event (name and detail). */
+export function memoryRepository(apps: Application[]) {
+    const byId = new Map(apps.map(a => [a.id, a]));
+    const audit: { tenant: string; applicationId: string; actor: string; name: string; detail: Record<string, unknown> }[] = [];
+    const keys = new Map<string, Application>();
+    let queue = Promise.resolve();
+    const repo: Repository = {
+        get: async (t, id) => { const a = byId.get(id); return a && a.tenant === t ? structuredClone(a) : undefined; },
+        list: async t => [...byId.values()].filter(a => a.tenant === t).map(a => structuredClone(a)),
+        history: async () => [],
+        command: async (t, actor, key, _digest, id, _request, change) => {
+            let result: Application | undefined;
+            const run = async () => {
+                const seen = keys.get(t + actor + key);
+                if (seen) { result = structuredClone(seen); return; }
+                const current = byId.get(id);
+                const changed = await change(current && current.tenant === t ? structuredClone(current) : undefined);
+                byId.set(id, changed.app);
+                audit.push({ tenant: t, applicationId: id, actor, name: changed.event.name, detail: changed.event.detail });
+                keys.set(t + actor + key, changed.app);
+                result = structuredClone(changed.app);
+            };
+            const work = queue.then(run, run); queue = work.catch(() => {}); await work;
+            if (!result) throw Error('missing'); return result;
+        },
+    };
+    return { repo, audit, app: (id: string) => byId.get(id) };
 }
