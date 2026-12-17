@@ -388,6 +388,7 @@ refused and the previous snapshot stays in use.
 | 44.L4 | Rescreening for registrations still on a `reg_…` tenant (44.17) | Tenant provisioning (05-03), a cross-tenant job role |
 | 44.L5 | Reviewer screens for alerts (44.9) | Product |
 | 44.L6 | LIVE screening, other lists (EU, national lists) and a paid provider if ever needed | Compliance, Member 1 (KYB) |
+| 44.L7 | In LIVE, a confirmed sanctions match on an approved merchant must freeze that merchant's payouts at once (no money leaves; incoming funds held), until Compliance decides. Not built: TEST has no payouts, and a confirmed match today only records the decision and leaves the merchant approved until a reviewer suspends it (44.2, 44.L2). Needs a payout hold owned by the money-moving side, not the console (ADR 0003, 0006), and its own audit trail | Compliance, Finance, Payments (BC-03/BC-04), before LIVE |
 
 ## Missing documents
 
