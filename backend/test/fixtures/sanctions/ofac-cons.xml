@@ -1,0 +1,32 @@
+<?xml version="1.0" standalone="yes"?>
+<!-- FICTIONAL test data in the OFAC CONSOLIDATED.XML (non-SDN) format. Every name is invented. -->
+<sdnList xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/XML">
+  <publshInformation>
+    <Publish_Date>11/04/2026</Publish_Date>
+    <Record_Count>2</Record_Count>
+  </publshInformation>
+  <sdnEntry>
+    <uid>800001</uid>
+    <firstName>Ilyara</firstName>
+    <lastName>MENDOVICA</lastName>
+    <sdnType>Individual</sdnType>
+    <programList>
+      <program>FICTIONAL-NS</program>
+    </programList>
+    <dateOfBirthList>
+      <dateOfBirthItem>
+        <uid>820001</uid>
+        <dateOfBirth>Jan 1980 to Dec 1981</dateOfBirth>
+        <mainEntry>true</mainEntry>
+      </dateOfBirthItem>
+    </dateOfBirthList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>800002</uid>
+    <lastName>CORVANTA LUMIVEX HOLDINGS</lastName>
+    <sdnType>Entity</sdnType>
+    <programList>
+      <program>FICTIONAL-NS</program>
+    </programList>
+  </sdnEntry>
+</sdnList>

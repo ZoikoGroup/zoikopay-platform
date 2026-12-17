@@ -38,6 +38,11 @@ nuke: ## Stop the local stack and delete its volumes (all local data)
 ps: ## Show local stack status
 	$(COMPOSE) ps
 
+.PHONY: sandbox-upgrade
+sandbox-upgrade: ## Add new sandbox SQL files (backend/sql/sandbox) to existing onboarding/passkeys databases, keeping data
+	$(COMPOSE) exec -T onboarding-db sh -s < deploy/compose/sandbox/upgrade.sh
+	$(COMPOSE) exec -T passkeys-db sh -s < deploy/compose/sandbox/upgrade.sh
+
 ## ---- code generation -------------------------------------------------------
 
 # sqlc refuses a config with no modules, so it runs only once sqlc.yaml lists one.

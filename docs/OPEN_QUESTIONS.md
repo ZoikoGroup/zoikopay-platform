@@ -51,6 +51,7 @@ also still open.
 | Q40 | How do owners invite people and grant, approve and revoke their roles (02-02 WF-002, TENANT.USERS.INVITE, TENANT.ROLE.GRANT, TENANT.ROLE.REVOKE), where the specs leave the API, states, lifetimes, delivery and owner lifecycle open, and 02-02 JRN-03 conflicts with maker ≠ member? | 02-02 §2.4, §3, §6.1, §6.3, WF-002, JRN-01, JRN-03, AT-012–AT-022; 03-05 §9.2, §13.1, §14; Q36 36.10–36.15 | **Decided by default, pending lead review (2026-11-26).** Items 40.1–40.5 were chosen by the developer from options; the rest follow the safest option. Answered item by item, with what was left out, in [Q40 decisions](#q40-decisions-2026-11-26-grant-administration) below | Gap list item 3 | Security, Product, API Council |
 | Q41 | One sign-in page for every user (merchants and Zoiko staff): where is it hosted, how do create account, verify email, forgot password and step-up work, and what do the specs leave open (session length, MFA, SSO, legal links, brute-force values)? | 02-02 §2.4, ZP-PER-WF-001, §6.1; 03-05 §7.1, §7.2; ADR 0003; Q36 36.5, 36.10 | **Decided by default, pending lead review (2026-12-10).** Items 41.1–41.7 were chosen by the developer from options; the rest follow the safest option. Answered item by item in [Q41 decisions](#q41-decisions-2026-12-10-one-sign-in-page) below; ADR 0008 | Before production identity (Zoiko iD) | Security, Product, Legal |
 | Q42 | May a newly verified person create their own TEST sandbox (a new TEST tenant and merchant with them as owner) right after sign-up, like Stripe, when Q36 says new accounts get no access and Q40 says owner grants come only from tenant provisioning? | Q36 36.5, 36.10; Q40 40.2, 40.6; Q41 41.10; 02-02 TENANT.ROLE.GRANT; 03-05 §2.1; ADR 0003 | **Decided by default, pending lead review (2026-12-10).** TEST only, one per person, daily cap, required grant lifetime, dedicated provisioning role, audited; LIVE refused until KYB. Answered item by item in [Q42 decisions](#q42-decisions-2026-12-10-instant-test-sandbox-after-sign-up) below | Before LIVE onboarding | Lead, Security, Product, Compliance |
+| Q44 | How is the onboarding SANCTIONS check screened without a paid vendor, and who clears a possible match? | `providers.ts` ("No adapter may infer PASS"); no spec covers screening | **Decided by the developer, pending lead and Compliance review (2026-12-17).** Self-hosted TEST screening against the official OFAC (SDN and non-SDN), UK and UN lists; a possible match goes to manual review, never an automatic rejection; four-eyes on clearing. Answered item by item in [Q44 decisions](#q44-decisions-2026-12-17-self-hosted-sanctions-screening-test) below | Before LIVE onboarding | Lead, Compliance, Security |
 | Q25 | 02-02 §03 grants `PAYMENT.READ` only to MOWN, MOPS, MFIN, MVIEW, POR. Should Finance (PFIN), Reconciliation (PRECON) and Risk (PRISK) also open individual payment records, e.g. to investigate a reconciliation break or a risk alert? | 02-02 §03 register vs the roles' stated intent ("approve reconciliations", "review risk alerts") | Follow the register: these roles see counts (and amounts for PFIN/PRECON), the payout queue and settlement where their own register rows allow, but no payment records. Risk details on a payment need `RISK.CASE.READ` (PRISK, PCOMP, POR); payout counts need `PAYOUT.READ` (MFIN, PRECON, PFIN); settlement needs `LEDGER.READ` (MFIN, MVIEW, PRECON, PFIN). Pinned by `backend/test/dashboard.test.ts` | Console | Product, Security, Financial Engineering |
 | Q24 | Should Super Admin see the Overview dashboard? With aggregate-count access it could filter Overview to one merchant and see that merchant's fraud rate, success rate, settlement status and pending payouts | 03-05 §10.1 ("default dashboard shows service health, counts and redacted tenant metadata") vs 01-05 §07 Overview | No. Super Admin holds only `area.platform` and `health.view`, lands on the Super Admin page, and `/overview/*` returns 403. Platform counts follow the selected environment; LIVE returns 503 (ADR 0003) | Console | Security, Product |
 | Q18 | The §07 side rail lists 12 items, but 03-05 §10.1 gives Super Admin a coordination view (health, counts, redacted tenant metadata) and 02-02 WF-002 a role-administration screen; neither fits a §07 item | 01-05 §07 vs 03-05 §10.1 and 02-02 WF-002 | Add two items after the 12: "Access" (MOWN, PIAM, PSEC; `area.access`; WF-002) "Exceptional access" (PSUP, PSRE, PSEC; ADR 0004) and "Super Admin" (Super Admin only; `area.platform`; alongside the Overview dashboard) | Console | Product, Security |
@@ -320,6 +321,70 @@ Gmail" only for Gmail addresses).
 | 42.L5 | Store verification answers durably (today they live in the console's memory and are lost on restart). The setup wizard's answers (42.16) are kept the same way: after a console restart the wizard does not show again and the answers are gone | Member 1 (KYB) |
 | 42.L10 | A sandbox made at Register gets the merchant owner role (MOWN) only, which can't open Customers & Billing, Payment Operations or Finance. Its owner can't create products, payment links, invoices or a test payment in the console (only with the TEST secret key), so most "Set up payments" and need steps show locked (42.18). Decide whether a TEST sandbox owner should also get those areas in TEST | Lead review, Security |
 | 42.L11 | Merchant onboarding (PR #11) needs its own database, which `make up` doesn't provision, so `/verify` is still what a plain local setup uses (42.21). Remove `VerifyBusinessPage.tsx` once merchant onboarding runs on the normal setup | Lead review, PR #11 owner |
+
+## Q44 decisions (2026-12-17): self-hosted sanctions screening (TEST)
+
+**Decided by the developer, pending lead and Compliance review.** The onboarding
+SANCTIONS check gets a self-hosted TEST provider, `ZOIKO_SANCTIONS`, that screens
+names and dates of birth against the free official lists only (US OFAC, UK, UN).
+No paid vendor. No spec covers sanctions screening yet; the binding rule is the
+header of `backend/src/onboarding/providers.ts`: "No adapter may infer PASS".
+Country rules (`policy.ts`) and the onboarding screens are not touched (Naresh is
+changing them). Nothing here is LIVE, and nothing ever rejects an application
+automatically.
+
+**Decisions.**
+
+| # | Topic | Decision |
+|---|---|---|
+| 44.1 | Outcomes | CLEAR (no candidate at or above the threshold) passes the check. POSSIBLE_MATCH opens an alert and keeps the check PENDING for manual review. No list, a stale list or an empty name gives UNAVAILABLE, never a pass. The provider never returns FAILED. |
+| 44.2 | Clearing a match | A new result source `MANUAL_REVIEW` (beside `PROVIDER_SANDBOX`), accepted only for SANCTIONS. Four-eyes: whoever clears a match cannot approve the same application. |
+| 44.3 | Business name | Screened too. Until the business row gets a SANCTIONS check (Naresh), the business name is covered by rescreening. |
+| 44.4 | Threshold | Score 0–100; possible match at **85** or more. Tuned with the invented-name fixture table in the tests. Changing the threshold or the algorithm triggers a full rescreen. |
+| 44.5 | Freshness | A list counts as fresh for **36 hours** after our last successful check of it (download, or the publisher saying "not modified"). Not the publish date: OFAC's non-SDN file can go months without a new publish date. If any of the four lists is stale, screening gives UNAVAILABLE. Refresh every 12 hours. |
+| 44.6 | XML parser | `fast-xml-parser` 5.12.1, MIT, pinned exactly. DOCTYPE and ENTITY declarations are refused; input must be valid UTF-8. |
+| 44.7 | OFAC lists | The SDN list **and** the non-SDN consolidated list, kept as two sources (`OFAC_SDN`, `OFAC_CONS`). |
+| 44.8 | Rescreening | When a list changes, applications that are approved, suspended or still in review are screened again against the changed entries. |
+| 44.9 | Scope this round | Alert and decision API only; no screens. |
+| 44.10 | Schema upgrade | Sandbox SQL used to apply only to a fresh volume. `0003_screening.sql` is applied by `make sandbox-upgrade`, which keeps existing data: a ledger table `sandbox_meta.applied` records each file, old volumes are baselined, and each pending file runs once in one transaction as `zp_sandbox_owner`. New volumes record their files at init. |
+
+**Official sources (checked 2026-12-17 on the publishers' own sites).**
+
+| Source | File | Checked against |
+|---|---|---|
+| UK | `https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml` | gov.uk "The UK Sanctions List" (links this file) and "Format guide for the UK Sanctions List" (Name 6 is the surname or entity name, DOB `dd/mm/yyyy` with `dd`/`mm` for unknown parts) |
+| OFAC SDN | `https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.XML` | OFAC Sanctions List Service notice (2024-05-07) and the file itself |
+| OFAC non-SDN | `https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/CONSOLIDATED.XML` | Same |
+| UN | `https://scsanctions.un.org/resources/xml/en/consolidated.xml` | The file and its schema `https://scsanctions.un.org/sc-sanctions.xsd`. The UN landing page answered automated requests with an empty page, so it could not be read; confirm the URL there by hand |
+
+Downloads follow at most 4 redirects, each one HTTPS and on that list's own hosts
+(OFAC redirects to its US-government S3 bucket, UN to a signed Azure blob URL that
+is never logged). Size is capped per list. A new file that fails to parse, or has
+fewer entries than the list's floor or than 80% of the previous snapshot, is
+refused and the previous snapshot stays in use.
+
+**Choices made while building.**
+
+| # | Topic | Choice |
+|---|---|---|
+| 44.11 | Database role | Screening tables live in a `screening` schema in the onboarding sandbox database, owned by `zp_sandbox_owner`, used by the existing runtime role `zp_sandbox_runtime` through explicit grants (screening is part of onboarding; no new role). Snapshots and the snapshot log are append-only or guarded; runs and alerts have tenant row-level security; every row is TEST. |
+| 44.12 | Storage | Each list snapshot is stored as gzip JSON with its SHA-256, source URL, ETag and counts. Runs keep list versions, algorithm, threshold, score and candidate list IDs, but no names or dates of birth. |
+| 44.13 | Local file | `npm run sanctions:refresh -- --file SOURCE=path` imports a downloaded file; it counts as fresh from the import time. |
+| 44.14 | Name matching | Normalised names (accents removed, titles and company suffixes dropped), per-word Jaro-Winkler with a consonant-skeleton phonetic key (not Double Metaphone), date-of-birth bonus or penalty; algorithm `ZP_NAME_DOB_1`. |
+| 44.15 | Passing subject data | The adapter is given the subject's name and date of birth in memory for each check. `providers.ts` gets one new entry; its interface and the verification worker are unchanged. |
+| 44.16 | Audit | Every screening result and alert is written to `onboarding.audit` with the application, without names or dates of birth. |
+| 44.17 | Who is rescreened | Only TEST tenants the console knows (`merchants('TEST')`, which includes Register sandboxes). A registration still on its temporary `reg_…` tenant can't be listed (row-level security, no bypass role), so it is screened only by its own check. At most 100 applications per tenant are read per sweep. |
+
+**Open, and what each waits for:**
+
+| # | Open | Waits for |
+|---|---|---|
+| 44.L1 | Accept the threshold, scoring and four-eyes rule; who may clear or confirm a match | Compliance, lead review |
+| 44.L2 | What a confirmed match does to the application (today: it stays blocked for manual action; nothing is rejected automatically) | Compliance |
+| 44.L3 | A SANCTIONS check on the business row (44.3) | Naresh (onboarding) |
+| 44.L4 | Rescreening for `reg_…` tenants and for tenants with more than 100 applications (44.17) | Tenant provisioning (05-03), a cross-tenant job role |
+| 44.L5 | Reviewer screens for alerts (44.9) | Product |
+| 44.L6 | LIVE screening, other lists (EU, national lists) and a paid provider if ever needed | Compliance, Member 1 (KYB) |
 
 ## Missing documents
 

@@ -1,0 +1,89 @@
+<?xml version="1.0" standalone="yes"?>
+<!-- FICTIONAL test data in the OFAC SDN.XML format. Every name is invented; none is a real listed person or body. -->
+<sdnList xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/XML">
+  <publshInformation>
+    <Publish_Date>12/16/2026</Publish_Date>
+    <Record_Count>4</Record_Count>
+  </publshInformation>
+  <sdnEntry>
+    <uid>900001</uid>
+    <firstName>Torvald</firstName>
+    <lastName>QUENBRIDGE</lastName>
+    <sdnType>Individual</sdnType>
+    <programList>
+      <program>FICTIONAL-A</program>
+    </programList>
+    <akaList>
+      <aka>
+        <uid>910001</uid>
+        <type>a.k.a.</type>
+        <category>strong</category>
+        <lastName>QUENBRIGE</lastName>
+        <firstName>Torvold</firstName>
+      </aka>
+      <aka>
+        <uid>910002</uid>
+        <type>a.k.a.</type>
+        <category>weak</category>
+        <lastName>TORVO</lastName>
+      </aka>
+    </akaList>
+    <dateOfBirthList>
+      <dateOfBirthItem>
+        <uid>920001</uid>
+        <dateOfBirth>14 Mar 1971</dateOfBirth>
+        <mainEntry>true</mainEntry>
+      </dateOfBirthItem>
+      <dateOfBirthItem>
+        <uid>920002</uid>
+        <dateOfBirth>circa 1972</dateOfBirth>
+        <mainEntry>false</mainEntry>
+      </dateOfBirthItem>
+    </dateOfBirthList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>900002</uid>
+    <firstName>Mohammed Farouqi</firstName>
+    <lastName>ZENTARA</lastName>
+    <sdnType>Individual</sdnType>
+    <programList>
+      <program>FICTIONAL-B</program>
+    </programList>
+    <dateOfBirthList>
+      <dateOfBirthItem>
+        <uid>920003</uid>
+        <dateOfBirth>1966 to 1968</dateOfBirth>
+        <mainEntry>true</mainEntry>
+      </dateOfBirthItem>
+      <dateOfBirthItem>
+        <uid>920004</uid>
+        <dateOfBirth>Sep 1967</dateOfBirth>
+        <mainEntry>false</mainEntry>
+      </dateOfBirthItem>
+    </dateOfBirthList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>900003</uid>
+    <lastName>BRIGHTWATER QUILLON TRADING LLC</lastName>
+    <sdnType>Entity</sdnType>
+    <programList>
+      <program>FICTIONAL-A</program>
+    </programList>
+    <akaList>
+      <aka>
+        <uid>910003</uid>
+        <type>f.k.a.</type>
+        <category>strong</category>
+        <lastName>QUILLON BRIGHTWATER GENERAL TRADING CO.</lastName>
+      </aka>
+    </akaList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>900004</uid>
+    <lastName>SEA LANTERN NINETY</lastName>
+    <sdnType>Vessel</sdnType>
+    <programList>
+      <program>FICTIONAL-C</program>
+    </programList>
+  </sdnEntry>
+</sdnList>

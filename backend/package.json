@@ -15,13 +15,15 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "node --env-file-if-exists=.env scripts/e2e-auth.mjs",
-    "test:local-setup": "node --test scripts/local-onboarding-env.test.mjs"
+    "test:local-setup": "node --test scripts/local-onboarding-env.test.mjs",
+    "sanctions:refresh": "node node_modules/tsx/dist/cli.mjs scripts/sanctions-refresh.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.0",
     "express": "5.3.0",
     "express-rate-limit": "8.7.4",
     "express-session": "1.19.0",
+    "fast-xml-parser": "5.12.1",
     "helmet": "8.3.0",
     "openid-client": "6.8.9",
     "pg": "8.23.1",
