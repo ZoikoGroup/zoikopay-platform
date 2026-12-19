@@ -344,6 +344,30 @@ func (q *Queries) HoldDelivery(ctx context.Context, arg HoldDeliveryParams) (int
 	return result.RowsAffected(), nil
 }
 
+const holdEndpointDeliveries = `-- name: HoldEndpointDeliveries :exec
+WITH held AS (
+    UPDATE notify.webhook_deliveries
+    SET status = 'HELD', next_due_at_utc = NULL, updated_at_utc = $1::timestamptz
+    WHERE endpoint_id = $2 AND status IN ('QUEUED','RETRY_SCHEDULED')
+    RETURNING delivery_id
+)
+UPDATE notify.delivery_schedule s SET done_at_utc = $1::timestamptz
+FROM held WHERE s.delivery_id = held.delivery_id AND s.done_at_utc IS NULL
+`
+
+type HoldEndpointDeliveriesParams struct {
+	Now        time.Time
+	EndpointID string
+}
+
+// Holds every waiting delivery of an endpoint that can no longer receive
+// (paused or deleted) and takes it off the schedule. A delivery being sent
+// right now finishes its attempt.
+func (q *Queries) HoldEndpointDeliveries(ctx context.Context, arg HoldEndpointDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, holdEndpointDeliveries, arg.Now, arg.EndpointID)
+	return err
+}
+
 const insertAttempt = `-- name: InsertAttempt :exec
 INSERT INTO notify.webhook_attempts (
     attempt_id, public_id, delivery_id, tenant_id, attempt_number, fence_epoch, signing_key_id, signed_at_utc,
@@ -1128,6 +1152,50 @@ func (q *Queries) SetSigningKeyState(ctx context.Context, arg SetSigningKeyState
 		arg.Now,
 		arg.KeyID,
 		arg.FromState,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateEndpoint = `-- name: UpdateEndpoint :execrows
+UPDATE notify.webhook_endpoints
+SET url_ciphertext = $1, url_kek_id = $2, url_host = $3, url_sha256 = $4,
+    local_test = $5, description = $6, status = $7,
+    verified_at_utc = $8, row_version = row_version + 1, updated_at_utc = $9
+WHERE endpoint_id = $10 AND row_version = $11
+`
+
+type UpdateEndpointParams struct {
+	UrlCiphertext   []byte
+	UrlKekID        string
+	UrlHost         string
+	UrlSha256       string
+	LocalTest       bool
+	Description     *string
+	Status          string
+	VerifiedAtUtc   *time.Time
+	Now             time.Time
+	EndpointID      string
+	ExpectedVersion int64
+}
+
+// A merchant's edit: URL (sealed), description, and the status the URL change
+// leads to. Optimistic: changes the row only at the expected row_version.
+func (q *Queries) UpdateEndpoint(ctx context.Context, arg UpdateEndpointParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateEndpoint,
+		arg.UrlCiphertext,
+		arg.UrlKekID,
+		arg.UrlHost,
+		arg.UrlSha256,
+		arg.LocalTest,
+		arg.Description,
+		arg.Status,
+		arg.VerifiedAtUtc,
+		arg.Now,
+		arg.EndpointID,
+		arg.ExpectedVersion,
 	)
 	if err != nil {
 		return 0, err

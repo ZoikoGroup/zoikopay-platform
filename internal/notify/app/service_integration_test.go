@@ -478,4 +478,6 @@ func TestWebhookDispatcher(t *testing.T) {
 			t.Errorf("LIVE delivery %+v; want the 04-07 wait of 1 minute, not the fast TEST one", d)
 		}
 	})
+
+	t.Run("endpoint management", func(t *testing.T) { endpointManagementChecks(t, w) })
 }

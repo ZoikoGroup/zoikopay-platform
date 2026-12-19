@@ -199,3 +199,25 @@ WHERE delivery_id = @delivery_id AND status = 'HELD';
 -- this only while the delivery is QUEUED.
 UPDATE notify.delivery_schedule SET due_at_utc = @due_at_utc::timestamptz, done_at_utc = NULL
 WHERE delivery_id = @delivery_id AND done_at_utc IS NOT NULL;
+
+-- name: UpdateEndpoint :execrows
+-- A merchant's edit: URL (sealed), description, and the status the URL change
+-- leads to. Optimistic: changes the row only at the expected row_version.
+UPDATE notify.webhook_endpoints
+SET url_ciphertext = @url_ciphertext, url_kek_id = @url_kek_id, url_host = @url_host, url_sha256 = @url_sha256,
+    local_test = @local_test, description = sqlc.narg(description), status = @status,
+    verified_at_utc = sqlc.narg(verified_at_utc), row_version = row_version + 1, updated_at_utc = @now
+WHERE endpoint_id = @endpoint_id AND row_version = @expected_version;
+
+-- name: HoldEndpointDeliveries :exec
+-- Holds every waiting delivery of an endpoint that can no longer receive
+-- (paused or deleted) and takes it off the schedule. A delivery being sent
+-- right now finishes its attempt.
+WITH held AS (
+    UPDATE notify.webhook_deliveries
+    SET status = 'HELD', next_due_at_utc = NULL, updated_at_utc = @now::timestamptz
+    WHERE endpoint_id = @endpoint_id AND status IN ('QUEUED','RETRY_SCHEDULED')
+    RETURNING delivery_id
+)
+UPDATE notify.delivery_schedule s SET done_at_utc = @now::timestamptz
+FROM held WHERE s.delivery_id = held.delivery_id AND s.done_at_utc IS NULL;
