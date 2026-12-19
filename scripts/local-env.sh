@@ -52,5 +52,12 @@ export ZP_ACCESS_REQUEST_TTL="${ZP_ACCESS_REQUEST_TTL:-72h}"
 export ZP_SANDBOX_GRANT_TTL="${ZP_SANDBOX_GRANT_TTL:-2160h}"
 export ZP_SANDBOX_DAILY_LIMIT="${ZP_SANDBOX_DAILY_LIMIT:-200}"
 export ZP_S3_ENDPOINT="http://localhost:${ZP_MINIO_PORT:-9000}"
+if [ "$svc" = governance ]; then
+  # Webhook dispatcher (OPEN_QUESTIONS Q45): off unless ZP_WEBHOOKS=on, TEST only.
+  # `make webhook-kek` creates the git-ignored key file; it is never printed.
+  export ZP_WEBHOOKS="${ZP_WEBHOOKS:-off}"
+  export ZP_WEBHOOK_KEK_FILE="${ZP_WEBHOOK_KEK_FILE:-$root/deploy/compose/webhook-kek.key}"
+  export ZP_WEBHOOK_KEK_ID="${ZP_WEBHOOK_KEK_ID:-local-1}"
+fi
 
 exec "$@"

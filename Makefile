@@ -82,6 +82,10 @@ seed-local: ## Local stack only: synthetic tenants, merchants, two owners and th
 e2e-auth: ## Authentication end-to-end check from a CLEAN local stack (deletes local data; synthetic only). See docs/runbooks/local-auth-e2e.md
 	bash scripts/e2e-auth.sh
 
+.PHONY: webhook-kek
+webhook-kek: ## Create the local webhook key-encryption key file (git-ignored, never printed, never overwritten; Q45)
+	scripts/webhook-kek.sh
+
 .PHONY: keycloak-email keycloak-email-test
 keycloak-email: ## Put Keycloak's email on deploy/compose/.env (Gmail or Mailpit), keeping accounts
 	node scripts/keycloak-email.mjs
