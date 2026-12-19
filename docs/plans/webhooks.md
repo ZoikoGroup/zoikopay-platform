@@ -151,9 +151,9 @@ refuses the URL:
 
 - IPv4: 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16,
   198.18/15, 198.51.100/24, 203.0.113/24, 224/4, 240/4.
-- IPv6: ::/128, ::1/128, 100::/64, 2001::/23 (incl. Teredo), 2001:db8::/32, fc00::/7, fe80::/10, fec0::/10,
-  ff00::/8; IPv4-mapped, NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and 6to4 (2002::/16) checked as their IPv4
-  address.
+- IPv6: ::/96 (incl. ::/128, IPv4-compatible), ::1/128, 64:ff9b:1::/48 (local-use NAT64), 100::/64,
+  2001::/23 (incl. Teredo), 2001:db8::/32, fc00::/7, fe80::/10, fec0::/10, ff00::/8, and any zoned address;
+  IPv4-mapped, well-known NAT64 (64:ff9b::/96) and 6to4 (2002::/16) are checked as their embedded IPv4 address.
 
 The socket connects to the checked address (hostname kept for TLS), so DNS rebinding cannot switch it. No proxy,
 no redirects (a 3xx is a configuration fault), TLS 1.2+, connect 5 s, total 15 s, body ≤ 64 KiB, response
