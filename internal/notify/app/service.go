@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -109,12 +107,10 @@ func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEn
 		return CreatedEndpoint{}, fmt.Errorf("%w: %w", ErrUnsafeURL, err)
 	}
 
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return CreatedEndpoint{}, fmt.Errorf("create secret: %w", err)
+	secret, err := newSecret()
+	if err != nil {
+		return CreatedEndpoint{}, err
 	}
-	secret := "whsec_" + base64.RawURLEncoding.EncodeToString(raw)
-	clear(raw)
 
 	now := s.now().UTC()
 	out := CreatedEndpoint{
@@ -180,6 +176,12 @@ type TestEvent struct {
 // SendTestEvent queues a simulated webhook_endpoint.test event to one
 // endpoint (D10). An acknowledged test verifies the endpoint (D7).
 func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID, endpointID string) (TestEvent, error) {
+	return s.queueTest(ctx, scope, merchantID, endpointID, false)
+}
+
+// queueTest queues a test event to one endpoint. A roll test is signed with
+// the endpoint's NEXT key (45.3); ErrNoRoll if there is none.
+func (s *Service) queueTest(ctx context.Context, scope db.Tenant, merchantID, endpointID string, roll bool) (TestEvent, error) {
 	if _, err := ids.Parse(ids.WebhookEndpoint, endpointID); err != nil {
 		return TestEvent{}, fmt.Errorf("%w: endpoint: %w", ErrInvalidInput, err)
 	}
@@ -189,7 +191,6 @@ func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID
 	if err != nil {
 		return TestEvent{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
-	digest := sha256.Sum256(body)
 	eventID, deliveryID := s.ids.NewInternal(), s.ids.NewInternal()
 	err = db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
 		q := store.New(tx)
@@ -205,10 +206,28 @@ func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID
 		if !endpointState(ep).ReceivesTests() {
 			return ErrEndpointState
 		}
+		var signWith *string
+		if roll {
+			if err := s.expireNext(ctx, q, ep, now); err != nil {
+				return err
+			}
+			_, rows, err := loadKeys(ctx, q, ep.EndpointID)
+			if err != nil {
+				return err
+			}
+			for i := range rows {
+				if rows[i].State == string(domain.KeyNext) {
+					signWith = &rows[i].KeyID
+				}
+			}
+			if signWith == nil {
+				return ErrNoRoll
+			}
+		}
 		if err := q.InsertPublicEvent(ctx, store.InsertPublicEventParams{
 			EventID: eventID, PublicID: out.EventID, Environment: scope.Environment, TenantID: scope.TenantID,
 			MerchantID: merchantID, EventType: domain.TestEventType, SchemaVersion: domain.SchemaVersion,
-			ApiVersion: s.cfg.APIVersion, Simulated: true, Payload: body, PayloadSha256: hex.EncodeToString(digest[:]),
+			ApiVersion: s.cfg.APIVersion, Simulated: true, Payload: body, PayloadSha256: payloadDigest(body),
 			OccurredAtUtc: now, Now: now,
 		}); err != nil {
 			return err
@@ -216,7 +235,7 @@ func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID
 		if err := q.InsertDelivery(ctx, store.InsertDeliveryParams{
 			DeliveryID: deliveryID, PublicID: out.DeliveryID, EndpointID: ep.EndpointID, EventID: eventID,
 			Environment: scope.Environment, TenantID: scope.TenantID, CellID: scope.CellID, LegalEntityID: scope.LegalEntityID,
-			Kind: "TEST", ExpiresAtUtc: now.Add(s.cfg.Schedule(scope.Environment).TTL), Now: now,
+			Kind: "TEST", ExpiresAtUtc: now.Add(s.cfg.Schedule(scope.Environment).TTL), Now: now, SignWithKeyID: signWith,
 		}); err != nil {
 			return err
 		}
@@ -226,7 +245,7 @@ func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID
 		})
 	})
 	if err != nil {
-		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEndpointState) {
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEndpointState) || errors.Is(err, ErrNoRoll) {
 			return TestEvent{}, err
 		}
 		return TestEvent{}, fmt.Errorf("send test event: %w", err)
@@ -329,6 +348,20 @@ func (s *Service) lease(ctx context.Context, worker string, d store.DueScheduleR
 		state := endpointState(ep)
 		receives := state.ReceivesEvents() || (dl.Kind == "TEST" && state.ReceivesTests())
 		key, kerr := q.GetActiveSigningKey(ctx, ep.EndpointID)
+		if dl.SignWithKeyID != nil {
+			// A roll test is signed with its NEXT key, never a retired,
+			// revoked or expired one (45.3); if that key is gone it gives up.
+			if err := s.expireNext(ctx, q, ep, now); err != nil {
+				return err
+			}
+			if key, kerr = q.GetSigningKey(ctx, *dl.SignWithKeyID); kerr != nil {
+				return kerr
+			}
+			if ks := domain.KeyState(key.State); ks != domain.KeyNext && ks != domain.KeyActive {
+				st.Settled++
+				return s.settle(ctx, q, dl, now, true)
+			}
+		}
 		if kerr != nil && !errors.Is(kerr, pgx.ErrNoRows) {
 			return kerr
 		}
@@ -484,10 +517,26 @@ func (s *Service) record(ctx context.Context, j *job, res Result, signedAt, star
 			return err
 		}
 		if class == domain.OutcomeAcknowledged && dl.Kind == "TEST" {
-			return s.verify(ctx, q, dl.EndpointID, finished)
+			if err := s.verify(ctx, q, dl.EndpointID, finished); err != nil {
+				return err
+			}
+			if dl.SignWithKeyID != nil {
+				return s.confirmRoll(ctx, q, dl, finished)
+			}
 		}
 		return nil
 	})
+}
+
+// confirmRoll switches to the NEXT key a roll test was signed with, once
+// the merchant's server acknowledged it (45.3). A key that is no longer NEXT
+// (switched already, canceled or expired) changes nothing.
+func (s *Service) confirmRoll(ctx context.Context, q *store.Queries, dl store.NotifyWebhookDelivery, at time.Time) error {
+	k, err := q.GetSigningKey(ctx, *dl.SignWithKeyID)
+	if err != nil || domain.KeyState(k.State) != domain.KeyNext {
+		return err
+	}
+	return s.activateNext(ctx, q, dl.EndpointID, true, at)
 }
 
 // verify marks the endpoint verified after an acknowledged test (D7). An

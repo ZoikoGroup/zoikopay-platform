@@ -480,4 +480,5 @@ func TestWebhookDispatcher(t *testing.T) {
 	})
 
 	t.Run("endpoint management", func(t *testing.T) { endpointManagementChecks(t, w) })
+	t.Run("signing keys", func(t *testing.T) { keyChecks(t, w) })
 }

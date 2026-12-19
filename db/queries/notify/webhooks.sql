@@ -221,3 +221,16 @@ WITH held AS (
 )
 UPDATE notify.delivery_schedule s SET done_at_utc = @now::timestamptz
 FROM held WHERE s.delivery_id = held.delivery_id AND s.done_at_utc IS NULL;
+
+-- name: GetSigningKey :one
+SELECT * FROM notify.webhook_signing_keys WHERE key_id = @key_id;
+
+-- name: GetSigningKeyByPublicID :one
+SELECT * FROM notify.webhook_signing_keys WHERE public_id = @public_id AND endpoint_id = @endpoint_id;
+
+-- name: RollConfirmed :one
+-- Whether a roll-confirmation test signed with this key was acknowledged.
+SELECT EXISTS (
+    SELECT 1 FROM notify.webhook_deliveries
+    WHERE sign_with_key_id = @key_id AND kind = 'TEST' AND status = 'ACKNOWLEDGED'
+) AS confirmed;

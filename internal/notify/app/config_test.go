@@ -95,3 +95,19 @@ type nopPool struct{}
 func (nopPool) Begin(context.Context) (pgx.Tx, error) {
 	return nil, errors.New("no database in this test")
 }
+
+func TestRollOverlap(t *testing.T) {
+	c, err := ConfigFromEnv(env(nil))
+	if err != nil || c.Overlap() != DefaultRollOverlap {
+		t.Fatalf("default overlap = %s, %v", c.Overlap(), err)
+	}
+	c, err = ConfigFromEnv(env(map[string]string{EnvRollOverlap: "2h"}))
+	if err != nil || c.Overlap() != 2*time.Hour {
+		t.Errorf("2h = %s, %v", c.Overlap(), err)
+	}
+	for _, bad := range []string{"-1h", "soon"} {
+		if _, err := ConfigFromEnv(env(map[string]string{EnvRollOverlap: bad})); !errors.Is(err, ErrConfig) {
+			t.Errorf("%s: %v; want ErrConfig", bad, err)
+		}
+	}
+}

@@ -30,6 +30,9 @@ type Config struct {
 	LeaseFor time.Duration
 	// Batch is how many due deliveries one RunOnce looks at.
 	Batch int
+	// RollOverlap is how long a NEXT signing key may wait to be confirmed
+	// before it is revoked (45.3; 04-07 DEC-06). Zero means DefaultRollOverlap.
+	RollOverlap time.Duration
 
 	// Auto-suspend thresholds: pending the lead's decision (45.L3, D6).
 	// Read and validated only; nothing acts on them yet. Zero means off.
@@ -42,6 +45,8 @@ const (
 	DefaultAPIVersion = "2026-12-19"
 	DefaultLeaseFor   = 60 * time.Second
 	DefaultBatch      = 50
+	// DefaultRollOverlap: a NEXT key not confirmed within a day is revoked.
+	DefaultRollOverlap = 24 * time.Hour
 )
 
 // ErrConfig is returned for an invalid configuration.
@@ -62,10 +67,21 @@ func (c Config) Validate() error {
 	if c.LeaseFor <= 0 || c.Batch <= 0 || c.Batch > 1000 {
 		return fmt.Errorf("%w: lease and batch must be positive (batch at most 1000)", ErrConfig)
 	}
+	if c.RollOverlap < 0 {
+		return fmt.Errorf("%w: the roll overlap cannot be negative", ErrConfig)
+	}
 	if c.SuspendAfterFailures < 0 || c.SuspendAfter < 0 {
 		return fmt.Errorf("%w: suspend thresholds cannot be negative", ErrConfig)
 	}
 	return nil
+}
+
+// Overlap returns the roll overlap limit.
+func (c Config) Overlap() time.Duration {
+	if c.RollOverlap == 0 {
+		return DefaultRollOverlap
+	}
+	return c.RollOverlap
 }
 
 // Schedule returns the retry schedule for an environment: the fast TEST
@@ -93,6 +109,7 @@ const (
 	EnvTestTTL         = "ZP_WEBHOOK_TEST_TTL"
 	EnvLeaseFor        = "ZP_WEBHOOK_LEASE"
 	EnvBatch           = "ZP_WEBHOOK_BATCH"
+	EnvRollOverlap     = "ZP_WEBHOOK_ROLL_OVERLAP"
 	EnvSuspendFailures = "ZP_WEBHOOK_SUSPEND_AFTER_FAILURES"
 	EnvSuspendAfter    = "ZP_WEBHOOK_SUSPEND_AFTER"
 )
@@ -139,6 +156,11 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if v := getenv(EnvBatch); v != "" {
 		if c.Batch, err = strconv.Atoi(v); err != nil {
 			return Config{}, fmt.Errorf("%w: %s: %w", ErrConfig, EnvBatch, err)
+		}
+	}
+	if v := getenv(EnvRollOverlap); v != "" {
+		if c.RollOverlap, err = time.ParseDuration(v); err != nil {
+			return Config{}, fmt.Errorf("%w: %s: %w", ErrConfig, EnvRollOverlap, err)
 		}
 	}
 	if v := getenv(EnvSuspendFailures); v != "" {

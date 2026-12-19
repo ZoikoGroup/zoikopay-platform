@@ -303,6 +303,57 @@ func (q *Queries) GetPublicEvent(ctx context.Context, eventID string) (NotifyPub
 	return i, err
 }
 
+const getSigningKey = `-- name: GetSigningKey :one
+SELECT key_id, public_id, endpoint_id, tenant_id, secret_ciphertext, kek_id, state, created_at_utc, activated_at_utc, retired_at_utc, revoked_at_utc FROM notify.webhook_signing_keys WHERE key_id = $1
+`
+
+func (q *Queries) GetSigningKey(ctx context.Context, keyID string) (NotifyWebhookSigningKey, error) {
+	row := q.db.QueryRow(ctx, getSigningKey, keyID)
+	var i NotifyWebhookSigningKey
+	err := row.Scan(
+		&i.KeyID,
+		&i.PublicID,
+		&i.EndpointID,
+		&i.TenantID,
+		&i.SecretCiphertext,
+		&i.KekID,
+		&i.State,
+		&i.CreatedAtUtc,
+		&i.ActivatedAtUtc,
+		&i.RetiredAtUtc,
+		&i.RevokedAtUtc,
+	)
+	return i, err
+}
+
+const getSigningKeyByPublicID = `-- name: GetSigningKeyByPublicID :one
+SELECT key_id, public_id, endpoint_id, tenant_id, secret_ciphertext, kek_id, state, created_at_utc, activated_at_utc, retired_at_utc, revoked_at_utc FROM notify.webhook_signing_keys WHERE public_id = $1 AND endpoint_id = $2
+`
+
+type GetSigningKeyByPublicIDParams struct {
+	PublicID   string
+	EndpointID string
+}
+
+func (q *Queries) GetSigningKeyByPublicID(ctx context.Context, arg GetSigningKeyByPublicIDParams) (NotifyWebhookSigningKey, error) {
+	row := q.db.QueryRow(ctx, getSigningKeyByPublicID, arg.PublicID, arg.EndpointID)
+	var i NotifyWebhookSigningKey
+	err := row.Scan(
+		&i.KeyID,
+		&i.PublicID,
+		&i.EndpointID,
+		&i.TenantID,
+		&i.SecretCiphertext,
+		&i.KekID,
+		&i.State,
+		&i.CreatedAtUtc,
+		&i.ActivatedAtUtc,
+		&i.RetiredAtUtc,
+		&i.RevokedAtUtc,
+	)
+	return i, err
+}
+
 const giveUpDelivery = `-- name: GiveUpDelivery :execrows
 UPDATE notify.webhook_deliveries
 SET status = 'EXHAUSTED', next_due_at_utc = NULL, updated_at_utc = $1::timestamptz, completed_at_utc = $1::timestamptz
@@ -1095,6 +1146,21 @@ type RescheduleDeliveryParams struct {
 func (q *Queries) RescheduleDelivery(ctx context.Context, arg RescheduleDeliveryParams) error {
 	_, err := q.db.Exec(ctx, rescheduleDelivery, arg.DueAtUtc, arg.DeliveryID)
 	return err
+}
+
+const rollConfirmed = `-- name: RollConfirmed :one
+SELECT EXISTS (
+    SELECT 1 FROM notify.webhook_deliveries
+    WHERE sign_with_key_id = $1 AND kind = 'TEST' AND status = 'ACKNOWLEDGED'
+) AS confirmed
+`
+
+// Whether a roll-confirmation test signed with this key was acknowledged.
+func (q *Queries) RollConfirmed(ctx context.Context, keyID *string) (bool, error) {
+	row := q.db.QueryRow(ctx, rollConfirmed, keyID)
+	var confirmed bool
+	err := row.Scan(&confirmed)
+	return confirmed, err
 }
 
 const setEndpointStatus = `-- name: SetEndpointStatus :execrows

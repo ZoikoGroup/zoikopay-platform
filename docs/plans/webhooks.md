@@ -144,6 +144,8 @@ only to sign.
    accepting both key IDs.
 2. Switch: a test event signed with NEXT is acknowledged; NEXT becomes ACTIVE, the old key RETIRED (never used
    again). A NEXT not switched within the overlap limit is revoked.
+   The limit is `ZP_WEBHOOK_ROLL_OVERLAP` (default 24 hours); an expired NEXT is revoked the next time the
+   endpoint's keys are used, so it can never sign, and needs no cross-tenant housekeeping.
 3. Emergency: step-up and reason; new key ACTIVE at once, old and NEXT revoked.
 
 ### Egress (SSRF, 04-07 §8, 45.7)
