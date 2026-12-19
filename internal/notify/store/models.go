@@ -136,28 +136,33 @@ type NotifyWebhookDelivery struct {
 	CreatedAtUtc   time.Time
 	UpdatedAtUtc   time.Time
 	CompletedAtUtc *time.Time
+	ResendOf       *string
+	SignWithKeyID  *string
 }
 
 type NotifyWebhookEndpoint struct {
-	EndpointID    string
-	PublicID      string
-	Environment   string
-	TenantID      string
-	MerchantID    string
-	CellID        string
-	LegalEntityID string
-	UrlCiphertext []byte
-	UrlKekID      string
-	UrlHost       string
-	UrlSha256     string
-	LocalTest     bool
-	Status        string
-	VerifiedAtUtc *time.Time
-	ApiVersion    string
-	RowVersion    int64
-	CreatedAtUtc  time.Time
-	UpdatedAtUtc  time.Time
-	RevokedAtUtc  *time.Time
+	EndpointID          string
+	PublicID            string
+	Environment         string
+	TenantID            string
+	MerchantID          string
+	CellID              string
+	LegalEntityID       string
+	UrlCiphertext       []byte
+	UrlKekID            string
+	UrlHost             string
+	UrlSha256           string
+	LocalTest           bool
+	Status              string
+	VerifiedAtUtc       *time.Time
+	ApiVersion          string
+	RowVersion          int64
+	CreatedAtUtc        time.Time
+	UpdatedAtUtc        time.Time
+	RevokedAtUtc        *time.Time
+	Description         *string
+	ConsecutiveFailures int32
+	FailingSinceUtc     *time.Time
 }
 
 type NotifyWebhookSigningKey struct {
@@ -172,4 +177,13 @@ type NotifyWebhookSigningKey struct {
 	ActivatedAtUtc   *time.Time
 	RetiredAtUtc     *time.Time
 	RevokedAtUtc     *time.Time
+}
+
+type NotifyWebhookSubscription struct {
+	SubscriptionID string
+	EndpointID     string
+	TenantID       string
+	CatalogKey     string
+	CreatedAtUtc   time.Time
+	RemovedAtUtc   *time.Time
 }

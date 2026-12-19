@@ -127,6 +127,12 @@ func newFixture(t *testing.T, ctx context.Context, gov *pgxpool.Pool, now time.T
 		}); err != nil {
 			return err
 		}
+		if err := q.InsertSubscription(ctx, store.InsertSubscriptionParams{
+			SubscriptionID: ids.NewInternal(), EndpointID: f.endpoint, TenantID: f.scope.TenantID,
+			CatalogKey: "payment.intent.created", Now: now,
+		}); err != nil {
+			return err
+		}
 		return q.InsertSchedule(ctx, store.InsertScheduleParams{
 			DeliveryID: f.delivery, Environment: "TEST", TenantID: f.scope.TenantID, CellID: f.scope.CellID,
 			LegalEntityID: f.scope.LegalEntityID, DueAtUtc: now,
@@ -140,7 +146,7 @@ func newFixture(t *testing.T, ctx context.Context, gov *pgxpool.Pool, now time.T
 
 var tenantTables = []string{
 	"notify.webhook_endpoints", "notify.webhook_signing_keys", "notify.public_events",
-	"notify.webhook_deliveries", "notify.webhook_attempts",
+	"notify.webhook_deliveries", "notify.webhook_attempts", "notify.webhook_subscriptions",
 }
 
 // TestWebhookStore checks the notify webhook tables against the real
@@ -550,4 +556,6 @@ func TestWebhookStore(t *testing.T) {
 			t.Errorf("w2 while w1 holds the row lock: %v; want no rows at once", err)
 		}
 	})
+
+	managementChecks(t, ctx, gov, su, now)
 }

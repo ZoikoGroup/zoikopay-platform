@@ -74,10 +74,12 @@ SELECT * FROM notify.public_events WHERE event_id = @event_id;
 -- name: InsertDelivery :exec
 INSERT INTO notify.webhook_deliveries (
     delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id,
-    kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, created_at_utc, updated_at_utc)
+    kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, created_at_utc, updated_at_utc,
+    resend_of, sign_with_key_id)
 VALUES (
     @delivery_id, @public_id, @endpoint_id, @event_id, @environment, @tenant_id, @cell_id, @legal_entity_id,
-    @kind, 'QUEUED', 0, @now::timestamptz, @expires_at_utc, 0, @now, @now);
+    @kind, 'QUEUED', 0, @now::timestamptz, @expires_at_utc, 0, @now, @now,
+    sqlc.narg(resend_of), sqlc.narg(sign_with_key_id));
 
 -- name: GetDelivery :one
 SELECT * FROM notify.webhook_deliveries WHERE delivery_id = @delivery_id;
@@ -158,3 +160,42 @@ UPDATE notify.delivery_schedule SET due_at_utc = @due_at_utc WHERE delivery_id =
 
 -- name: FinishSchedule :exec
 UPDATE notify.delivery_schedule SET done_at_utc = @now::timestamptz WHERE delivery_id = @delivery_id AND done_at_utc IS NULL;
+
+-- name: InsertSubscription :exec
+INSERT INTO notify.webhook_subscriptions (subscription_id, endpoint_id, tenant_id, catalog_key, created_at_utc)
+VALUES (@subscription_id, @endpoint_id, @tenant_id, @catalog_key, @now);
+
+-- name: ListSubscriptions :many
+-- The catalog keys an endpoint listens to now.
+SELECT * FROM notify.webhook_subscriptions
+WHERE endpoint_id = @endpoint_id AND removed_at_utc IS NULL
+ORDER BY catalog_key;
+
+-- name: RemoveSubscription :execrows
+UPDATE notify.webhook_subscriptions SET removed_at_utc = @now::timestamptz
+WHERE endpoint_id = @endpoint_id AND catalog_key = @catalog_key AND removed_at_utc IS NULL;
+
+-- name: ListHeldDeliveries :many
+-- Deliveries held while the endpoint could not receive, oldest first.
+SELECT * FROM notify.webhook_deliveries
+WHERE endpoint_id = @endpoint_id AND status = 'HELD'
+ORDER BY created_at_utc, delivery_id
+LIMIT @max_rows;
+
+-- name: RequeueDelivery :execrows
+-- A held delivery is due again (45.16); its schedule row is reopened next.
+UPDATE notify.webhook_deliveries
+SET status = 'QUEUED', next_due_at_utc = @now::timestamptz, updated_at_utc = @now
+WHERE delivery_id = @delivery_id AND status = 'HELD';
+
+-- name: GiveUpDelivery :execrows
+-- A held delivery past its 24-hour limit is given up (45.16).
+UPDATE notify.webhook_deliveries
+SET status = 'EXHAUSTED', next_due_at_utc = NULL, updated_at_utc = @now::timestamptz, completed_at_utc = @now::timestamptz
+WHERE delivery_id = @delivery_id AND status = 'HELD';
+
+-- name: ReopenSchedule :execrows
+-- Puts a queued-again delivery back on the schedule. The schedule guard allows
+-- this only while the delivery is QUEUED.
+UPDATE notify.delivery_schedule SET due_at_utc = @due_at_utc::timestamptz, done_at_utc = NULL
+WHERE delivery_id = @delivery_id AND done_at_utc IS NOT NULL;

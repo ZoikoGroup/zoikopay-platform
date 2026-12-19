@@ -83,7 +83,7 @@ func (q *Queries) ExpireDelivery(ctx context.Context, arg ExpireDeliveryParams) 
 }
 
 const findEndpointByURL = `-- name: FindEndpointByURL :one
-SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc FROM notify.webhook_endpoints
+SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc, description, consecutive_failures, failing_since_utc FROM notify.webhook_endpoints
 WHERE tenant_id = $1 AND merchant_id = $2 AND environment = $3
   AND url_sha256 = $4 AND status <> 'REVOKED'
 LIMIT 1
@@ -125,6 +125,9 @@ func (q *Queries) FindEndpointByURL(ctx context.Context, arg FindEndpointByURLPa
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
 		&i.RevokedAtUtc,
+		&i.Description,
+		&i.ConsecutiveFailures,
+		&i.FailingSinceUtc,
 	)
 	return i, err
 }
@@ -167,7 +170,7 @@ func (q *Queries) GetActiveSigningKey(ctx context.Context, endpointID string) (N
 }
 
 const getDelivery = `-- name: GetDelivery :one
-SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc FROM notify.webhook_deliveries WHERE delivery_id = $1
+SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc, resend_of, sign_with_key_id FROM notify.webhook_deliveries WHERE delivery_id = $1
 `
 
 func (q *Queries) GetDelivery(ctx context.Context, deliveryID string) (NotifyWebhookDelivery, error) {
@@ -194,12 +197,14 @@ func (q *Queries) GetDelivery(ctx context.Context, deliveryID string) (NotifyWeb
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
 		&i.CompletedAtUtc,
+		&i.ResendOf,
+		&i.SignWithKeyID,
 	)
 	return i, err
 }
 
 const getEndpoint = `-- name: GetEndpoint :one
-SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc FROM notify.webhook_endpoints WHERE endpoint_id = $1
+SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc, description, consecutive_failures, failing_since_utc FROM notify.webhook_endpoints WHERE endpoint_id = $1
 `
 
 func (q *Queries) GetEndpoint(ctx context.Context, endpointID string) (NotifyWebhookEndpoint, error) {
@@ -225,12 +230,15 @@ func (q *Queries) GetEndpoint(ctx context.Context, endpointID string) (NotifyWeb
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
 		&i.RevokedAtUtc,
+		&i.Description,
+		&i.ConsecutiveFailures,
+		&i.FailingSinceUtc,
 	)
 	return i, err
 }
 
 const getEndpointByPublicID = `-- name: GetEndpointByPublicID :one
-SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc FROM notify.webhook_endpoints
+SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc, description, consecutive_failures, failing_since_utc FROM notify.webhook_endpoints
 WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
 `
 
@@ -263,6 +271,9 @@ func (q *Queries) GetEndpointByPublicID(ctx context.Context, arg GetEndpointByPu
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
 		&i.RevokedAtUtc,
+		&i.Description,
+		&i.ConsecutiveFailures,
+		&i.FailingSinceUtc,
 	)
 	return i, err
 }
@@ -290,6 +301,26 @@ func (q *Queries) GetPublicEvent(ctx context.Context, eventID string) (NotifyPub
 		&i.CreatedAtUtc,
 	)
 	return i, err
+}
+
+const giveUpDelivery = `-- name: GiveUpDelivery :execrows
+UPDATE notify.webhook_deliveries
+SET status = 'EXHAUSTED', next_due_at_utc = NULL, updated_at_utc = $1::timestamptz, completed_at_utc = $1::timestamptz
+WHERE delivery_id = $2 AND status = 'HELD'
+`
+
+type GiveUpDeliveryParams struct {
+	Now        time.Time
+	DeliveryID string
+}
+
+// A held delivery past its 24-hour limit is given up (45.16).
+func (q *Queries) GiveUpDelivery(ctx context.Context, arg GiveUpDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, giveUpDelivery, arg.Now, arg.DeliveryID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const holdDelivery = `-- name: HoldDelivery :execrows
@@ -366,10 +397,12 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) er
 const insertDelivery = `-- name: InsertDelivery :exec
 INSERT INTO notify.webhook_deliveries (
     delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id,
-    kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, created_at_utc, updated_at_utc)
+    kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, created_at_utc, updated_at_utc,
+    resend_of, sign_with_key_id)
 VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
-    $9, 'QUEUED', 0, $10::timestamptz, $11, 0, $10, $10)
+    $9, 'QUEUED', 0, $10::timestamptz, $11, 0, $10, $10,
+    $12, $13)
 `
 
 type InsertDeliveryParams struct {
@@ -384,6 +417,8 @@ type InsertDeliveryParams struct {
 	Kind          string
 	Now           time.Time
 	ExpiresAtUtc  time.Time
+	ResendOf      *string
+	SignWithKeyID *string
 }
 
 func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) error {
@@ -399,6 +434,8 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 		arg.Kind,
 		arg.Now,
 		arg.ExpiresAtUtc,
+		arg.ResendOf,
+		arg.SignWithKeyID,
 	)
 	return err
 }
@@ -560,6 +597,30 @@ func (q *Queries) InsertSigningKey(ctx context.Context, arg InsertSigningKeyPara
 	return err
 }
 
+const insertSubscription = `-- name: InsertSubscription :exec
+INSERT INTO notify.webhook_subscriptions (subscription_id, endpoint_id, tenant_id, catalog_key, created_at_utc)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertSubscriptionParams struct {
+	SubscriptionID string
+	EndpointID     string
+	TenantID       string
+	CatalogKey     string
+	Now            time.Time
+}
+
+func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscriptionParams) error {
+	_, err := q.db.Exec(ctx, insertSubscription,
+		arg.SubscriptionID,
+		arg.EndpointID,
+		arg.TenantID,
+		arg.CatalogKey,
+		arg.Now,
+	)
+	return err
+}
+
 const leaseDelivery = `-- name: LeaseDelivery :one
 UPDATE notify.webhook_deliveries d
 SET status = 'LEASED', fence_epoch = d.fence_epoch + 1, lease_owner = $1::text,
@@ -572,7 +633,7 @@ FROM (
     FOR UPDATE SKIP LOCKED
 ) due
 WHERE d.delivery_id = due.delivery_id
-RETURNING d.delivery_id, d.public_id, d.endpoint_id, d.event_id, d.environment, d.tenant_id, d.cell_id, d.legal_entity_id, d.kind, d.status, d.attempts, d.next_due_at_utc, d.expires_at_utc, d.fence_epoch, d.lease_owner, d.lease_until_utc, d.last_class, d.created_at_utc, d.updated_at_utc, d.completed_at_utc
+RETURNING d.delivery_id, d.public_id, d.endpoint_id, d.event_id, d.environment, d.tenant_id, d.cell_id, d.legal_entity_id, d.kind, d.status, d.attempts, d.next_due_at_utc, d.expires_at_utc, d.fence_epoch, d.lease_owner, d.lease_until_utc, d.last_class, d.created_at_utc, d.updated_at_utc, d.completed_at_utc, d.resend_of, d.sign_with_key_id
 `
 
 type LeaseDeliveryParams struct {
@@ -614,6 +675,8 @@ func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) (N
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
 		&i.CompletedAtUtc,
+		&i.ResendOf,
+		&i.SignWithKeyID,
 	)
 	return i, err
 }
@@ -659,7 +722,7 @@ func (q *Queries) ListAttempts(ctx context.Context, deliveryID string) ([]Notify
 }
 
 const listEndpointDeliveries = `-- name: ListEndpointDeliveries :many
-SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc FROM notify.webhook_deliveries
+SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc, resend_of, sign_with_key_id FROM notify.webhook_deliveries
 WHERE endpoint_id = $1
 ORDER BY created_at_utc DESC, delivery_id DESC
 LIMIT $2
@@ -700,6 +763,8 @@ func (q *Queries) ListEndpointDeliveries(ctx context.Context, arg ListEndpointDe
 			&i.CreatedAtUtc,
 			&i.UpdatedAtUtc,
 			&i.CompletedAtUtc,
+			&i.ResendOf,
+			&i.SignWithKeyID,
 		); err != nil {
 			return nil, err
 		}
@@ -712,7 +777,7 @@ func (q *Queries) ListEndpointDeliveries(ctx context.Context, arg ListEndpointDe
 }
 
 const listEndpoints = `-- name: ListEndpoints :many
-SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc FROM notify.webhook_endpoints
+SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc, description, consecutive_failures, failing_since_utc FROM notify.webhook_endpoints
 WHERE tenant_id = $1 AND merchant_id = $2 AND environment = $3
 ORDER BY public_id
 LIMIT $4
@@ -759,6 +824,65 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 			&i.CreatedAtUtc,
 			&i.UpdatedAtUtc,
 			&i.RevokedAtUtc,
+			&i.Description,
+			&i.ConsecutiveFailures,
+			&i.FailingSinceUtc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHeldDeliveries = `-- name: ListHeldDeliveries :many
+SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc, resend_of, sign_with_key_id FROM notify.webhook_deliveries
+WHERE endpoint_id = $1 AND status = 'HELD'
+ORDER BY created_at_utc, delivery_id
+LIMIT $2
+`
+
+type ListHeldDeliveriesParams struct {
+	EndpointID string
+	MaxRows    int32
+}
+
+// Deliveries held while the endpoint could not receive, oldest first.
+func (q *Queries) ListHeldDeliveries(ctx context.Context, arg ListHeldDeliveriesParams) ([]NotifyWebhookDelivery, error) {
+	rows, err := q.db.Query(ctx, listHeldDeliveries, arg.EndpointID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotifyWebhookDelivery
+	for rows.Next() {
+		var i NotifyWebhookDelivery
+		if err := rows.Scan(
+			&i.DeliveryID,
+			&i.PublicID,
+			&i.EndpointID,
+			&i.EventID,
+			&i.Environment,
+			&i.TenantID,
+			&i.CellID,
+			&i.LegalEntityID,
+			&i.Kind,
+			&i.Status,
+			&i.Attempts,
+			&i.NextDueAtUtc,
+			&i.ExpiresAtUtc,
+			&i.FenceEpoch,
+			&i.LeaseOwner,
+			&i.LeaseUntilUtc,
+			&i.LastClass,
+			&i.CreatedAtUtc,
+			&i.UpdatedAtUtc,
+			&i.CompletedAtUtc,
+			&i.ResendOf,
+			&i.SignWithKeyID,
 		); err != nil {
 			return nil, err
 		}
@@ -806,6 +930,40 @@ func (q *Queries) ListSigningKeys(ctx context.Context, endpointID string) ([]Not
 	return items, nil
 }
 
+const listSubscriptions = `-- name: ListSubscriptions :many
+SELECT subscription_id, endpoint_id, tenant_id, catalog_key, created_at_utc, removed_at_utc FROM notify.webhook_subscriptions
+WHERE endpoint_id = $1 AND removed_at_utc IS NULL
+ORDER BY catalog_key
+`
+
+// The catalog keys an endpoint listens to now.
+func (q *Queries) ListSubscriptions(ctx context.Context, endpointID string) ([]NotifyWebhookSubscription, error) {
+	rows, err := q.db.Query(ctx, listSubscriptions, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotifyWebhookSubscription
+	for rows.Next() {
+		var i NotifyWebhookSubscription
+		if err := rows.Scan(
+			&i.SubscriptionID,
+			&i.EndpointID,
+			&i.TenantID,
+			&i.CatalogKey,
+			&i.CreatedAtUtc,
+			&i.RemovedAtUtc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordDeliveryOutcome = `-- name: RecordDeliveryOutcome :execrows
 UPDATE notify.webhook_deliveries
 SET status = $1, attempts = attempts + 1, next_due_at_utc = $2,
@@ -836,6 +994,65 @@ func (q *Queries) RecordDeliveryOutcome(ctx context.Context, arg RecordDeliveryO
 		arg.DeliveryID,
 		arg.FenceEpoch,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeSubscription = `-- name: RemoveSubscription :execrows
+UPDATE notify.webhook_subscriptions SET removed_at_utc = $1::timestamptz
+WHERE endpoint_id = $2 AND catalog_key = $3 AND removed_at_utc IS NULL
+`
+
+type RemoveSubscriptionParams struct {
+	Now        time.Time
+	EndpointID string
+	CatalogKey string
+}
+
+func (q *Queries) RemoveSubscription(ctx context.Context, arg RemoveSubscriptionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeSubscription, arg.Now, arg.EndpointID, arg.CatalogKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reopenSchedule = `-- name: ReopenSchedule :execrows
+UPDATE notify.delivery_schedule SET due_at_utc = $1::timestamptz, done_at_utc = NULL
+WHERE delivery_id = $2 AND done_at_utc IS NOT NULL
+`
+
+type ReopenScheduleParams struct {
+	DueAtUtc   time.Time
+	DeliveryID string
+}
+
+// Puts a queued-again delivery back on the schedule. The schedule guard allows
+// this only while the delivery is QUEUED.
+func (q *Queries) ReopenSchedule(ctx context.Context, arg ReopenScheduleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenSchedule, arg.DueAtUtc, arg.DeliveryID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const requeueDelivery = `-- name: RequeueDelivery :execrows
+UPDATE notify.webhook_deliveries
+SET status = 'QUEUED', next_due_at_utc = $1::timestamptz, updated_at_utc = $1
+WHERE delivery_id = $2 AND status = 'HELD'
+`
+
+type RequeueDeliveryParams struct {
+	Now        time.Time
+	DeliveryID string
+}
+
+// A held delivery is due again (45.16); its schedule row is reopened next.
+func (q *Queries) RequeueDelivery(ctx context.Context, arg RequeueDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requeueDelivery, arg.Now, arg.DeliveryID)
 	if err != nil {
 		return 0, err
 	}
