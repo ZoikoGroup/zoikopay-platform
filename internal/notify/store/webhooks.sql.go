@@ -10,6 +10,44 @@ import (
 	"time"
 )
 
+const countResends = `-- name: CountResends :one
+SELECT count(*) FROM notify.webhook_deliveries
+WHERE endpoint_id = $1 AND event_id = $2 AND kind = 'RESEND'
+`
+
+type CountResendsParams struct {
+	EndpointID string
+	EventID    string
+}
+
+func (q *Queries) CountResends(ctx context.Context, arg CountResendsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countResends, arg.EndpointID, arg.EventID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deliveryPending = `-- name: DeliveryPending :one
+SELECT EXISTS (
+    SELECT 1 FROM notify.webhook_deliveries
+    WHERE endpoint_id = $1 AND event_id = $2
+      AND status NOT IN ('ACKNOWLEDGED','QUARANTINED','EXHAUSTED')
+) AS pending
+`
+
+type DeliveryPendingParams struct {
+	EndpointID string
+	EventID    string
+}
+
+// Whether a delivery of this event to this endpoint is still on its way.
+func (q *Queries) DeliveryPending(ctx context.Context, arg DeliveryPendingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, deliveryPending, arg.EndpointID, arg.EventID)
+	var pending bool
+	err := row.Scan(&pending)
+	return pending, err
+}
+
 const dueSchedule = `-- name: DueSchedule :many
 SELECT delivery_id, environment, tenant_id, cell_id, legal_entity_id, due_at_utc
 FROM notify.delivery_schedule
@@ -175,6 +213,40 @@ SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, ce
 
 func (q *Queries) GetDelivery(ctx context.Context, deliveryID string) (NotifyWebhookDelivery, error) {
 	row := q.db.QueryRow(ctx, getDelivery, deliveryID)
+	var i NotifyWebhookDelivery
+	err := row.Scan(
+		&i.DeliveryID,
+		&i.PublicID,
+		&i.EndpointID,
+		&i.EventID,
+		&i.Environment,
+		&i.TenantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.Kind,
+		&i.Status,
+		&i.Attempts,
+		&i.NextDueAtUtc,
+		&i.ExpiresAtUtc,
+		&i.FenceEpoch,
+		&i.LeaseOwner,
+		&i.LeaseUntilUtc,
+		&i.LastClass,
+		&i.CreatedAtUtc,
+		&i.UpdatedAtUtc,
+		&i.CompletedAtUtc,
+		&i.ResendOf,
+		&i.SignWithKeyID,
+	)
+	return i, err
+}
+
+const getDeliveryByPublicID = `-- name: GetDeliveryByPublicID :one
+SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc, resend_of, sign_with_key_id FROM notify.webhook_deliveries WHERE public_id = $1
+`
+
+func (q *Queries) GetDeliveryByPublicID(ctx context.Context, publicID string) (NotifyWebhookDelivery, error) {
+	row := q.db.QueryRow(ctx, getDeliveryByPublicID, publicID)
 	var i NotifyWebhookDelivery
 	err := row.Scan(
 		&i.DeliveryID,
@@ -969,6 +1041,77 @@ func (q *Queries) ListHeldDeliveries(ctx context.Context, arg ListHeldDeliveries
 	return items, nil
 }
 
+const listResendCandidates = `-- name: ListResendCandidates :many
+SELECT d.delivery_id, d.public_id, d.endpoint_id, d.event_id, d.environment, d.tenant_id, d.cell_id, d.legal_entity_id, d.kind, d.status, d.attempts, d.next_due_at_utc, d.expires_at_utc, d.fence_epoch, d.lease_owner, d.lease_until_utc, d.last_class, d.created_at_utc, d.updated_at_utc, d.completed_at_utc, d.resend_of, d.sign_with_key_id FROM notify.webhook_deliveries d
+WHERE d.endpoint_id = $1 AND d.kind IN ('EVENT','RESEND') AND d.status IN ('QUARANTINED','EXHAUSTED')
+  AND d.created_at_utc >= $2::timestamptz AND d.created_at_utc < $3::timestamptz
+  AND NOT EXISTS (
+      SELECT 1 FROM notify.webhook_deliveries o
+      WHERE o.endpoint_id = d.endpoint_id AND o.event_id = d.event_id AND o.delivery_id <> d.delivery_id
+        AND (o.status NOT IN ('QUARANTINED','EXHAUSTED') OR o.created_at_utc > d.created_at_utc
+             OR (o.created_at_utc = d.created_at_utc AND o.delivery_id > d.delivery_id)))
+ORDER BY d.created_at_utc, d.delivery_id
+LIMIT $4
+`
+
+type ListResendCandidatesParams struct {
+	EndpointID string
+	FromUtc    time.Time
+	ToUtc      time.Time
+	MaxRows    int32
+}
+
+// Failed event deliveries of an endpoint created in [from, to) whose event
+// was never acknowledged there and has nothing on its way: the latest
+// delivery of each such event, oldest first.
+func (q *Queries) ListResendCandidates(ctx context.Context, arg ListResendCandidatesParams) ([]NotifyWebhookDelivery, error) {
+	rows, err := q.db.Query(ctx, listResendCandidates,
+		arg.EndpointID,
+		arg.FromUtc,
+		arg.ToUtc,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotifyWebhookDelivery
+	for rows.Next() {
+		var i NotifyWebhookDelivery
+		if err := rows.Scan(
+			&i.DeliveryID,
+			&i.PublicID,
+			&i.EndpointID,
+			&i.EventID,
+			&i.Environment,
+			&i.TenantID,
+			&i.CellID,
+			&i.LegalEntityID,
+			&i.Kind,
+			&i.Status,
+			&i.Attempts,
+			&i.NextDueAtUtc,
+			&i.ExpiresAtUtc,
+			&i.FenceEpoch,
+			&i.LeaseOwner,
+			&i.LeaseUntilUtc,
+			&i.LastClass,
+			&i.CreatedAtUtc,
+			&i.UpdatedAtUtc,
+			&i.CompletedAtUtc,
+			&i.ResendOf,
+			&i.SignWithKeyID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSigningKeys = `-- name: ListSigningKeys :many
 SELECT key_id, public_id, endpoint_id, tenant_id, secret_ciphertext, kek_id, state, created_at_utc, activated_at_utc, retired_at_utc, revoked_at_utc FROM notify.webhook_signing_keys WHERE endpoint_id = $1 ORDER BY created_at_utc, key_id
 `
@@ -1075,6 +1218,39 @@ func (q *Queries) RecordDeliveryOutcome(ctx context.Context, arg RecordDeliveryO
 	return result.RowsAffected(), nil
 }
 
+const recordEndpointFailure = `-- name: RecordEndpointFailure :one
+UPDATE notify.webhook_endpoints
+SET consecutive_failures = consecutive_failures + 1, failing_since_utc = COALESCE(failing_since_utc, $1::timestamptz)
+WHERE endpoint_id = $2 AND status <> 'REVOKED'
+RETURNING consecutive_failures, failing_since_utc, status, row_version
+`
+
+type RecordEndpointFailureParams struct {
+	Now        time.Time
+	EndpointID string
+}
+
+type RecordEndpointFailureRow struct {
+	ConsecutiveFailures int32
+	FailingSinceUtc     *time.Time
+	Status              string
+	RowVersion          int64
+}
+
+// One more failed attempt in a row (auto-suspend, 45.L3). Leaves row_version
+// alone; a deleted endpoint is not touched (no row).
+func (q *Queries) RecordEndpointFailure(ctx context.Context, arg RecordEndpointFailureParams) (RecordEndpointFailureRow, error) {
+	row := q.db.QueryRow(ctx, recordEndpointFailure, arg.Now, arg.EndpointID)
+	var i RecordEndpointFailureRow
+	err := row.Scan(
+		&i.ConsecutiveFailures,
+		&i.FailingSinceUtc,
+		&i.Status,
+		&i.RowVersion,
+	)
+	return i, err
+}
+
 const removeSubscription = `-- name: RemoveSubscription :execrows
 UPDATE notify.webhook_subscriptions SET removed_at_utc = $1::timestamptz
 WHERE endpoint_id = $2 AND catalog_key = $3 AND removed_at_utc IS NULL
@@ -1145,6 +1321,16 @@ type RescheduleDeliveryParams struct {
 
 func (q *Queries) RescheduleDelivery(ctx context.Context, arg RescheduleDeliveryParams) error {
 	_, err := q.db.Exec(ctx, rescheduleDelivery, arg.DueAtUtc, arg.DeliveryID)
+	return err
+}
+
+const resetEndpointFailures = `-- name: ResetEndpointFailures :exec
+UPDATE notify.webhook_endpoints SET consecutive_failures = 0, failing_since_utc = NULL
+WHERE endpoint_id = $1 AND consecutive_failures > 0 AND status <> 'REVOKED'
+`
+
+func (q *Queries) ResetEndpointFailures(ctx context.Context, endpointID string) error {
+	_, err := q.db.Exec(ctx, resetEndpointFailures, endpointID)
 	return err
 }
 

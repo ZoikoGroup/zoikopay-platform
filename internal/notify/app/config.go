@@ -35,7 +35,8 @@ type Config struct {
 	RollOverlap time.Duration
 
 	// Auto-suspend thresholds: pending the lead's decision (45.L3, D6).
-	// Read and validated only; nothing acts on them yet. Zero means off.
+	// An ACTIVE endpoint is suspended after SuspendAfterFailures failed event
+	// attempts in a row spanning at least SuspendAfter. Off unless both are set.
 	SuspendAfterFailures int
 	SuspendAfter         time.Duration
 }

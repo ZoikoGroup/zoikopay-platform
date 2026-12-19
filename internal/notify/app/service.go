@@ -516,6 +516,9 @@ func (s *Service) record(ctx context.Context, j *job, res Result, signedAt, star
 		} else if err := q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: next.DueAt, DeliveryID: dl.DeliveryID}); err != nil {
 			return err
 		}
+		if err := s.noteOutcome(ctx, q, dl, class, finished); err != nil {
+			return err
+		}
 		if class == domain.OutcomeAcknowledged && dl.Kind == "TEST" {
 			if err := s.verify(ctx, q, dl.EndpointID, finished); err != nil {
 				return err
@@ -554,8 +557,16 @@ func (s *Service) verify(ctx context.Context, q *store.Queries, endpointID strin
 	if err != nil {
 		return nil //nolint:nilerr // the endpoint moved on (disabled or revoked); the test result stands alone.
 	}
-	_, err = q.SetEndpointStatus(ctx, store.SetEndpointStatusParams{
+	n, err := q.SetEndpointStatus(ctx, store.SetEndpointStatusParams{
 		Status: string(next.Status), VerifiedAtUtc: &at, Now: at, EndpointID: endpointID, ExpectedVersion: ep.RowVersion,
 	})
-	return err
+	if err != nil || n == 0 {
+		return err
+	}
+	// Verified again (after a URL change or a suspension): a fresh start for
+	// the failure run, and held deliveries are queued again (45.16).
+	if err := q.ResetEndpointFailures(ctx, endpointID); err != nil {
+		return err
+	}
+	return s.requeueHeld(ctx, q, endpointID, at)
 }

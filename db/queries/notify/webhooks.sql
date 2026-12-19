@@ -234,3 +234,45 @@ SELECT EXISTS (
     SELECT 1 FROM notify.webhook_deliveries
     WHERE sign_with_key_id = @key_id AND kind = 'TEST' AND status = 'ACKNOWLEDGED'
 ) AS confirmed;
+
+-- name: GetDeliveryByPublicID :one
+SELECT * FROM notify.webhook_deliveries WHERE public_id = @public_id;
+
+-- name: CountResends :one
+SELECT count(*) FROM notify.webhook_deliveries
+WHERE endpoint_id = @endpoint_id AND event_id = @event_id AND kind = 'RESEND';
+
+-- name: DeliveryPending :one
+-- Whether a delivery of this event to this endpoint is still on its way.
+SELECT EXISTS (
+    SELECT 1 FROM notify.webhook_deliveries
+    WHERE endpoint_id = @endpoint_id AND event_id = @event_id
+      AND status NOT IN ('ACKNOWLEDGED','QUARANTINED','EXHAUSTED')
+) AS pending;
+
+-- name: ListResendCandidates :many
+-- Failed event deliveries of an endpoint created in [from, to) whose event
+-- was never acknowledged there and has nothing on its way: the latest
+-- delivery of each such event, oldest first.
+SELECT d.* FROM notify.webhook_deliveries d
+WHERE d.endpoint_id = @endpoint_id AND d.kind IN ('EVENT','RESEND') AND d.status IN ('QUARANTINED','EXHAUSTED')
+  AND d.created_at_utc >= @from_utc::timestamptz AND d.created_at_utc < @to_utc::timestamptz
+  AND NOT EXISTS (
+      SELECT 1 FROM notify.webhook_deliveries o
+      WHERE o.endpoint_id = d.endpoint_id AND o.event_id = d.event_id AND o.delivery_id <> d.delivery_id
+        AND (o.status NOT IN ('QUARANTINED','EXHAUSTED') OR o.created_at_utc > d.created_at_utc
+             OR (o.created_at_utc = d.created_at_utc AND o.delivery_id > d.delivery_id)))
+ORDER BY d.created_at_utc, d.delivery_id
+LIMIT @max_rows;
+
+-- name: RecordEndpointFailure :one
+-- One more failed attempt in a row (auto-suspend, 45.L3). Leaves row_version
+-- alone; a deleted endpoint is not touched (no row).
+UPDATE notify.webhook_endpoints
+SET consecutive_failures = consecutive_failures + 1, failing_since_utc = COALESCE(failing_since_utc, @now::timestamptz)
+WHERE endpoint_id = @endpoint_id AND status <> 'REVOKED'
+RETURNING consecutive_failures, failing_since_utc, status, row_version;
+
+-- name: ResetEndpointFailures :exec
+UPDATE notify.webhook_endpoints SET consecutive_failures = 0, failing_since_utc = NULL
+WHERE endpoint_id = @endpoint_id AND consecutive_failures > 0 AND status <> 'REVOKED';

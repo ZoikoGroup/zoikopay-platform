@@ -281,6 +281,11 @@ func (s *Service) transition(ctx context.Context, ref EndpointRef, ev domain.End
 				return err
 			}
 		}
+		if next.ReceivesEvents() {
+			if err := s.requeueHeld(ctx, q, ep.EndpointID, now); err != nil {
+				return err
+			}
+		}
 		ep, err = q.GetEndpoint(ctx, ep.EndpointID)
 		out = viewOf(ep)
 		return err
