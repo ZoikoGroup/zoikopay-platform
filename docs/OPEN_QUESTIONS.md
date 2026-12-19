@@ -56,7 +56,8 @@ also still open.
 | Q24 | Should Super Admin see the Overview dashboard? With aggregate-count access it could filter Overview to one merchant and see that merchant's fraud rate, success rate, settlement status and pending payouts | 03-05 §10.1 ("default dashboard shows service health, counts and redacted tenant metadata") vs 01-05 §07 Overview | No. Super Admin holds only `area.platform` and `health.view`, lands on the Super Admin page, and `/overview/*` returns 403. Platform counts follow the selected environment; LIVE returns 503 (ADR 0003) | Console | Security, Product |
 | Q18 | The §07 side rail lists 12 items, but 03-05 §10.1 gives Super Admin a coordination view (health, counts, redacted tenant metadata) and 02-02 WF-002 a role-administration screen; neither fits a §07 item | 01-05 §07 vs 03-05 §10.1 and 02-02 WF-002 | Add two items after the 12: "Access" (MOWN, PIAM, PSEC; `area.access`; WF-002) "Exceptional access" (PSUP, PSRE, PSEC; ADR 0004) and "Super Admin" (Super Admin only; `area.platform`; alongside the Overview dashboard) | Console | Product, Security |
 | Q35 | May one person finish a small money request alone (Stripe-like), or must every refund, payout, top-up and transfer have a second approver? | ZP-BRW-008 and ZP-BRW-010 ("maker ≠ checker, password re-entry") vs the user's request (2026-12-08) to work like Stripe | Console TEST only: the requester may approve and complete their own request when its amount is at most `SOLO_APPROVAL_LIMIT` (default 1000 whole units, e.g. £1,000.00; `0` turns it off). Larger amounts, and records without an amount (KYB, bank account checks, capabilities), still need a second person. Production config forces it off. Pinned by `backend/test/solo.test.ts` | Before pilot | Product, Risk, Compliance, Finance |
-| Q36 | May the console send real (TEST) webhook events to a merchant's endpoint, and with which signature scheme and retry schedule? | ADR 0003 ("nothing reaches a PSP"; TEST fixtures only) and Q30/Q31 (no invented event names or retry limits) vs the user's request (2026-12-11) to work like Stripe | Console TEST only: an endpoint added in Developers → Webhooks gets a `whsec_` signing secret shown once; events are POSTed as JSON signed with `ZoikoPay-Signature: t=…,v1=HMAC-SHA256` (Stripe's scheme), to https:// or http://localhost only, no redirects followed, 10 s timeout, 4 attempts (now, +10 s, +1 min, +5 min). Fixture endpoints are only recorded. `WEBHOOK_DELIVERY=off` turns it off; production config forces it off. Pinned by `backend/test/webhooks.test.ts` | Before pilot | Product, Security, Engineering |
+| Q43 | May the console send real (TEST) webhook events to a merchant's endpoint, and with which signature scheme and retry schedule? (Numbered Q36 until 2026-12-19, which duplicated the staff-grants Q36; renumbered by Q45 45.13.) | ADR 0003 ("nothing reaches a PSP"; TEST fixtures only) and Q30/Q31 (no invented event names or retry limits) vs the user's request (2026-12-11) to work like Stripe | Console TEST only: an endpoint added in Developers → Webhooks gets a `whsec_` signing secret shown once; events are POSTed as JSON signed with `ZoikoPay-Signature: t=…,v1=HMAC-SHA256` (Stripe's scheme), to https:// or http://localhost only, no redirects followed, 10 s timeout, 4 attempts (now, +10 s, +1 min, +5 min). Fixture endpoints are only recorded. `WEBHOOK_DELIVERY=off` turns it off; production config forces it off. Pinned by `backend/test/webhooks.test.ts`. **Superseded by Q45 (2026-12-19):** merchant webhooks move to BC-09 in Go with the 04-07 signature; this console sender is frozen and retired in Q45 phase 3 | Before pilot | Product, Security, Engineering |
+| Q45 | How are merchant webhooks built for real: where they live, how they are signed, retried and protected, and which events exist? | 04-07 (controlling), 04-01 §10, 04-06 §11.2, 02-09, 02-02 WEBHOOK.CONFIG.UPDATE, 03-03 N2 call paths; ADR 0002, 0003, 0006 | **Partly decided by the developer (2026-12-19); five items pending the lead.** BC-09 `notify` in Go with PostgreSQL and the outbox; the console becomes a thin layer. `ZP-WH-HMAC-V1` signature, two-phase secret roll, the 04-07 retry schedule, verification before activation, SSRF-safe egress. Answered item by item in [Q45 decisions](#q45-decisions-2026-12-19-merchant-webhooks-bc-09) below; plan in [docs/plans/webhooks.md](plans/webhooks.md) | Before pilot | Lead, Product, Security, Compliance, SRE |
 
 ## Q36 decisions (2026-11-25)
 
@@ -389,6 +390,42 @@ refused and the previous snapshot stays in use.
 | 44.L5 | Reviewer screens for alerts (44.9) | Product |
 | 44.L6 | LIVE screening, other lists (EU, national lists) and a paid provider if ever needed | Compliance, Member 1 (KYB) |
 | 44.L7 | In LIVE, a confirmed sanctions match on an approved merchant must freeze that merchant's payouts at once (no money leaves; incoming funds held), until Compliance decides. Not built: TEST has no payouts, and a confirmed match today only records the decision and leaves the merchant approved until a reviewer suspends it (44.2, 44.L2). Needs a payout hold owned by the money-moving side, not the console (ADR 0003, 0006), and its own audit trail | Compliance, Finance, Payments (BC-03/BC-04), before LIVE |
+
+## Q45 decisions (2026-12-19): merchant webhooks (BC-09)
+
+**Partly decided by the developer (Integrations), the rest pending the lead.**
+Plan: [docs/plans/webhooks.md](plans/webhooks.md). 04-07 controls: where it and
+another spec disagree, the build stops and an ADR is raised (04-07 §1). Only
+phase 1 is built (domain, schema and store, dispatcher and endpoint test events);
+nothing that depends on a pending item is built. TEST only.
+
+**Decisions.**
+
+| # | Topic | Decision |
+|---|---|---|
+| 45.1 | Where | BC-09 `notify` in Go (deployable D4, governance): schema `notify`, runtime role `zp_governance`, PostgreSQL outbox and inbox (ADR 0002, 0006; 04-06 §11.2). The console becomes a thin layer that stores nothing (ADR 0003). The console TEST sender (Q43) is frozen and retired in phase 3. |
+| 45.2 | Signature (D3) | `ZP-WH-HMAC-V1` (04-07 §6): HMAC-SHA256 over `zoikopay.webhook.v1`, timestamp, endpoint ID, event ID, delivery ID and the body's SHA-256, one per line; base64url without padding; header `ZoikoPay-Signature: v1,t=…,kid=…,sig=…`, plus `ZoikoPay-Event-Id`, `ZoikoPay-Delivery-Id`, `ZoikoPay-Endpoint-Id`. Receivers accept **±300 s**. The Stripe-style `t=,v1=` header is dropped. Pinned by the 04-07 §6.2 vector (checked from its published digest: the vector's body is in the spec's companion ZIP, which the repo does not have). |
+| 45.3 | Secret roll (D4) | Two-phase. Start: a NEXT key is created and shown once; signing stays on the ACTIVE key. Switch: a test event signed with NEXT is acknowledged, then NEXT becomes ACTIVE and the old key RETIRED, never used again. A NEXT older than the overlap limit is revoked. Emergency roll: new key ACTIVE at once, the old and any NEXT revoked. The overlap limit is configuration (04-07 DEC-06). |
+| 45.4 | Retries (D5) | The 04-07 §9 proposal: 10 attempts at 0, 1, 5, 15, 30, 60, 120, 180, 240 and 360 minutes after the previous one, 0–20 % jitter, hard 24-hour limit; Retry-After honored only inside the limit. Retry on 408, 425, 429, 5xx and no answer (a timeout or reset is "no answer", never a failure). Stop on 3xx (no redirects) and other 4xx. Block at once on unsafe egress or a bad certificate. A fast TEST schedule may be configured; it is refused in LIVE. |
+| 45.5 | Activation (D7) | An endpoint starts in PENDING_VERIFICATION and becomes ACTIVE only after one signed test delivery is acknowledged with a 2xx. Changing the URL needs a new verification. |
+| 45.6 | Endpoint and key states | Endpoint: PENDING_VERIFICATION, ACTIVE, DISABLED (paused by the merchant), SUSPENDED, REVOKED (deleted; terminal). 04-07's ROTATING_KEY is a key state here (NEXT), not an endpoint state, and DRAFT is not used: an endpoint is saved only with a checked URL. Key: NEXT, ACTIVE, RETIRED, REVOKED; at most one ACTIVE and one NEXT per endpoint. |
+| 45.7 | Egress (D8) | Checked at registration and on every attempt (04-07 §8, WH-INV-19): https only, no userinfo, allowlisted ports, no IP literals or numeric hosts, no single-label or internal names, every resolved address checked against the blocked IPv4 and IPv6 ranges in the plan, the socket pinned to the checked address, no proxy, no redirects. `http://localhost` is refused unless a local-only TEST flag is set (off by default, refused in LIVE). |
+| 45.8 | Who manages endpoints (D9) | MDEV, per 02-02 WEBHOOK.CONFIG.UPDATE ("Step-up / owner for production"). The console today also lets MOWN and MOPS manage them; that ends with the console sender. |
+| 45.9 | First events (D10) | Endpoint test events first. Their type is the provisional `webhook_endpoint.test`, kept in one constant until the catalogue (45.L1) is approved; the body says `"simulated": true`. |
+| 45.10 | Payload (D12) | No `aggregate_version` in public payloads. |
+| 45.11 | Settlement and bank receipt (D14) | No settlement or bank-receipt events in the pilot. |
+| 45.12 | Secrets at rest | 256-bit random secrets, AES-256-GCM under a key-encryption key from a key file (git-ignored locally), bound to tenant, endpoint and key ID; URLs are encrypted the same way. Shown once on create or roll; never logged. |
+| 45.13 | Numbering (D15) | The webhook question numbered Q36 (a duplicate of the staff-grants Q36) is now Q43. Q35 is also used twice (tenant lifecycle and solo approval); not changed here. |
+
+**Open, and what each waits for:**
+
+| # | Open | Waits for |
+|---|---|---|
+| 45.L1 | Public event names and payloads (D1, 04-07 DEC-02): the proposed catalogue in the plan. Subscriptions and the projector wait for it | Lead, API Product |
+| 45.L2 | The gateway (D1) calling notify (D4) is not a 03-03 N2 path (D1→D2, D2↔D4, D2→D3, D3→D4 only). Needs an ADR before gateway routes or console screens (D2) | Lead, Architecture |
+| 45.L3 | Auto-suspend thresholds and what happens to held events (D6, 04-07 DEC-07). Built only as configuration placeholders, off until set | Lead, Product, SRE |
+| 45.L4 | Onboarding event wording; no sanctions webhook (tipping-off, WH-INV-09) (D11) | Lead, Compliance |
+| 45.L5 | Retention of events, deliveries and attempts, and what deleting an endpoint keeps (D13, 04-07 DEC-11) | Lead, DPO, Legal |
 
 ## Missing documents
 
