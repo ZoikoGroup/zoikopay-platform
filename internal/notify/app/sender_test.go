@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,19 @@ func (f *fakeResolver) LookupNetIP(_ context.Context, _, _ string) ([]netip.Addr
 	return a, nil
 }
 
+// set replaces the answers and starts counting lookups again.
+func (f *fakeResolver) set(answers ...[]netip.Addr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers, f.calls = answers, 0
+}
+
+func (f *fakeResolver) lookups() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
 type fakeDialer struct {
 	mu     sync.Mutex
 	to     string // the real address behind publicIP
@@ -56,7 +70,17 @@ func (f *fakeDialer) dial(ctx context.Context, network, address string) (net.Con
 	if host != publicIP.String() {
 		return nil, errors.New("test dialer: unexpected address " + address)
 	}
-	return (&net.Dialer{}).DialContext(ctx, network, f.to)
+	f.mu.Lock()
+	to := f.to
+	f.mu.Unlock()
+	return (&net.Dialer{}).DialContext(ctx, network, to)
+}
+
+// addrs returns a copy of the addresses dialed so far.
+func (f *fakeDialer) addrs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.dialed...)
 }
 
 // harness is a TLS server reachable as https://example.com:<port>/hook (the
@@ -97,21 +121,26 @@ func (h *harness) send(t *testing.T, body string) Result {
 }
 
 func TestSendAcknowledgedThroughThePinnedAddress(t *testing.T) {
+	var mu sync.Mutex
 	var gotBody, gotEvent, gotHost string
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		gotBody, gotEvent, gotHost = string(b), r.Header.Get(domain.HeaderEventID), r.Host
+		mu.Unlock()
 		_, _ = w.Write([]byte("ok"))
 	})
 	res := h.send(t, `{"a":1}`)
+	mu.Lock()
+	defer mu.Unlock()
 	if res.Status != 200 || res.Class() != domain.OutcomeAcknowledged || res.Transport != 0 {
 		t.Fatalf("result %+v", res)
 	}
 	if gotBody != `{"a":1}` || gotEvent != "evt_1" || !strings.HasPrefix(gotHost, "example.com:") {
 		t.Errorf("server saw body %q, event %q, host %q", gotBody, gotEvent, gotHost)
 	}
-	if res.ConnectedIP != publicIP || len(h.dialer.dialed) != 1 || !strings.HasPrefix(h.dialer.dialed[0], publicIP.String()+":") {
-		t.Errorf("connected %v, dialed %v; want only the checked address", res.ConnectedIP, h.dialer.dialed)
+	if dialed := h.dialer.addrs(); res.ConnectedIP != publicIP || len(dialed) != 1 || !strings.HasPrefix(dialed[0], publicIP.String()+":") {
+		t.Errorf("connected %v, dialed %v; want only the checked address", res.ConnectedIP, dialed)
 	}
 	sum := sha256.Sum256([]byte("ok"))
 	if res.ResponseSHA256 != hex.EncodeToString(sum[:]) {
@@ -120,17 +149,17 @@ func TestSendAcknowledgedThroughThePinnedAddress(t *testing.T) {
 }
 
 func TestSendNeverFollowsRedirects(t *testing.T) {
-	var followed bool
+	var followed atomic.Bool
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/elsewhere" {
-			followed = true
+			followed.Store(true)
 			return
 		}
 		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	})
 	res := h.send(t, `{}`)
-	if res.Status != http.StatusFound || res.Class() != domain.OutcomeRedirect || followed {
-		t.Errorf("result %+v, followed %v; want 302 REDIRECT_REFUSED, not followed", res, followed)
+	if res.Status != http.StatusFound || res.Class() != domain.OutcomeRedirect || followed.Load() {
+		t.Errorf("result %+v, followed %v; want 302 REDIRECT_REFUSED, not followed", res, followed.Load())
 	}
 }
 
@@ -143,15 +172,15 @@ func TestSendRefusesAnyBlockedAddressInTheAnswer(t *testing.T) {
 		"NAT64 private":       {netip.MustParseAddr("64:ff9b::a00:1")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			hits := 0
-			h := newHarness(t, func(http.ResponseWriter, *http.Request) { hits++ })
-			h.resolver.answers = [][]netip.Addr{answer}
+			var hits atomic.Int32
+			h := newHarness(t, func(http.ResponseWriter, *http.Request) { hits.Add(1) })
+			h.resolver.set(answer)
 			res := h.send(t, `{}`)
 			if res.Transport != domain.TransportUnsafe || res.Class() != domain.OutcomeBlocked {
 				t.Errorf("result %+v; want UNSAFE / EGRESS_BLOCKED", res)
 			}
-			if len(h.dialer.dialed) != 0 || hits != 0 {
-				t.Errorf("dialed %v, server hits %d; want no connection", h.dialer.dialed, hits)
+			if dialed := h.dialer.addrs(); len(dialed) != 0 || hits.Load() != 0 {
+				t.Errorf("dialed %v, server hits %d; want no connection", dialed, hits.Load())
 			}
 		})
 	}
@@ -160,13 +189,13 @@ func TestSendRefusesAnyBlockedAddressInTheAnswer(t *testing.T) {
 func TestSendResolvesOnceSoRebindingCannotSwitchTheAddress(t *testing.T) {
 	h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
 	// A rebinding DNS server answers public first, then loopback.
-	h.resolver.answers = [][]netip.Addr{{publicIP}, {netip.MustParseAddr("127.0.0.1")}}
+	h.resolver.set([]netip.Addr{publicIP}, []netip.Addr{netip.MustParseAddr("127.0.0.1")})
 	res := h.send(t, `{}`)
 	if res.Status != 200 {
 		t.Fatalf("result %+v", res)
 	}
-	if h.resolver.calls != 1 || len(h.dialer.dialed) != 1 || !strings.HasPrefix(h.dialer.dialed[0], publicIP.String()+":") {
-		t.Errorf("lookups %d, dialed %v; want one lookup and a connection to the checked address only", h.resolver.calls, h.dialer.dialed)
+	if n, dialed := h.resolver.lookups(), h.dialer.addrs(); n != 1 || len(dialed) != 1 || !strings.HasPrefix(dialed[0], publicIP.String()+":") {
+		t.Errorf("lookups %d, dialed %v; want one lookup and a connection to the checked address only", n, dialed)
 	}
 	// The next attempt checks again and refuses the rebound answer.
 	if res := h.send(t, `{}`); res.Transport != domain.TransportUnsafe {
@@ -257,14 +286,16 @@ func TestSendRefusesBeforeAnyLookup(t *testing.T) {
 			t.Errorf("%s: result %+v; want UNSAFE", name, res)
 		}
 	}
-	if h.resolver.calls != 0 || len(h.dialer.dialed) != 0 {
-		t.Errorf("lookups %d, dials %v; want none", h.resolver.calls, h.dialer.dialed)
+	if n, dialed := h.resolver.lookups(), h.dialer.addrs(); n != 0 || len(dialed) != 0 {
+		t.Errorf("lookups %d, dials %v; want none", n, dialed)
 	}
 }
 
 func TestSendConnectFailureIsNoAnswer(t *testing.T) {
 	h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
+	h.dialer.mu.Lock()
 	h.dialer.to = "127.0.0.1:1" // nothing listens
+	h.dialer.mu.Unlock()
 	if res := h.send(t, `{}`); res.Transport != domain.TransportConnect || res.Class() != domain.OutcomeNoAnswer {
 		t.Errorf("result %+v; want CONNECT / NO_ANSWER", res)
 	}

@@ -41,6 +41,8 @@ func (c *clock) Advance(d time.Duration) {
 
 // receiver is a merchant endpoint that verifies every request as a merchant
 // must (04-07 §6.3) and answers with a programmable status.
+// Every field the server goroutines touch is an atomic or sits behind mu, so
+// the tests are race-free under go test -race.
 type receiver struct {
 	mu       sync.Mutex
 	secrets  map[string][]byte // kid -> secret
@@ -49,9 +51,14 @@ type receiver struct {
 	hits     atomic.Int32
 	bad      []string // verification failures
 	seen     []http.Header
+	// hook, when set, sees each request first; returning true means handled.
+	hook atomic.Pointer[func(http.ResponseWriter, *http.Request) bool]
 }
 
 func (r *receiver) handle(w http.ResponseWriter, req *http.Request) {
+	if h := r.hook.Load(); h != nil && (*h)(w, req) {
+		return
+	}
 	r.hits.Add(1)
 	body, _ := io.ReadAll(req.Body)
 	r.mu.Lock()
@@ -68,6 +75,13 @@ func (r *receiver) handle(w http.ResponseWriter, req *http.Request) {
 	r.seen = append(r.seen, req.Header.Clone())
 	r.mu.Unlock()
 	w.WriteHeader(int(r.status.Load()))
+}
+
+// report returns copies of the verification failures and request headers.
+func (r *receiver) report() (bad []string, seen []http.Header) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.bad...), append([]http.Header(nil), r.seen...)
 }
 
 type world struct {
@@ -250,10 +264,11 @@ func TestWebhookDispatcher(t *testing.T) {
 		if st := run(t, ctx, m.svc, "w1"); st.Sent != 1 || st.Stale != 0 {
 			t.Fatalf("stats %+v; want one attempt", st)
 		}
-		if m.rcv.hits.Load() != 1 || len(m.rcv.bad) != 0 {
-			t.Fatalf("receiver: %d hits, verification failures %v", m.rcv.hits.Load(), m.rcv.bad)
+		bad, seen := m.rcv.report()
+		if m.rcv.hits.Load() != 1 || len(bad) != 0 || len(seen) != 1 {
+			t.Fatalf("receiver: %d hits, verification failures %v", m.rcv.hits.Load(), bad)
 		}
-		hdr := m.rcv.seen[0]
+		hdr := seen[0]
 		if hdr.Get(domain.HeaderEventID) != te.EventID || hdr.Get(domain.HeaderDeliveryID) != te.DeliveryID ||
 			!strings.Contains(hdr.Get(domain.HeaderSignature), "kid="+c.KeyID) {
 			t.Errorf("headers %v", hdr)
@@ -352,19 +367,21 @@ func TestWebhookDispatcher(t *testing.T) {
 		c := m.create(t, ctx)
 		te := m.test(t, ctx, c.EndpointID)
 
-		// The first request hangs until released, then fails; later ones succeed.
+		// The first request hangs until released, then fails; later ones get
+		// the receiver's normal answer. The hook is an atomic pointer set before
+		// any request, so swapping behavior is race-free.
 		arrived, release := make(chan struct{}), make(chan struct{})
 		var first atomic.Bool
-		inner := m.rcv.handle
-		m.h.srv.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-			if first.CompareAndSwap(false, true) {
-				close(arrived)
-				<-release
-				rw.WriteHeader(500)
-				return
+		hang := func(rw http.ResponseWriter, _ *http.Request) bool {
+			if !first.CompareAndSwap(false, true) {
+				return false
 			}
-			inner(rw, r)
-		})
+			close(arrived)
+			<-release
+			rw.WriteHeader(500)
+			return true
+		}
+		m.rcv.hook.Store(&hang)
 
 		slow := make(chan Stats, 1)
 		go func() {
@@ -399,7 +416,7 @@ func TestWebhookDispatcher(t *testing.T) {
 
 	t.Run("unsafe DNS answers are refused at registration and at send", func(t *testing.T) {
 		m := w.merchant(t, "TEST")
-		m.h.resolver.answers = [][]netip.Addr{{netip.MustParseAddr("10.1.2.3")}}
+		m.h.resolver.set([]netip.Addr{netip.MustParseAddr("10.1.2.3")})
 		if _, err := m.svc.CreateEndpoint(ctx, NewEndpoint{Scope: m.scope, MerchantID: m.id, URL: m.h.url}); !errors.Is(err, ErrUnsafeURL) {
 			t.Fatalf("private answer at registration: %v; want ErrUnsafeURL", err)
 		}
@@ -408,7 +425,7 @@ func TestWebhookDispatcher(t *testing.T) {
 				t.Errorf("%s: %v; want ErrUnsafeURL", bad, err)
 			}
 		}
-		m.h.resolver.answers, m.h.resolver.calls = [][]netip.Addr{{publicIP}, {netip.MustParseAddr("169.254.169.254")}}, 0
+		m.h.resolver.set([]netip.Addr{publicIP}, []netip.Addr{netip.MustParseAddr("169.254.169.254")})
 		c := m.create(t, ctx)
 		te := m.test(t, ctx, c.EndpointID)
 		run(t, ctx, m.svc, "w1")
