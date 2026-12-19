@@ -1,0 +1,512 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	mrand "math/rand/v2"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/zoiko/zoikopay/internal/notify/domain"
+	"github.com/zoiko/zoikopay/internal/notify/store"
+	"github.com/zoiko/zoikopay/internal/platform/db"
+	"github.com/zoiko/zoikopay/internal/platform/ids"
+)
+
+// Service runs BC-09's merchant webhook use cases (OPEN_QUESTIONS Q45,
+// phase 1): endpoint registration, endpoint test events and the delivery
+// dispatcher. Its pool connects as zp_governance. It is not mounted on any
+// route yet (phase 2 waits for 45.L2).
+type Service struct {
+	pool   db.Beginner
+	sealer *Sealer
+	sender *Sender
+	cfg    Config
+	now    func() time.Time
+	rnd    func() float64
+	ids    ids.Generator
+}
+
+// Option adjusts a Service (tests).
+type Option func(*Service)
+
+// WithClock replaces the clock.
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// WithRand replaces the jitter source.
+func WithRand(rnd func() float64) Option { return func(s *Service) { s.rnd = rnd } }
+
+// New returns a Service.
+func New(pool db.Beginner, sealer *Sealer, sender *Sender, cfg Config, opts ...Option) (*Service, error) {
+	if pool == nil || sealer == nil || sender == nil {
+		return nil, fmt.Errorf("%w: pool, sealer and sender are required", ErrConfig)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	if cfg.LeaseFor <= sender.totalTimeout() {
+		return nil, fmt.Errorf("%w: the lease must outlast an attempt (%s)", ErrConfig, sender.totalTimeout())
+	}
+	s := &Service{
+		pool: pool, sealer: sealer, sender: sender, cfg: cfg,
+		now: time.Now,
+		rnd: mrand.Float64, // retry jitter, not a secret
+	}
+	for _, o := range opts {
+		o(s)
+	}
+	s.ids = ids.Generator{Now: s.now}
+	return s, nil
+}
+
+// Use-case errors.
+var (
+	ErrInvalidInput  = errors.New("invalid input")
+	ErrUnsafeURL     = errors.New("endpoint URL is not allowed")
+	ErrDuplicateURL  = errors.New("an endpoint with this URL already exists")
+	ErrNotFound      = errors.New("endpoint not found")
+	ErrEndpointState = errors.New("endpoint cannot receive test events in its current state")
+)
+
+// NewEndpoint is a registration request.
+type NewEndpoint struct {
+	Scope      db.Tenant
+	MerchantID string
+	URL        string
+}
+
+// CreatedEndpoint is returned once. Secret is shown only here (45.12) and
+// must never be logged.
+type CreatedEndpoint struct {
+	EndpointID string // we_
+	KeyID      string // kid_
+	Status     string
+	Host       string
+	Secret     string
+}
+
+func (c CreatedEndpoint) String() string { return "endpoint " + c.EndpointID + " (secret redacted)" }
+
+// CreateEndpoint registers an endpoint (PENDING_VERIFICATION) with an ACTIVE
+// signing key. The URL is checked against the egress policy and its DNS answer
+// now, and again before every attempt.
+func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEndpoint, error) {
+	if _, err := ids.Parse(ids.Merchant, in.MerchantID); err != nil {
+		return CreatedEndpoint{}, fmt.Errorf("%w: merchant: %w", ErrInvalidInput, err)
+	}
+	target, err := s.cfg.Policy(in.Scope.Environment).CheckURL(in.URL)
+	if err != nil {
+		return CreatedEndpoint{}, fmt.Errorf("%w: %w", ErrUnsafeURL, err)
+	}
+	if _, err := s.sender.Resolve(ctx, target); err != nil {
+		return CreatedEndpoint{}, fmt.Errorf("%w: %w", ErrUnsafeURL, err)
+	}
+
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return CreatedEndpoint{}, fmt.Errorf("create secret: %w", err)
+	}
+	secret := "whsec_" + base64.RawURLEncoding.EncodeToString(raw)
+	clear(raw)
+
+	now := s.now().UTC()
+	out := CreatedEndpoint{
+		EndpointID: s.ids.NewPublic(ids.WebhookEndpoint), KeyID: s.ids.NewPublic(ids.SigningKey),
+		Status: string(domain.EndpointPendingVerification), Host: target.Host, Secret: secret,
+	}
+	if target.Local {
+		out.Host = "localhost"
+	}
+	sealedURL, err := s.sealer.Seal([]byte(target.URL), Binding{Purpose: purposeURL, TenantID: in.Scope.TenantID, EndpointID: out.EndpointID})
+	if err != nil {
+		return CreatedEndpoint{}, err
+	}
+	sealedSecret, err := s.sealer.Seal([]byte(secret), Binding{
+		Purpose: purposeSecret, TenantID: in.Scope.TenantID, EndpointID: out.EndpointID, KeyID: out.KeyID,
+	})
+	if err != nil {
+		return CreatedEndpoint{}, err
+	}
+	urlDigest := sha256.Sum256([]byte(target.URL))
+
+	endpointID, keyID := s.ids.NewInternal(), s.ids.NewInternal()
+	err = db.InTenantTx(ctx, s.pool, in.Scope, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		_, err := q.FindEndpointByURL(ctx, store.FindEndpointByURLParams{
+			TenantID: in.Scope.TenantID, MerchantID: in.MerchantID, Environment: in.Scope.Environment,
+			UrlSha256: hex.EncodeToString(urlDigest[:]),
+		})
+		switch {
+		case err == nil:
+			return ErrDuplicateURL
+		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		if err := q.InsertEndpoint(ctx, store.InsertEndpointParams{
+			EndpointID: endpointID, PublicID: out.EndpointID, Environment: in.Scope.Environment, TenantID: in.Scope.TenantID,
+			MerchantID: in.MerchantID, CellID: in.Scope.CellID, LegalEntityID: in.Scope.LegalEntityID,
+			UrlCiphertext: sealedURL, UrlKekID: s.sealer.KEKID(), UrlHost: out.Host,
+			UrlSha256: hex.EncodeToString(urlDigest[:]), LocalTest: target.Local, ApiVersion: s.cfg.APIVersion, Now: now,
+		}); err != nil {
+			return err
+		}
+		return q.InsertSigningKey(ctx, store.InsertSigningKeyParams{
+			KeyID: keyID, PublicID: out.KeyID, EndpointID: endpointID, TenantID: in.Scope.TenantID,
+			SecretCiphertext: sealedSecret, KekID: s.sealer.KEKID(), State: string(domain.KeyActive), Now: now, ActivatedAtUtc: &now,
+		})
+	})
+	if err != nil {
+		if errors.Is(err, ErrDuplicateURL) {
+			return CreatedEndpoint{}, ErrDuplicateURL
+		}
+		return CreatedEndpoint{}, fmt.Errorf("create endpoint: %w", err)
+	}
+	return out, nil
+}
+
+// TestEvent identifies a queued endpoint test event.
+type TestEvent struct {
+	EventID    string // evt_
+	DeliveryID string // dlv_
+}
+
+// SendTestEvent queues a simulated webhook_endpoint.test event to one
+// endpoint (D10). An acknowledged test verifies the endpoint (D7).
+func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID, endpointID string) (TestEvent, error) {
+	if _, err := ids.Parse(ids.WebhookEndpoint, endpointID); err != nil {
+		return TestEvent{}, fmt.Errorf("%w: endpoint: %w", ErrInvalidInput, err)
+	}
+	now := s.now().UTC()
+	out := TestEvent{EventID: s.ids.NewPublic(ids.PublicEvent), DeliveryID: s.ids.NewPublic(ids.Delivery)}
+	body, err := domain.TestEventBody(out.EventID, endpointID, s.cfg.APIVersion, scope.Environment, now)
+	if err != nil {
+		return TestEvent{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
+	digest := sha256.Sum256(body)
+	eventID, deliveryID := s.ids.NewInternal(), s.ids.NewInternal()
+	err = db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		ep, err := q.GetEndpointByPublicID(ctx, store.GetEndpointByPublicIDParams{
+			PublicID: endpointID, MerchantID: merchantID, Environment: scope.Environment,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !endpointState(ep).ReceivesTests() {
+			return ErrEndpointState
+		}
+		if err := q.InsertPublicEvent(ctx, store.InsertPublicEventParams{
+			EventID: eventID, PublicID: out.EventID, Environment: scope.Environment, TenantID: scope.TenantID,
+			MerchantID: merchantID, EventType: domain.TestEventType, SchemaVersion: domain.SchemaVersion,
+			ApiVersion: s.cfg.APIVersion, Simulated: true, Payload: body, PayloadSha256: hex.EncodeToString(digest[:]),
+			OccurredAtUtc: now, Now: now,
+		}); err != nil {
+			return err
+		}
+		if err := q.InsertDelivery(ctx, store.InsertDeliveryParams{
+			DeliveryID: deliveryID, PublicID: out.DeliveryID, EndpointID: ep.EndpointID, EventID: eventID,
+			Environment: scope.Environment, TenantID: scope.TenantID, CellID: scope.CellID, LegalEntityID: scope.LegalEntityID,
+			Kind: "TEST", ExpiresAtUtc: now.Add(s.cfg.Schedule(scope.Environment).TTL), Now: now,
+		}); err != nil {
+			return err
+		}
+		return q.InsertSchedule(ctx, store.InsertScheduleParams{
+			DeliveryID: deliveryID, Environment: scope.Environment, TenantID: scope.TenantID, CellID: scope.CellID,
+			LegalEntityID: scope.LegalEntityID, DueAtUtc: now,
+		})
+	})
+	if err != nil {
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEndpointState) {
+			return TestEvent{}, err
+		}
+		return TestEvent{}, fmt.Errorf("send test event: %w", err)
+	}
+	return out, nil
+}
+
+func endpointState(ep store.NotifyWebhookEndpoint) domain.Endpoint {
+	return domain.Endpoint{Status: domain.EndpointStatus(ep.Status), Verified: ep.VerifiedAtUtc != nil}
+}
+
+// Stats counts what one RunOnce did.
+type Stats struct {
+	Sent    int // attempts made and recorded
+	Stale   int // attempts made whose result was refused (the lease had moved on)
+	Settled int // deliveries ended without an attempt (expired or held)
+}
+
+// RunOnce sends every due delivery once. Several dispatchers may run at the
+// same time: each delivery is leased under a new fence epoch (SKIP LOCKED),
+// sent outside any transaction, and its result recorded only if the fence is
+// still current. worker names this dispatcher in leases.
+func (s *Service) RunOnce(ctx context.Context, worker string) (Stats, error) {
+	var due []store.DueScheduleRow
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		due, err = store.New(tx).DueSchedule(ctx, store.DueScheduleParams{Now: s.now().UTC(), MaxRows: int32(s.cfg.Batch)}) //nolint:gosec // G115: Validate bounds Batch to 1..1000.
+		return err
+	})
+	if err != nil {
+		return Stats{}, fmt.Errorf("due deliveries: %w", err)
+	}
+	var st Stats
+	var errs []error
+	for _, d := range due {
+		if err := s.deliver(ctx, worker, d, &st); err != nil {
+			errs = append(errs, fmt.Errorf("delivery %s: %w", d.DeliveryID, err))
+		}
+	}
+	return st, errors.Join(errs...)
+}
+
+// job is a leased delivery and what is needed to send it.
+type job struct {
+	scope    db.Tenant
+	delivery store.NotifyWebhookDelivery
+	endpoint store.NotifyWebhookEndpoint
+	event    store.NotifyPublicEvent
+	key      store.NotifyWebhookSigningKey
+}
+
+var errStale = errors.New("stale lease")
+
+func (s *Service) deliver(ctx context.Context, worker string, d store.DueScheduleRow, st *Stats) error {
+	j, err := s.lease(ctx, worker, d, st)
+	if err != nil || j == nil {
+		return err
+	}
+	res, signedAt, started, finished, err := s.attempt(ctx, j)
+	if err != nil {
+		return err // the lease runs out and another pass retries
+	}
+	err = s.record(ctx, j, res, signedAt, started, finished)
+	switch {
+	case errors.Is(err, errStale):
+		st.Stale++
+		return nil
+	case err != nil:
+		return err
+	}
+	st.Sent++
+	return nil
+}
+
+// lease takes the delivery for this worker and commits, or settles it
+// without an attempt. A nil job means there is nothing to send.
+func (s *Service) lease(ctx context.Context, worker string, d store.DueScheduleRow, st *Stats) (*job, error) {
+	scope := db.Tenant{Environment: d.Environment, CellID: d.CellID, LegalEntityID: d.LegalEntityID, TenantID: d.TenantID}
+	now := s.now().UTC()
+	var j *job
+	err := db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		dl, err := q.LeaseDelivery(ctx, store.LeaseDeliveryParams{
+			LeaseOwner: worker, LeaseUntilUtc: now.Add(s.cfg.LeaseFor), Now: now, DeliveryID: d.DeliveryID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return s.realign(ctx, q, d.DeliveryID, now)
+		}
+		if err != nil {
+			return err
+		}
+		ep, err := q.GetEndpoint(ctx, dl.EndpointID)
+		if err != nil {
+			return err
+		}
+		if !now.Before(dl.ExpiresAtUtc) {
+			st.Settled++
+			return s.settle(ctx, q, dl, now, true)
+		}
+		state := endpointState(ep)
+		receives := state.ReceivesEvents() || (dl.Kind == "TEST" && state.ReceivesTests())
+		key, kerr := q.GetActiveSigningKey(ctx, ep.EndpointID)
+		if kerr != nil && !errors.Is(kerr, pgx.ErrNoRows) {
+			return kerr
+		}
+		if !receives || kerr != nil {
+			st.Settled++
+			return s.settle(ctx, q, dl, now, false)
+		}
+		ev, err := q.GetPublicEvent(ctx, dl.EventID)
+		if err != nil {
+			return err
+		}
+		// If this worker dies, the delivery is due again when the lease ends.
+		if err := q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: *dl.LeaseUntilUtc, DeliveryID: dl.DeliveryID}); err != nil {
+			return err
+		}
+		j = &job{scope: scope, delivery: dl, endpoint: ep, event: ev, key: key}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("lease: %w", err)
+	}
+	return j, nil
+}
+
+// settle ends a leased delivery without an attempt (expired, or held because
+// the endpoint cannot receive now) and takes it off the schedule.
+func (s *Service) settle(ctx context.Context, q *store.Queries, dl store.NotifyWebhookDelivery, now time.Time, expired bool) error {
+	var err error
+	if expired {
+		_, err = q.ExpireDelivery(ctx, store.ExpireDeliveryParams{Now: now, DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch})
+	} else {
+		_, err = q.HoldDelivery(ctx, store.HoldDeliveryParams{Now: now, DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch})
+	}
+	if err != nil {
+		return err
+	}
+	return q.FinishSchedule(ctx, store.FinishScheduleParams{Now: now, DeliveryID: dl.DeliveryID})
+}
+
+// realign fixes a schedule row whose delivery could not be leased: finished,
+// held, leased by a live worker, or not due yet. A row locked by another
+// worker right now is left alone.
+func (s *Service) realign(ctx context.Context, q *store.Queries, deliveryID string, now time.Time) error {
+	dl, err := q.GetDelivery(ctx, deliveryID)
+	if err != nil {
+		return err
+	}
+	status := domain.DeliveryStatus(dl.Status)
+	switch {
+	case status.Final() || status == domain.DeliveryHeld:
+		return q.FinishSchedule(ctx, store.FinishScheduleParams{Now: now, DeliveryID: deliveryID})
+	case status == domain.DeliveryLeased && dl.LeaseUntilUtc != nil && dl.LeaseUntilUtc.After(now):
+		return q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: *dl.LeaseUntilUtc, DeliveryID: deliveryID})
+	case dl.NextDueAtUtc != nil && dl.NextDueAtUtc.After(now):
+		return q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: *dl.NextDueAtUtc, DeliveryID: deliveryID})
+	}
+	return nil
+}
+
+// attempt signs with a fresh timestamp and sends, outside any transaction.
+func (s *Service) attempt(ctx context.Context, j *job) (res Result, signedAt, started, finished time.Time, err error) {
+	tenant, epID := j.scope.TenantID, j.endpoint.PublicID
+	url, err := s.sealer.Open(j.endpoint.UrlCiphertext, j.endpoint.UrlKekID, Binding{Purpose: purposeURL, TenantID: tenant, EndpointID: epID})
+	if err != nil {
+		return Result{}, signedAt, started, finished, fmt.Errorf("open endpoint URL: %w", err)
+	}
+	secret, err := s.sealer.Open(j.key.SecretCiphertext, j.key.KekID, Binding{
+		Purpose: purposeSecret, TenantID: tenant, EndpointID: epID, KeyID: j.key.PublicID,
+	})
+	if err != nil {
+		return Result{}, signedAt, started, finished, fmt.Errorf("open signing secret: %w", err)
+	}
+	defer clear(secret)
+
+	signedAt = s.now().UTC()
+	ts := signedAt.Unix()
+	sig, err := domain.Sign(secret, domain.NewMessage(ts, epID, j.event.PublicID, j.delivery.PublicID, j.event.Payload))
+	if err != nil {
+		return Result{}, signedAt, started, finished, fmt.Errorf("sign: %w", err)
+	}
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	h.Set("User-Agent", "ZoikoPay-Webhooks/1")
+	h.Set(domain.HeaderSignature, domain.SignatureHeader(ts, j.key.PublicID, sig))
+	h.Set(domain.HeaderEventID, j.event.PublicID)
+	h.Set(domain.HeaderDeliveryID, j.delivery.PublicID)
+	h.Set(domain.HeaderEndpointID, epID)
+
+	started = s.now().UTC()
+	res = s.sender.Send(ctx, s.cfg.Policy(j.scope.Environment), Request{URL: string(url), Header: h, Body: j.event.Payload})
+	finished = s.now().UTC()
+	if finished.Before(started) {
+		finished = started
+	}
+	return res, signedAt, started, finished, nil
+}
+
+var transportNames = map[domain.Transport]string{
+	domain.TransportTimeout: "TIMEOUT", domain.TransportConnect: "CONNECT",
+	domain.TransportTLS: "TLS", domain.TransportUnsafe: "UNSAFE",
+}
+
+// record stores the attempt and what follows it, only under the current
+// fence: a stale worker gets errStale and changes nothing.
+func (s *Service) record(ctx context.Context, j *job, res Result, signedAt, started, finished time.Time) error {
+	class := res.Class()
+	dl := j.delivery
+	attempt := int(dl.Attempts) + 1
+	next := s.cfg.Schedule(j.scope.Environment).After(class, attempt, dl.CreatedAtUtc, finished, res.RetryAfter, s.rnd)
+	return db.InTenantTx(ctx, s.pool, j.scope, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		p := store.RecordDeliveryOutcomeParams{
+			Status: string(next.Status), LastClass: string(class), Now: finished, DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch,
+		}
+		if next.Status == domain.DeliveryRetryScheduled {
+			p.NextDueAtUtc = &next.DueAt
+		}
+		if next.Status.Final() {
+			p.CompletedAtUtc = &finished
+		}
+		n, err := q.RecordDeliveryOutcome(ctx, p)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errStale
+		}
+		a := store.InsertAttemptParams{
+			AttemptID: s.ids.NewInternal(), PublicID: s.ids.NewPublic(ids.DeliveryAttempt), DeliveryID: dl.DeliveryID,
+			TenantID: j.scope.TenantID, AttemptNumber: int32(attempt), FenceEpoch: dl.FenceEpoch, //nolint:gosec // G115: attempts are at most 20.
+			SigningKeyID: &j.key.KeyID, SignedAtUtc: &signedAt, StartedAtUtc: started, FinishedAtUtc: finished,
+			OutcomeClass: string(class),
+		}
+		if res.Transport != 0 {
+			name := transportNames[res.Transport]
+			a.TransportError = &name
+		} else {
+			status := int32(res.Status) //nolint:gosec // G115: an HTTP status code.
+			a.HttpStatus, a.ResponseSha256 = &status, &res.ResponseSHA256
+		}
+		if res.ConnectedIP.IsValid() {
+			ip := res.ConnectedIP.String()
+			a.ConnectedIp = &ip
+		}
+		if err := q.InsertAttempt(ctx, a); err != nil {
+			return err
+		}
+		if next.Status.Final() {
+			if err := q.FinishSchedule(ctx, store.FinishScheduleParams{Now: finished, DeliveryID: dl.DeliveryID}); err != nil {
+				return err
+			}
+		} else if err := q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: next.DueAt, DeliveryID: dl.DeliveryID}); err != nil {
+			return err
+		}
+		if class == domain.OutcomeAcknowledged && dl.Kind == "TEST" {
+			return s.verify(ctx, q, dl.EndpointID, finished)
+		}
+		return nil
+	})
+}
+
+// verify marks the endpoint verified after an acknowledged test (D7). An
+// endpoint disabled, revoked or changed in the meantime is left as it is.
+func (s *Service) verify(ctx context.Context, q *store.Queries, endpointID string, at time.Time) error {
+	ep, err := q.GetEndpoint(ctx, endpointID)
+	if err != nil {
+		return err
+	}
+	cur := endpointState(ep)
+	if cur.Status == domain.EndpointActive && cur.Verified {
+		return nil
+	}
+	next, err := cur.Apply(domain.Verified)
+	if err != nil {
+		return nil //nolint:nilerr // the endpoint moved on (disabled or revoked); the test result stands alone.
+	}
+	_, err = q.SetEndpointStatus(ctx, store.SetEndpointStatusParams{
+		Status: string(next.Status), VerifiedAtUtc: &at, Now: at, EndpointID: endpointID, ExpectedVersion: ep.RowVersion,
+	})
+	return err
+}
