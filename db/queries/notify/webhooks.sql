@@ -1,0 +1,160 @@
+-- BC-09 merchant webhook queries (sqlc). Run as zp_governance. Every query
+-- except the delivery_schedule ones runs inside the tenant's transaction
+-- (db.InTenantTx): row-level security limits rows to that tenant.
+
+-- name: InsertEndpoint :exec
+INSERT INTO notify.webhook_endpoints (
+    endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id,
+    url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc,
+    api_version, row_version, created_at_utc, updated_at_utc)
+VALUES (
+    @endpoint_id, @public_id, @environment, @tenant_id, @merchant_id, @cell_id, @legal_entity_id,
+    @url_ciphertext, @url_kek_id, @url_host, @url_sha256, @local_test, 'PENDING_VERIFICATION', NULL,
+    @api_version, 1, @now, @now);
+
+-- name: GetEndpoint :one
+SELECT * FROM notify.webhook_endpoints WHERE endpoint_id = @endpoint_id;
+
+-- name: GetEndpointByPublicID :one
+SELECT * FROM notify.webhook_endpoints
+WHERE public_id = @public_id AND merchant_id = @merchant_id AND environment = @environment;
+
+-- name: ListEndpoints :many
+SELECT * FROM notify.webhook_endpoints
+WHERE tenant_id = @tenant_id AND merchant_id = @merchant_id AND environment = @environment
+ORDER BY public_id
+LIMIT @max_rows;
+
+-- name: FindEndpointByURL :one
+-- A live endpoint of the merchant with the same URL (by digest), if any.
+SELECT * FROM notify.webhook_endpoints
+WHERE tenant_id = @tenant_id AND merchant_id = @merchant_id AND environment = @environment
+  AND url_sha256 = @url_sha256 AND status <> 'REVOKED'
+LIMIT 1;
+
+-- name: SetEndpointStatus :execrows
+-- Optimistic: changes the row only at the expected row_version.
+UPDATE notify.webhook_endpoints
+SET status = @status, verified_at_utc = sqlc.narg(verified_at_utc), revoked_at_utc = sqlc.narg(revoked_at_utc),
+    row_version = row_version + 1, updated_at_utc = @now
+WHERE endpoint_id = @endpoint_id AND row_version = @expected_version;
+
+-- name: InsertSigningKey :exec
+INSERT INTO notify.webhook_signing_keys (
+    key_id, public_id, endpoint_id, tenant_id, secret_ciphertext, kek_id, state, created_at_utc, activated_at_utc)
+VALUES (
+    @key_id, @public_id, @endpoint_id, @tenant_id, @secret_ciphertext, @kek_id, @state, @now, sqlc.narg(activated_at_utc));
+
+-- name: ListSigningKeys :many
+SELECT * FROM notify.webhook_signing_keys WHERE endpoint_id = @endpoint_id ORDER BY created_at_utc, key_id;
+
+-- name: GetActiveSigningKey :one
+SELECT * FROM notify.webhook_signing_keys WHERE endpoint_id = @endpoint_id AND state = 'ACTIVE';
+
+-- name: SetSigningKeyState :execrows
+-- Moves a key from from_state to to_state; the guard trigger checks the move.
+UPDATE notify.webhook_signing_keys
+SET state = @to_state::text,
+    activated_at_utc = CASE WHEN @to_state::text = 'ACTIVE' THEN @now::timestamptz ELSE activated_at_utc END,
+    retired_at_utc   = CASE WHEN @to_state::text = 'RETIRED' THEN @now::timestamptz ELSE retired_at_utc END,
+    revoked_at_utc   = CASE WHEN @to_state::text = 'REVOKED' THEN @now::timestamptz ELSE revoked_at_utc END
+WHERE key_id = @key_id AND state = @from_state::text;
+
+-- name: InsertPublicEvent :exec
+INSERT INTO notify.public_events (
+    event_id, public_id, environment, tenant_id, merchant_id, event_type, schema_version, api_version,
+    simulated, payload, payload_sha256, occurred_at_utc, created_at_utc)
+VALUES (
+    @event_id, @public_id, @environment, @tenant_id, @merchant_id, @event_type, @schema_version, @api_version,
+    @simulated, @payload, @payload_sha256, @occurred_at_utc, @now);
+
+-- name: GetPublicEvent :one
+SELECT * FROM notify.public_events WHERE event_id = @event_id;
+
+-- name: InsertDelivery :exec
+INSERT INTO notify.webhook_deliveries (
+    delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id,
+    kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, created_at_utc, updated_at_utc)
+VALUES (
+    @delivery_id, @public_id, @endpoint_id, @event_id, @environment, @tenant_id, @cell_id, @legal_entity_id,
+    @kind, 'QUEUED', 0, @now::timestamptz, @expires_at_utc, 0, @now, @now);
+
+-- name: GetDelivery :one
+SELECT * FROM notify.webhook_deliveries WHERE delivery_id = @delivery_id;
+
+-- name: ListEndpointDeliveries :many
+SELECT * FROM notify.webhook_deliveries
+WHERE endpoint_id = @endpoint_id
+ORDER BY created_at_utc DESC, delivery_id DESC
+LIMIT @max_rows;
+
+-- name: LeaseDelivery :one
+-- Takes a due delivery, or one whose lease has run out, under a new fence
+-- epoch. SKIP LOCKED: a delivery another dispatcher is leasing right now is
+-- not waited for; no row means someone else has it (or it is not due).
+UPDATE notify.webhook_deliveries d
+SET status = 'LEASED', fence_epoch = d.fence_epoch + 1, lease_owner = @lease_owner::text,
+    lease_until_utc = @lease_until_utc::timestamptz, updated_at_utc = @now
+FROM (
+    SELECT c.delivery_id FROM notify.webhook_deliveries c
+    WHERE c.delivery_id = @delivery_id
+      AND ((c.status IN ('QUEUED','RETRY_SCHEDULED') AND c.next_due_at_utc <= @now)
+           OR (c.status = 'LEASED' AND c.lease_until_utc <= @now))
+    FOR UPDATE SKIP LOCKED
+) due
+WHERE d.delivery_id = due.delivery_id
+RETURNING d.*;
+
+-- name: RecordDeliveryOutcome :execrows
+-- Ends the lease with the attempt's result, only for the current fence epoch:
+-- a stale dispatcher changes nothing (0 rows).
+UPDATE notify.webhook_deliveries
+SET status = @status, attempts = attempts + 1, next_due_at_utc = sqlc.narg(next_due_at_utc),
+    lease_owner = NULL, lease_until_utc = NULL, last_class = @last_class::text, updated_at_utc = @now,
+    completed_at_utc = sqlc.narg(completed_at_utc)
+WHERE delivery_id = @delivery_id AND status = 'LEASED' AND fence_epoch = @fence_epoch;
+
+-- name: HoldDelivery :execrows
+-- Ends the lease without an attempt (the endpoint cannot receive now).
+UPDATE notify.webhook_deliveries
+SET status = 'HELD', next_due_at_utc = NULL, lease_owner = NULL, lease_until_utc = NULL, updated_at_utc = @now
+WHERE delivery_id = @delivery_id AND status = 'LEASED' AND fence_epoch = @fence_epoch;
+
+-- name: ExpireDelivery :execrows
+-- Ends the lease without an attempt once the delivery's 24-hour limit passed.
+UPDATE notify.webhook_deliveries
+SET status = 'EXHAUSTED', next_due_at_utc = NULL, lease_owner = NULL, lease_until_utc = NULL,
+    updated_at_utc = @now, completed_at_utc = @now
+WHERE delivery_id = @delivery_id AND status = 'LEASED' AND fence_epoch = @fence_epoch;
+
+-- name: InsertAttempt :exec
+-- The fence trigger refuses an attempt from a stale lease.
+INSERT INTO notify.webhook_attempts (
+    attempt_id, public_id, delivery_id, tenant_id, attempt_number, fence_epoch, signing_key_id, signed_at_utc,
+    started_at_utc, finished_at_utc, outcome_class, http_status, transport_error, response_sha256, connected_ip)
+VALUES (
+    @attempt_id, @public_id, @delivery_id, @tenant_id, @attempt_number, @fence_epoch, sqlc.narg(signing_key_id),
+    sqlc.narg(signed_at_utc), @started_at_utc, @finished_at_utc, @outcome_class, sqlc.narg(http_status),
+    sqlc.narg(transport_error), sqlc.narg(response_sha256), sqlc.narg(connected_ip));
+
+-- name: ListAttempts :many
+SELECT * FROM notify.webhook_attempts WHERE delivery_id = @delivery_id ORDER BY attempt_number;
+
+-- name: InsertSchedule :exec
+-- delivery_schedule is not tenant-isolated (IDs and times only).
+INSERT INTO notify.delivery_schedule (delivery_id, environment, tenant_id, cell_id, legal_entity_id, due_at_utc)
+VALUES (@delivery_id, @environment, @tenant_id, @cell_id, @legal_entity_id, @due_at_utc);
+
+-- name: DueSchedule :many
+-- Due work across tenants, oldest first. Runs outside any tenant.
+SELECT delivery_id, environment, tenant_id, cell_id, legal_entity_id, due_at_utc
+FROM notify.delivery_schedule
+WHERE done_at_utc IS NULL AND due_at_utc <= @now
+ORDER BY due_at_utc, delivery_id
+LIMIT @max_rows;
+
+-- name: RescheduleDelivery :exec
+UPDATE notify.delivery_schedule SET due_at_utc = @due_at_utc WHERE delivery_id = @delivery_id AND done_at_utc IS NULL;
+
+-- name: FinishSchedule :exec
+UPDATE notify.delivery_schedule SET done_at_utc = @now::timestamptz WHERE delivery_id = @delivery_id AND done_at_utc IS NULL;
