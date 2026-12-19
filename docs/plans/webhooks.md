@@ -187,7 +187,7 @@ responses.
 | Phase | Scope | Waits for |
 |---|---|---|
 | 1 (built 2026-12-19) | Domain (endpoint and key state machines, signature, retry classifier and schedule, egress policy); schema, migrations, store, RLS; dispatcher and endpoint test events | none |
-| 2 | Gateway API, subscriptions, projector from the payment outbox, roll and resend use cases, audit | 45.L1, 45.L2 |
+| 2 | Gateway API, subscriptions, projector from the payment outbox, roll and resend use cases, re-queueing held deliveries on re-enable, audit | 45.L1, 45.L2, 45.L6, 45.L7 |
 | 3 | Console screens; retire the console sender and fixture endpoints | phase 2 |
 | 4 | Auto-suspend, retention and delete rules, onboarding events | 45.L3, 45.L4, 45.L5 |
 
