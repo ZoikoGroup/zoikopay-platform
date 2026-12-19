@@ -1,6 +1,7 @@
 # Merchant webhooks (BC-09): plan
 
-- Status: phase 1 approved (2026-12-19); decisions in [OPEN_QUESTIONS Q45](../OPEN_QUESTIONS.md#q45-decisions-2026-12-19-merchant-webhooks-bc-09)
+- Status: phase 1 built (2026-12-19); phases 2 and 3 approved (2026-12-19), except what needs D2 (ADR 0009, Proposed);
+  decisions in [OPEN_QUESTIONS Q45](../OPEN_QUESTIONS.md#q45-decisions-2026-12-19-merchant-webhooks-bc-09)
 - Owner: Integrations
 - Specs: 04-07 (webhook delivery, signing and replay protection; controlling), 04-01 §10 (public webhook rules),
   04-06 §11.2 (public payloads are derived, never internal events), 02-09 (notifications), 02-07 (unknown outcomes),
@@ -40,7 +41,8 @@ Option (b), improving the console sender, was rejected: business data in the BFF
 events (04-06 §11.2), cannot serve `/v1/webhook_endpoints` (04-01), and the work would be thrown away.
 
 Open: 03-03 permits D1→D2, D2↔D4, D2→D3 and D3→D4 only. The gateway (D1) reaching notify (D4) needs an ADR
-(Q45 45.L2). No gateway routes or console screens are built until then.
+(Q45 45.L2), drafted as [ADR 0009](../adr/0009-gateway-to-governance-webhooks.md). No gateway routes are built
+until it is approved; the console screens are built first on TEST fixtures that match the OpenAPI contract.
 
 ## 3. Product design
 
@@ -110,12 +112,13 @@ or reset is "no answer" and is retried), and monitoring (missing data is Unknown
 | `webhook_deliveries` | `dlv_` public ID; one per (endpoint, event); kind EVENT or TEST; status; attempts; next due; expiry; fence epoch; lease |
 | `webhook_attempts` | `dlat_` public ID; key ID, signed time, HTTP status, latency, outcome class, response digest, connected IP; outcome written once |
 | `delivery_schedule` | identifiers and due times only, so one cross-tenant dispatcher keeps tenant isolation (ADR 0006 §6 pattern) |
-| subscriptions | phase 2, after the catalogue (45.L1) |
+| `webhook_subscriptions` | phase 2: the catalog entries an endpoint listens to, by stable catalog key (not public name), so renames (45.L1) need no data change |
+| `event_intake` | phase 2: internal event envelopes written by the outbox relay (insert-only for `zp_relay`), processed through the notify inbox (45.14) |
 
 ### Delivery
 
-Internal event → relay → notify inbox → projector (phase 2) writes the public event and one delivery per
-subscribed active endpoint in one transaction. The dispatcher leases a due delivery with a new fence epoch and
+Internal event → outbox relay → `notify.event_intake` (45.14) → notify inbox → projector writes the public event
+and one delivery per subscribed active endpoint in one transaction. The dispatcher leases a due delivery with a new fence epoch and
 commits; signs and sends outside any transaction; records the attempt only if its fence is still current.
 
 ### Signature (`ZP-WH-HMAC-V1`, 04-07 §6)
@@ -169,16 +172,21 @@ Auto-suspend thresholds are pending (45.L3): configuration placeholders, off unt
 
 ### Permissions (45.8)
 
-Manage endpoints: MDEV (02-02 WEBHOOK.CONFIG.UPDATE), step-up for roll, delete and bulk resend; owner approval in
-LIVE (not built). API clients: `webhook_endpoint:manage` (04-11). Platform staff: nothing (Q36 36.1).
+Manage endpoints: MDEV and MOWN (MOWN is a deviation from 02-02 WEBHOOK.CONFIG.UPDATE pending the lead, 45.L8:
+a Register sandbox has the owner role only). View: MOPS and everyone else with the Developers area. Step-up for
+roll, delete and bulk resend; step-up is not built in Go (Q40), so these work in TEST only. Owner approval in LIVE
+(not built). API clients: `webhook_endpoint:manage` (04-11). Platform staff: nothing (Q36 36.1).
 
-### API (phase 2, after 45.L2)
+### API (contract in phase 2; served through the gateway after ADR 0009)
 
-`GET /v1/event_types` · `POST /v1/webhook_endpoints/validate` · `POST|GET /v1/webhook_endpoints` ·
-`GET|PATCH|DELETE /v1/webhook_endpoints/{id}` · `POST /v1/webhook_endpoints/{id}/disable|enable` ·
-`POST /v1/webhook_endpoints/{id}/signing_secrets` · `POST /v1/webhook_endpoints/{id}/signing_secrets/{kid}/activate|revoke` ·
-`POST /v1/webhook_endpoints/{id}/test_events` · `GET /v1/webhook_endpoints/{id}/deliveries` ·
-`GET /v1/webhook_deliveries/{id}` · `POST /v1/webhook_deliveries/{id}/resend` · `GET /v1/events`, `GET /v1/events/{id}`.
+Merchant-scoped (45.15); `M` = `/v1/merchants/{merchant_id}`.
+
+`GET /v1/event_types` · `POST M/webhook_endpoints/validate` · `POST|GET M/webhook_endpoints` ·
+`GET|PATCH|DELETE M/webhook_endpoints/{id}` · `POST M/webhook_endpoints/{id}/disable|enable` ·
+`POST M/webhook_endpoints/{id}/test_events` · `POST M/webhook_endpoints/{id}/signing_secrets` (start a roll, or
+an emergency roll) · `POST M/webhook_endpoints/{id}/signing_secrets/{kid}/activate|revoke` ·
+`GET M/webhook_endpoints/{id}/deliveries` · `GET M/webhook_deliveries/{id}` · `POST M/webhook_deliveries/{id}/resend` ·
+`POST M/webhook_deliveries/resend` (bulk, capped) · `GET M/events`, `GET M/events/{id}`.
 snake_case, strict bodies, `Idempotency-Key` on every POST, RFC 9457 errors, secrets only in create and roll
 responses.
 
@@ -187,9 +195,45 @@ responses.
 | Phase | Scope | Waits for |
 |---|---|---|
 | 1 (built 2026-12-19) | Domain (endpoint and key state machines, signature, retry classifier and schedule, egress policy); schema, migrations, store, RLS; dispatcher and endpoint test events | none |
-| 2 | Gateway API, subscriptions, projector from the payment outbox, roll and resend use cases, re-queueing held deliveries on re-enable, audit | 45.L1, 45.L2, 45.L6, 45.L7 |
-| 3 | Console screens; retire the console sender and fixture endpoints | phase 2 |
-| 4 | Auto-suspend, retention and delete rules, onboarding events | 45.L3, 45.L4, 45.L5 |
+| 2A | Everything in Go that needs no gateway route (commits 1–11 below) | none |
+| 2B | Gateway to governance and the routes (commit 12) | ADR 0009 (45.L2) |
+| 3 | Console screens on TEST fixtures (13–16); then real data and retiring the console sender (17, 18) | 13–16 none; 17–18 ADR 0009 |
+| 4 | Retention and delete rules, onboarding events, LIVE | 45.L4, 45.L5, lead decisions |
+
+What needs D2 (ADR 0009): the gateway routes; console screens showing real data; the live URL check against the
+real egress check; end-to-end tests through the running stack; retiring the console sender. Everything else is
+built first. The console screens are built against a BFF interface with two implementations: TEST fixtures
+shaped exactly like the OpenAPI contract (labelled `source: "fixture"`, the default until ADR 0009 is approved)
+and a gateway client. A contract test checks every fixture response against the OpenAPI schemas, so switching to
+real data is configuration, not a rewrite.
+
+### Phase 2A commits
+
+| # | Commit | Tests |
+|---|---|---|
+| 1 | ADR 0009 draft; this plan; Q45 45.14–45.16, 45.L8 | none (docs) |
+| 2 | `bootstrap` background workers | start after dependencies, stop on shutdown, a failing worker is logged without stopping the server |
+| 3 | Governance runs the dispatcher and housekeeping (TEST only, off unless `ZP_WEBHOOKS=on`, key-encryption key from a git-ignored file, `make webhook-kek`) | refuses LIVE and a missing key; the worker delivers to a local TLS server |
+| 4 | Migration `00003`: description, failure counters, subscriptions, resend deliveries, key override for roll confirmation; queries | RLS on new tables; guards; `migrate verify` |
+| 5 | Edit, disable and enable, delete | every transition; a URL change needs verification again; delete keeps history; tenant isolation |
+| 6 | Two-phase roll and emergency roll | both keys accepted during the overlap; NEXT expires; a retired key never signs; step-up refused outside TEST |
+| 7 | Resend, held re-queue (45.16), auto-suspend (D6 placeholders) | resend cap; re-queue inside 24 hours, Gave up after; suspend only when both thresholds are set |
+| 8 | `notify.event_intake` and the relay publisher; `cmd/outbox-relay` relays the payment schema | at least once with dedupe; unknown types park; the relay can only insert |
+| 9 | Event catalog (one table) and projector | names unique and well formed; each available entry has an `api/events` schema; payload golden files; a replay makes one public event; "no endpoint listens" |
+| 10 | OpenAPI contract (`public.v1.yaml`, internal copy in `governance.v1.yaml`) | Spectral; `make check-gen`; examples validate |
+| 11 | D4 webhook API handlers, tested in-process, not mounted | permissions per persona, deny by default, 404 across tenants, idempotency, secrets only in create and roll, audit rows |
+
+### Phase 2B and 3 commits
+
+| # | Commit | Waits for | Tests |
+|---|---|---|---|
+| 12 | Gateway to governance with the signed authorization context; mount the routes | ADR 0009 | only listed routes forwarded; tampered, expired or wrong-audience context refused; end to end |
+| 13 | BFF `WebhooksBackend` (fixtures and gateway), routes, permissions | none | permissions per persona; fixtures match the contract; step-up |
+| 14 | Endpoints list and add-endpoint panel | none | component tests; secret shown once; URL check messages |
+| 15 | Endpoint page: overview, deliveries with the attempt drawer, signing secret, settings | none | roll flow; delete asks for the host to be typed |
+| 16 | Events log and event catalog | none | receiver sample checked against the 04-07 vector; palette and contrast |
+| 17 | Real data locally; listener checks `ZP-WH-HMAC-V1` | ADR 0009 | `npm run test:e2e` against the stack |
+| 18 | Retire the console sender | ADR 0009 | no references remain |
 
 ## 6. Tests
 
@@ -199,5 +243,4 @@ responses.
 - Integration (Testcontainers): RLS on every table; one delivery per (endpoint, event); guards (append-only,
   one ACTIVE key); no plain secret at rest; two dispatchers send once; a stale worker's result is ignored;
   DNS rebinding blocked; retries, rejections, redirects and timeouts against local servers.
-- Later: OpenAPI contract and Spectral, console permissions per persona, the brand-palette check for the
-  neutral "no answer" status.
+- Phase 2 and 3: listed per commit above. Every new Go test also runs under `-race` (CI runs both suites that way).
