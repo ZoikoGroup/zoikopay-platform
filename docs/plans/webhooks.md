@@ -177,7 +177,8 @@ Auto-suspend thresholds are pending (45.L3): configuration placeholders, off unt
 ### Permissions (45.8)
 
 Manage endpoints: MDEV and MOWN (MOWN is a deviation from 02-02 WEBHOOK.CONFIG.UPDATE pending the lead, 45.L8:
-a Register sandbox has the owner role only). View: MOPS and everyone else with the Developers area. Step-up for
+a Register sandbox has the owner role only). View: MOPS, MFIN and everyone else with the Developers area, through
+`WEBHOOK.CONFIG.READ`, which 02-02 does not name (pending the lead, 45.L9). Step-up for
 roll, delete and bulk resend; step-up is not built in Go (Q40), so these work in TEST only. Owner approval in LIVE
 (not built). API clients: `webhook_endpoint:manage` (04-11). Platform staff: nothing (Q36 36.1).
 
