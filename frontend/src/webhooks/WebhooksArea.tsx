@@ -5,8 +5,10 @@ import { ErrorState, SourceBadge, TableSkeleton } from "../components/States";
 import { useApi } from "../hooks/useApi";
 import { useSession } from "../hooks/useSession";
 import { webhooks, type WebhookContext } from "./api";
+import { Catalogue } from "./Catalogue";
 import { EndpointPage } from "./EndpointPage";
 import { EndpointsList } from "./EndpointsList";
+import { EventsLog } from "./EventsLog";
 import "./webhooks.css";
 
 /** The merchant whose webhooks are shown: the link's, else the header selection, else the first one the caller may see. */
@@ -17,9 +19,15 @@ function pickMerchant(ctx: WebhookContext, fromLink: string | null, selected: st
   return ids[0];
 }
 
+const VIEWS = [
+  { key: "webhook-endpoints", label: "Endpoints" },
+  { key: "webhook-events", label: "Events" },
+  { key: "webhook-catalog", label: "Event catalogue" },
+] as const;
+
 /**
  * Developers → Webhooks (OPEN_QUESTIONS Q45 phase 3), reached at
- * /developers?view=webhook-endpoints. TEST fixtures until ADR 0009: nothing is
+ * /developers?view=webhook-endpoints, webhook-events and webhook-catalog. TEST fixtures until ADR 0009: nothing is
  * sent. The Developer Hub webhook screen (/developers?view=webhooks) and its
  * console sender keep working until then.
  */
@@ -41,6 +49,8 @@ export function WebhooksArea() {
 
   const c = ctx.data;
   const merchant = pickMerchant(c, params.get("merchant"), selection.merchantId);
+  const view = VIEWS.find((v) => v.key === params.get("view"))?.key ?? "webhook-endpoints";
+  const endpoint = view === "webhook-endpoints" ? params.get("endpoint") : null;
   return (
     <>
       {head}
@@ -60,13 +70,25 @@ export function WebhooksArea() {
             </select>
           </label>
         )}
-        {!c.can_manage && <p className="muted wh-viewonly">View only: a developer or the account owner can add and change endpoints.</p>}
+        {!c.can_manage && view !== "webhook-catalog" && <p className="muted wh-viewonly">View only: a developer or the account owner can add and change endpoints.</p>}
       </div>
-      {!merchant
-        ? <div className="card"><div className="state" role="status"><h3>No merchant to show</h3><p>Your role does not cover a merchant with webhooks.</p></div></div>
-        : params.get("endpoint")
-          ? <EndpointPage key={`${merchant} ${params.get("endpoint")}`} merchant={merchant} id={params.get("endpoint") ?? ""} canManage={c.can_manage} simulated={c.simulated} />
-          : <EndpointsList key={merchant} merchant={merchant} canManage={c.can_manage} simulated={c.simulated} />}
+      <div className="tabs" role="tablist" aria-label="Webhooks">
+        {VIEWS.map((v) => (
+          <button key={v.key} role="tab" className="tab" aria-selected={view === v.key}
+            onClick={() => set({ view: v.key, endpoint: undefined, tab: undefined })}>{v.label}</button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={VIEWS.find((v) => v.key === view)?.label} className="wh-panel">
+        {view === "webhook-catalog"
+          ? <Catalogue />
+          : !merchant
+            ? <div className="card"><div className="state" role="status"><h3>No merchant to show</h3><p>Your role does not cover a merchant with webhooks.</p></div></div>
+            : view === "webhook-events"
+              ? <EventsLog key={merchant} merchant={merchant} />
+              : endpoint
+                ? <EndpointPage key={`${merchant} ${endpoint}`} merchant={merchant} id={endpoint} canManage={c.can_manage} simulated={c.simulated} />
+                : <EndpointsList key={merchant} merchant={merchant} canManage={c.can_manage} simulated={c.simulated} />}
+      </div>
     </>
   );
 }

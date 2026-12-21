@@ -64,3 +64,13 @@
   .wh-picker { grid-template-columns: 1fr; }
   .wh-sample { position: static; }
 }
+
+/* Events log and event catalogue (commit 16) */
+.wh-panel { margin-top: var(--s-4); }
+.wh-catalog { display: grid; gap: var(--s-4); }
+.wh-catalog section { min-width: 0; }
+.wh-group-title { margin: 0 0 var(--s-2); font-size: var(--fs-md); color: var(--text); }
+.wh-catalog .wh-event p { margin-left: 0; }
+.wh-details summary { cursor: pointer; font-size: var(--fs-sm); color: var(--brand); }
+.wh-details summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 2px; }
+.wh-details .wh-code { margin-top: var(--s-2); }

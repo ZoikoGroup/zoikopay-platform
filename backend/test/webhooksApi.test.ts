@@ -303,6 +303,34 @@ describe("merchant webhooks: deliveries and events", () => {
     const after = (await owner.get(`${base()}/webhook_endpoints/${ledger.id}/deliveries?limit=100`)).body.data.data;
     for (const id of held) expect(after.find((d: { id: string }) => d.id === id).status).toBe("acknowledged");
   });
+
+  it("gives the events log newest first, in pages, with where each event went and no URL or secret", async () => {
+    const t = setup();
+    const owner = t.as("merchant.owner");
+    const all = await owner.get(`${base()}/events?limit=100`);
+    expectNoUrlOrSecret(all);
+    const events: { id: string; type: string; created_at: string; delivery_count: number; simulated: boolean }[] = all.body.data.data;
+    expect(events.map((e) => e.created_at)).toEqual([...events.map((e) => e.created_at)].sort().reverse());
+    expect(events.filter((e) => e.type === "payment_intent.capture_confirmed").every((e) => e.delivery_count === 0)).toBe(true);
+    expect(events.filter((e) => e.type === "payment_intent.created").every((e) => e.delivery_count === 2)).toBe(true);
+
+    const first = await owner.get(`${base()}/events?limit=5`);
+    expect(first.body.data.has_more).toBe(true);
+    const second = await owner.get(`${base()}/events?limit=5&starting_after=${first.body.data.data[4].id}`);
+    expect(second.body.data.data.map((e: { id: string }) => e.id)).toEqual(events.slice(5, 10).map((e) => e.id));
+    expect((await owner.get(`${base()}/events?starting_after=dlv_x`)).status).toBe(422);
+    expect((await owner.get(`${base()}/events/evt_${"0".repeat(32)}`)).status).toBe(404);
+
+    // A test event shows up as simulated, sent to that one endpoint.
+    const orders = (await owner.get(`${base()}/webhook_endpoints`)).body.data.data.find((e: { status: string }) => e.status === "active");
+    const sent = await owner.post(`${base()}/webhook_endpoints/${orders.id}/test_events`);
+    const logged = await owner.get(`${base()}/events/${sent.body.data.event_id}`);
+    expect(logged.body.data).toMatchObject({ type: "webhook_endpoint.test", simulated: true, delivery_count: 1 });
+    expect(logged.body.meta.source).toBe("fixture");
+    for (const user of ["merchant.ops", "merchant.finance", "merchant.dev"]) {
+      expect((await t.as(user).get(`${base()}/events/${sent.body.data.event_id}`)).status, user).toBe(200);
+    }
+  });
 });
 
 describe("merchant webhooks: configuration", () => {
