@@ -70,8 +70,11 @@ describe("webhooks for a self-registered merchant (no demo account)", () => {
     expect((await t.get("/api/v1/onboarding")).body.data).toMatchObject({ emailVerified: true, verification: null });
     expect((await t.get("/api/v1/webhooks/context")).body.data.email_verified).toBe(true);
 
+    expect((await t.get("/api/v1/setup-progress")).body.data.webhook).toBe(false);
     const created = await t.post(`${base}/webhook_endpoints`, { url: "https://hooks.my-shop.co.uk/zoikopay", description: "My shop", enabled_events: ["payment_intent.created"] });
     expect(created.status).toBe(201);
+    // The Setup guide's "Add a webhook endpoint" ticks itself.
+    expect((await t.get("/api/v1/setup-progress")).body.data.webhook).toBe(true);
     expect(created.body.data.endpoint).toMatchObject({ url_host: "hooks.my-shop.co.uk", status: "pending_verification" });
     expect(created.body.data.signing_secret.secret).toMatch(/^whsec_/);
     const endpoint: string = created.body.data.endpoint.id;

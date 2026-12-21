@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setupProgressChanged } from "../hooks/useSetupGuide";
 import { SetupGuide } from "../layouts/ShellExtras";
 import { me, withSession } from "../test/fixtures";
 import { NextStepCard, SandboxToday } from "./SandboxHome";
@@ -29,7 +30,7 @@ function stub(a: Answers) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     calls.push(url);
-    if (url.includes("/setup-progress")) return envelope(a.progress ?? NONE);
+    if (url.includes("/setup-progress")) return envelope(typeof a.progress === "function" ? (a.progress as () => unknown)() : a.progress ?? NONE);
     if (url.includes("/onboarding/options")) return a.options ? envelope(a.options) : envelope(null, 503);
     if (url.includes("/onboarding/applications")) return envelope(a.applications ?? []);
     if (url.includes("/sandbox/today")) return envelope(a.today ?? null, a.todayStatus ?? 200);
@@ -84,6 +85,18 @@ describe("Next step card", () => {
     expect(within(p).getByRole("button", { name: /Invoicing/ })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Invoicing" })).getByRole("link", { name: "Create a test invoice" }))
       .toHaveAttribute("href", "/commerce?screen=ZP-COM-005&create=1");
+  });
+});
+
+describe("a step done on the page you are on", () => {
+  it("ticks \"Add a webhook endpoint\" as soon as Developers → Webhooks says so, without a page change", async () => {
+    let added = false;
+    stub({ onboarding: onboarding({ emailVerified: true }), progress: () => ({ ...NONE, webhook: added }) });
+    all();
+    await vi.waitFor(() => expect(headerButton()).toHaveAccessibleName("Setup guide, 1 of 9 done"));
+    added = true; // the endpoint was just added on this page
+    act(() => setupProgressChanged());
+    await vi.waitFor(() => expect(headerButton()).toHaveAccessibleName("Setup guide, 2 of 9 done"));
   });
 });
 

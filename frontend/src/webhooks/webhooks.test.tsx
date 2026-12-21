@@ -51,6 +51,8 @@ describe("add a webhook endpoint", () => {
       [/GET .*\/webhook_deliveries\/dlv_7+$/, delivery({ id: "dlv_" + "7".repeat(32), kind: "test", attempts: [{ id: "dlat_" + "8".repeat(32), attempt_number: 1, started_at: iso(0), finished_at: iso(0), outcome: "acknowledged", http_status: 200 }] })],
       [/GET .*\/webhook_endpoints\/we_1+$/, { ...created, status: "active", verified: true, version: 2 }],
     ]);
+    const ticked = vi.fn();
+    window.addEventListener("zp:setup-progress", ticked);
     render(withSession(<WebhooksArea />, user(["MDEV"]), at()));
     fireEvent.click(await screen.findByRole("button", { name: /Add your first endpoint/ }));
     const panel = await screen.findByRole("dialog");
@@ -75,6 +77,8 @@ describe("add a webhook endpoint", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Add endpoint" }));
     const secretBox = await within(panel).findByRole("group", { name: "Signing secret" });
     expect(within(secretBox).getByDisplayValue(SECRET)).toBeInTheDocument();
+    expect(ticked).toHaveBeenCalledTimes(1); // the Setup guide reloads its ticks now
+    window.removeEventListener("zp:setup-progress", ticked);
     const create = calls.find((c) => c.method === "POST" && /webhook_endpoints$/.test(c.url))!;
     expect(create.headers["Idempotency-Key"]).toMatch(/^"[0-9a-f-]{36}"$/);
     expect(create.body).toEqual({ url: "https://hooks.shop-one.com/private/in", enabled_events: ["payment_intent.authorization_confirmed", "payment_intent.outcome_unknown"] });

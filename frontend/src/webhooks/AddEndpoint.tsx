@@ -5,6 +5,7 @@ import { ErrorState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { useApi } from "../hooks/useApi";
 import { useDebounced } from "../hooks/ui";
+import { setupProgressChanged } from "../hooks/useSetupGuide";
 import type { ApiError } from "../services/http";
 import { newKey, webhooks, type Delivery, type Endpoint, type EndpointCreated } from "./api";
 import { EventPicker } from "./EventPicker";
@@ -97,6 +98,7 @@ export function AddEndpoint({ merchant, simulated, onClose }: { merchant: string
       const r = await webhooks.create(merchant, { url: url.trim(), ...(description.trim() ? { description: description.trim() } : {}), enabled_events: events }, createKey.current);
       setCreated(r.data);
       setSecret(r.data.signing_secret?.secret);
+      setupProgressChanged(); // ticks the Setup guide's "Add a webhook endpoint" now
     } catch (e) {
       setError(asApiError(e));
     } finally { setBusy(false); }

@@ -66,7 +66,8 @@ const STEPS: Record<string, string[]> = {
   details: ["preferences.personal.update"],
   bank: ["screen.ZP-STR-027.create", "screen.ZP-STR-013.create"],
   apikey: ["screen.ZP-STR-034.create", "screen.ZP-STR-034.roll"],
-  webhook: ["screen.ZP-BRW-013.create", "screen.ZP-BRW-013.send_test"],
+  // Developers → Webhooks (Q45); the Developer Hub's old actions still count for people who used it before.
+  webhook: ["webhooks.createWebhookEndpoint", "screen.ZP-BRW-013.create", "screen.ZP-BRW-013.send_test"],
   product: ["screen.ZP-COM-002.create"],
   payment: ["sandbox.payment_intent.preview", "screen.ZP-STR-015.simulate_payment"],
   // Groups that follow the setup wizard's "What do you need?" (Q42 42.18).
