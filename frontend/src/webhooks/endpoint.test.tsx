@@ -44,6 +44,10 @@ describe("endpoint page: signing secret", () => {
     fireEvent.click(switchButton);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && /kid_b+\/activate$/.test(c.url))).toBe(true));
     expect(await screen.findByText("Retired")).toBeInTheDocument();
+    // The details panel follows the switch: the new key's ID, never a secret.
+    const details = screen.getByRole("complementary", { name: "Details" });
+    await waitFor(() => expect(details).toHaveTextContent(KID_NEXT));
+    expect(details).not.toHaveTextContent("A new key is waiting");
   });
 
   it("asks for a reason and the password again before an emergency roll", async () => {
@@ -156,5 +160,37 @@ describe("endpoint page: settings", () => {
     render(withSession(<WebhooksArea />, user(["MFIN"]), page("settings")));
     expect(await screen.findByText(/A developer or the account owner can change this endpoint/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete endpoint" })).toBeNull();
+  });
+});
+
+describe("endpoint page: details", () => {
+  it("shows the endpoint's details beside every tab, with the key ID and never a secret or URL", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, context(true)],
+      [/GET \/api\/v1\/event_types/, { object: "list", data: TYPES }],
+      [/GET .*\/webhook_endpoints\/we_1+$/, endpoint({ id: WE, verified_at: iso(3_600_000), enabled_events: ["payment_intent.created", "payment_intent.outcome_unknown"] })],
+      [/GET .*\/signing_secrets$/, { object: "list", data: [key(KID_NEXT, "next"), key(KID_ACTIVE, "active")] }],
+      [/GET .*\/deliveries/, { object: "list", data: [delivery()], has_more: false }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MDEV"]), page()));
+    const details = await screen.findByRole("complementary", { name: "Details" });
+    expect(details).toHaveTextContent(WE);
+    expect(details).toHaveTextContent("TEST");
+    expect(details).toHaveTextContent("2 events");
+    expect(details).toHaveTextContent("2026-12-19");
+    await waitFor(() => expect(details).toHaveTextContent(KID_ACTIVE));
+    expect(details).toHaveTextContent("A new key is waiting to be switched in.");
+    expect(details).not.toHaveTextContent(KID_NEXT);
+    expect(details.textContent).not.toMatch(/whsec_|https?:\/\//);
+
+    fireEvent.click(within(details).getByRole("button", { name: "Copy endpoint ID" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(WE));
+    expect(await within(details).findByRole("button", { name: "endpoint ID copied" })).toBeInTheDocument();
+
+    // Still there on another tab.
+    fireEvent.click(screen.getByRole("tab", { name: "Deliveries" }));
+    expect(screen.getByRole("complementary", { name: "Details" })).toHaveTextContent(WE);
   });
 });

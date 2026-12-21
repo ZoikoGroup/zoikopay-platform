@@ -9,6 +9,7 @@ import { formatDateTime } from "../services/format";
 import { TestResult, URL_RULES } from "./AddEndpoint";
 import { newKey, webhooks, type Delivery, type Endpoint } from "./api";
 import { DeliveriesTab } from "./Deliveries";
+import { Details } from "./Details";
 import { successRate } from "./EndpointsList";
 import { EventPicker } from "./EventPicker";
 import { SecretsTab } from "./Secrets";
@@ -31,10 +32,6 @@ function Overview({ merchant, endpoint }: { merchant: string; endpoint: Endpoint
         <dl className="wh-summary">
           <dt>Delivered (24 h)</dt><dd>{recent.data ? successRate(recent.data.data) : "…"}</dd>
           <dt>Last delivery</dt><dd>{last ? <><StatusBadge status={deliveryWords(last).key} label={deliveryWords(last).label} /> {formatDateTime(last.created_at)}</> : <span className="subtle">None yet</span>}</dd>
-          <dt>Verified</dt><dd>{endpoint.verified_at ? formatDateTime(endpoint.verified_at) : <span className="subtle">Not yet</span>}</dd>
-          <dt>API version</dt><dd className="mono">{endpoint.api_version}</dd>
-          <dt>Created</dt><dd>{formatDateTime(endpoint.created_at)}</dd>
-          <dt>Endpoint ID</dt><dd className="mono">{endpoint.id}</dd>
         </dl>
       </Card>
       <Card title="Events" flush>
@@ -110,11 +107,14 @@ function Settings({ merchant, endpoint, canManage, onSaved, onDeleted }: {
   );
 }
 
-/** One endpoint: test event and pause in the header; overview, deliveries, signing secret and settings as tabs. */
+/** One endpoint: test event and pause in the header; overview, deliveries, signing secret and settings as tabs; its details beside every tab. */
 export function EndpointPage({ merchant, id, canManage, simulated }: { merchant: string; id: string; canManage: boolean; simulated: boolean }) {
   const [params, setParams] = useSearchParams();
   const res = useApi((s) => webhooks.endpoint(merchant, id, s), `wh-endpoint ${merchant} ${id}`);
   const [test, setTest] = useState<{ delivery: Delivery; endpoint: Endpoint }>();
+  /** Bumped when the page reloads the endpoint, so the details panel reloads its signing key too. */
+  const [refresh, setRefresh] = useState(0);
+  const reload = () => { res.refetch(); setRefresh((n) => n + 1); };
   const action = useAction();
   const tab = (TABS.find((t) => t.key === params.get("tab"))?.key ?? "overview") as Tab;
   const go = (changes: Record<string, string | undefined>) => setParams((p) => {
@@ -145,11 +145,11 @@ export function EndpointPage({ merchant, id, canManage, simulated }: { merchant:
                 const t = await webhooks.sendTest(merchant, ep.id, newKey());
                 const [d, e] = await Promise.all([webhooks.delivery(merchant, t.data.delivery_id), webhooks.endpoint(merchant, ep.id)]);
                 return { delivery: d.data, endpoint: e.data };
-              }, (r) => { setTest(r); res.refetch(); });
+              }, (r) => { setTest(r); reload(); });
             }}><Send size={14} aria-hidden="true" /> Send test event</button>}
             {ep.status === "disabled"
-              ? <button className="btn btn-sm" disabled={action.busy} onClick={() => { void action.run(() => webhooks.enable(merchant, ep.id, newKey()), () => res.refetch()); }}><Play size={14} aria-hidden="true" /> Resume</button>
-              : <button className="btn btn-sm" disabled={action.busy} onClick={() => { void action.run(() => webhooks.disable(merchant, ep.id, newKey()), () => res.refetch()); }}><Pause size={14} aria-hidden="true" /> Pause</button>}
+              ? <button className="btn btn-sm" disabled={action.busy} onClick={() => { void action.run(() => webhooks.enable(merchant, ep.id, newKey()), reload); }}><Play size={14} aria-hidden="true" /> Resume</button>
+              : <button className="btn btn-sm" disabled={action.busy} onClick={() => { void action.run(() => webhooks.disable(merchant, ep.id, newKey()), reload); }}><Pause size={14} aria-hidden="true" /> Pause</button>}
           </div>
         )}
       </header>
@@ -157,15 +157,20 @@ export function EndpointPage({ merchant, id, canManage, simulated }: { merchant:
       {ep.status === "pending_verification" && <div className="banner" role="note"><span><strong>Needs verification.</strong> Send a test event; events are sent once your server answers it with a 2xx.{simulated && " (TEST fixtures: simulated.)"}</span></div>}
       {ep.status === "disabled" && <div className="banner" role="note"><span><strong>Paused.</strong> New events are held. Resume to send them, within 24 hours of each event.</span></div>}
       {test && <TestResult delivery={test.delivery} endpoint={test.endpoint} />}
-      <div className="tabs" role="tablist" aria-label="Endpoint">
-        {TABS.map((t) => <button key={t.key} role="tab" className="tab" aria-selected={tab === t.key} onClick={() => go({ tab: t.key === "overview" ? undefined : t.key })}>{t.label}</button>)}
-      </div>
-      <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
-        {tab === "overview" && <Overview merchant={merchant} endpoint={ep} />}
-        {tab === "deliveries" && <DeliveriesTab merchant={merchant} endpoint={ep} canManage={canManage} />}
-        {tab === "secret" && <SecretsTab merchant={merchant} endpoint={ep} canManage={canManage} onChanged={res.refetch} />}
-        {tab === "settings" && <Settings key={ep.version} merchant={merchant} endpoint={ep} canManage={canManage} onSaved={() => res.refetch()}
-          onDeleted={() => go({ endpoint: undefined, tab: undefined })} />}
+      <div className="wh-endpoint-body">
+        <div className="wh-endpoint-main">
+          <div className="tabs" role="tablist" aria-label="Endpoint">
+            {TABS.map((t) => <button key={t.key} role="tab" className="tab" aria-selected={tab === t.key} onClick={() => go({ tab: t.key === "overview" ? undefined : t.key })}>{t.label}</button>)}
+          </div>
+          <div role="tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
+            {tab === "overview" && <Overview merchant={merchant} endpoint={ep} />}
+            {tab === "deliveries" && <DeliveriesTab merchant={merchant} endpoint={ep} canManage={canManage} />}
+            {tab === "secret" && <SecretsTab merchant={merchant} endpoint={ep} canManage={canManage} onChanged={reload} />}
+            {tab === "settings" && <Settings key={ep.version} merchant={merchant} endpoint={ep} canManage={canManage} onSaved={reload}
+              onDeleted={() => go({ endpoint: undefined, tab: undefined })} />}
+          </div>
+        </div>
+        <Details merchant={merchant} endpoint={ep} refresh={refresh} />
       </div>
     </div>
   );
