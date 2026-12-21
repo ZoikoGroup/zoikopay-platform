@@ -102,7 +102,7 @@ func TestWebhookWorkersOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ws) != 1 || ws[0].Name != "webhook-dispatcher" || ws[0].Interval.String() != "250ms" || ws[0].Tick == nil {
+	if len(ws) != 2 || ws[0].Name != "webhook-dispatcher" || ws[1].Name != "webhook-intake" || ws[0].Interval.String() != "250ms" || ws[1].Tick == nil {
 		t.Fatalf("workers = %+v", ws)
 	}
 	if !strings.Contains(logs.String(), "webhook dispatcher on") || strings.Contains(logs.String(), syntheticKey()) {

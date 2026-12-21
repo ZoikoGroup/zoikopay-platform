@@ -1,0 +1,12 @@
+{
+  "id": "evt_0123456789abcdef0123456789abcdef",
+  "type": "payment_intent.created",
+  "schema_version": "1.0",
+  "api_version": "2026-12-01",
+  "occurred_at": "2026-12-21T09:30:00Z",
+  "environment": "test",
+  "data": {
+    "object": "payment_intent",
+    "id": "pi_fedcba9876543210fedcba9876543210"
+  }
+}

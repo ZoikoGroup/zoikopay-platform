@@ -57,7 +57,7 @@ func TestWebhookDispatcherDelivers(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	ws, err := webhookWorkers(slog.New(slog.NewTextHandler(&logs, nil)), pool, env(m))
-	if err != nil || len(ws) != 1 {
+	if err != nil || len(ws) != 2 {
 		t.Fatalf("workers: %v, %v", ws, err)
 	}
 

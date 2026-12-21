@@ -89,6 +89,7 @@ type world struct {
 	ctx    context.Context
 	gov    *pgxpool.Pool
 	su     *pgxpool.Pool
+	relay  *pgxpool.Pool // zp_relay: inserts into the intake only
 	sealer *Sealer
 }
 
@@ -103,7 +104,8 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &world{t: t, ctx: ctx, gov: pg.Pool(t, "zp_governance"), su: pg.Pool(t, "postgres"), sealer: s}
+	return &world{t: t, ctx: ctx, gov: pg.Pool(t, "zp_governance"), su: pg.Pool(t, "postgres"),
+		relay: pg.Pool(t, "zp_relay"), sealer: s}
 }
 
 // merchant is one tenant's merchant with its own endpoint server.
@@ -482,4 +484,5 @@ func TestWebhookDispatcher(t *testing.T) {
 	t.Run("endpoint management", func(t *testing.T) { endpointManagementChecks(t, w) })
 	t.Run("signing keys", func(t *testing.T) { keyChecks(t, w) })
 	t.Run("resend, re-queue and auto-suspend", func(t *testing.T) { resendChecks(t, w) })
+	t.Run("event intake and subscriptions", func(t *testing.T) { intakeChecks(t, w) })
 }

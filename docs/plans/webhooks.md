@@ -80,6 +80,8 @@ red) · Rejected by endpoint · Gave up · Held (endpoint paused or suspended).
 Names follow 04-01 (snake_case object, past-tense fact). One public event per verified internal 04-06 fact.
 Minimal payload: `id`, `type`, `schema_version`, `api_version`, `occurred_at`, environment,
 `data: {object, id, status}`; no `aggregate_version` (45.10). The merchant fetches details over the API.
+Built in commit 9 without `data.status` until the public status names are confirmed with this catalog (45.L1).
+Endpoints subscribe by stable catalog key; unavailable entries are refused, not stored.
 
 | Group | Public event | From (04-06) | 02-09 | Meaning / not meaning |
 |---|---|---|---|---|
@@ -221,7 +223,7 @@ real data is configuration, not a rewrite.
 | 6 | Two-phase roll and emergency roll | both keys accepted during the overlap; NEXT expires; a retired key never signs; step-up refused outside TEST |
 | 7 | Resend, held re-queue (45.16), auto-suspend (D6 placeholders) | resend cap; re-queue inside 24 hours, Gave up after; suspend only when both thresholds are set |
 | 8 | `notify.event_intake` (envelope, tenant RLS) and `notify.intake_queue` (identifiers only); the relay's intake publisher; `cmd/outbox-relay` relays the payment schema, stamping its own `ZP_ENVIRONMENT` (envelopes carry none) | at least once with dedupe; a mismatched envelope parks in the relay; the relay can only insert. Unknown types park at intake processing (commit 9) |
-| 9 | Event catalog (one table) and projector | names unique and well formed; each available entry has an `api/events` schema; payload golden files; a replay makes one public event; "no endpoint listens" |
+| 9 | Event catalog (`notify/domain`, one table) and projector (governance worker `webhook-intake`); subscriptions on create and edit | names unique and well formed; each available entry has an `api/events` schema; payload golden files; a replay makes one public event; "no endpoint listens"; internal-only types make none; unknown types, other majors and unusable payloads park; ACTIVE sends, paused holds, unverified and deleted get none |
 | 10 | OpenAPI contract (`public.v1.yaml`, internal copy in `governance.v1.yaml`) | Spectral; `make check-gen`; examples validate |
 | 11 | D4 webhook API handlers, tested in-process, not mounted | permissions per persona, deny by default, 404 across tenants, idempotency, secrets only in create and roll, audit rows |
 

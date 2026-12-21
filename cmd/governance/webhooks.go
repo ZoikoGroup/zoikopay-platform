@@ -35,7 +35,7 @@ const defaultTick = time.Second
 // errWebhookConfig is returned for a dispatcher configuration that cannot run.
 var errWebhookConfig = errors.New("webhook dispatcher configuration")
 
-// webhookWorkers returns the dispatcher's background workers, or none when
+// webhookWorkers returns the dispatcher and intake workers, or none when
 // webhooks are off. pool is the zp_governance database pool.
 func webhookWorkers(log *slog.Logger, pool db.Beginner, getenv func(string) string) ([]bootstrap.Worker, error) {
 	switch getenv(envWebhooks) {
@@ -88,6 +88,18 @@ func webhookWorkers(log *slog.Logger, pool db.Beginner, getenv func(string) stri
 			st, err := svc.RunOnce(ctx, worker)
 			if st != (app.Stats{}) {
 				log.Info("webhook deliveries", "sent", st.Sent, "stale", st.Stale, "settled", st.Settled)
+			}
+			return err
+		},
+	}, {
+		// Relayed internal events become public events and deliveries (45.14).
+		Name:     "webhook-intake",
+		Interval: tick,
+		Tick: func(ctx context.Context) error {
+			st, err := svc.ProcessIntake(ctx)
+			if st != (app.IntakeStats{}) {
+				log.Info("webhook intake", "published", st.Published, "deliveries", st.Deliveries,
+					"internal", st.Internal, "duplicates", st.Duplicates, "parked", st.Parked)
 			}
 			return err
 		},

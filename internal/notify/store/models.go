@@ -26,6 +26,24 @@ type NotifyEventInbox struct {
 	ProcessedAtUtc time.Time
 }
 
+type NotifyEventIntake struct {
+	EventID          string
+	Source           string
+	EventType        string
+	Environment      string
+	TenantID         string
+	CellID           string
+	LegalEntityID    string
+	AggregateID      string
+	AggregateVersion int64
+	Envelope         []byte
+	EnvelopeSha256   string
+	ReceivedAtUtc    time.Time
+	ProcessedAtUtc   *time.Time
+	ParkedAtUtc      *time.Time
+	ParkReason       *string
+}
+
 type NotifyIdempotencyRegistry struct {
 	Environment        string
 	CellID             string
@@ -47,6 +65,16 @@ type NotifyIdempotencyRegistry struct {
 	ResourceID         *string
 	CreatedAtUtc       time.Time
 	LastSeenAtUtc      time.Time
+}
+
+type NotifyIntakeQueue struct {
+	EventID       string
+	Environment   string
+	TenantID      string
+	CellID        string
+	LegalEntityID string
+	ReceivedAtUtc time.Time
+	DoneAtUtc     *time.Time
 }
 
 type NotifyOutboxEvent struct {

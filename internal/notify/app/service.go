@@ -78,6 +78,9 @@ type NewEndpoint struct {
 	Scope      db.Tenant
 	MerchantID string
 	URL        string
+	// Events are the public event types to listen to (catalog names; only
+	// available entries). None: the endpoint receives test events only.
+	Events []string
 }
 
 // CreatedEndpoint is returned once. Secret is shown only here (45.12) and
@@ -98,6 +101,10 @@ func (c CreatedEndpoint) String() string { return "endpoint " + c.EndpointID + "
 func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEndpoint, error) {
 	if _, err := ids.Parse(ids.Merchant, in.MerchantID); err != nil {
 		return CreatedEndpoint{}, fmt.Errorf("%w: merchant: %w", ErrInvalidInput, err)
+	}
+	events, err := checkEvents(in.Events)
+	if err != nil {
+		return CreatedEndpoint{}, err
 	}
 	target, err := s.cfg.Policy(in.Scope.Environment).CheckURL(in.URL)
 	if err != nil {
@@ -153,10 +160,13 @@ func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEn
 		}); err != nil {
 			return err
 		}
-		return q.InsertSigningKey(ctx, store.InsertSigningKeyParams{
+		if err := q.InsertSigningKey(ctx, store.InsertSigningKeyParams{
 			KeyID: keyID, PublicID: out.KeyID, EndpointID: endpointID, TenantID: in.Scope.TenantID,
 			SecretCiphertext: sealedSecret, KekID: s.sealer.KEKID(), State: string(domain.KeyActive), Now: now, ActivatedAtUtc: &now,
-		})
+		}); err != nil {
+			return err
+		}
+		return setSubscriptions(ctx, q, store.NotifyWebhookEndpoint{EndpointID: endpointID, TenantID: in.Scope.TenantID}, events, now)
 	})
 	if err != nil {
 		if errors.Is(err, ErrDuplicateURL) {

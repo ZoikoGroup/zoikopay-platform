@@ -62,6 +62,8 @@ type EndpointView struct {
 	// ConsecutiveFailures and FailingSince describe the current failure run.
 	ConsecutiveFailures int
 	FailingSince        *time.Time
+	// Events are the public event types the endpoint listens to.
+	Events []string
 }
 
 func viewOf(ep store.NotifyWebhookEndpoint) EndpointView {
@@ -81,9 +83,10 @@ func viewOf(ep store.NotifyWebhookEndpoint) EndpointView {
 // merchant's endpoint is ErrNotFound, never a different error.
 func (s *Service) GetEndpoint(ctx context.Context, ref EndpointRef) (EndpointView, error) {
 	var out EndpointView
-	err := s.inEndpoint(ctx, ref, func(_ *store.Queries, ep store.NotifyWebhookEndpoint) error {
-		out = viewOf(ep)
-		return nil
+	err := s.inEndpoint(ctx, ref, func(q *store.Queries, ep store.NotifyWebhookEndpoint) error {
+		var err error
+		out, err = s.view(ctx, q, ep)
+		return err
 	})
 	return out, err
 }
@@ -96,13 +99,21 @@ func (s *Service) ListEndpoints(ctx context.Context, scope db.Tenant, merchantID
 	}
 	var out []EndpointView
 	err := db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
-		rows, err := store.New(tx).ListEndpoints(ctx, store.ListEndpointsParams{
+		q := store.New(tx)
+		rows, err := q.ListEndpoints(ctx, store.ListEndpointsParams{
 			TenantID: scope.TenantID, MerchantID: merchantID, Environment: scope.Environment, MaxRows: MaxListEndpoints,
 		})
-		for _, r := range rows {
-			out = append(out, viewOf(r))
+		if err != nil {
+			return err
 		}
-		return err
+		for _, r := range rows {
+			v, err := s.view(ctx, q, r)
+			if err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list endpoints: %w", err)
@@ -117,6 +128,9 @@ type EndpointChange struct {
 	URL *string
 	// Description, when set; an empty string removes it.
 	Description *string
+	// Events, when set, replaces the public event types the endpoint
+	// listens to (catalog names; only available entries).
+	Events *[]string
 	// ExpectedVersion, when not zero, must match the endpoint's row version.
 	ExpectedVersion int64
 }
@@ -130,6 +144,13 @@ func (s *Service) UpdateEndpoint(ctx context.Context, ref EndpointRef, ch Endpoi
 			return EndpointView{}, err
 		}
 		desc = d
+	}
+	var events []domain.CatalogEntry
+	if ch.Events != nil {
+		var err error
+		if events, err = checkEvents(*ch.Events); err != nil {
+			return EndpointView{}, err
+		}
 	}
 	var target *domain.Target
 	if ch.URL != nil {
@@ -174,8 +195,15 @@ func (s *Service) UpdateEndpoint(ctx context.Context, ref EndpointRef, ch Endpoi
 		if n == 0 {
 			return ErrConflict
 		}
-		ep, err = q.GetEndpoint(ctx, ep.EndpointID)
-		out = viewOf(ep)
+		if ch.Events != nil {
+			if err := setSubscriptions(ctx, q, ep, events, now); err != nil {
+				return err
+			}
+		}
+		if ep, err = q.GetEndpoint(ctx, ep.EndpointID); err != nil {
+			return err
+		}
+		out, err = s.view(ctx, q, ep)
 		return err
 	})
 	return out, err
@@ -286,8 +314,10 @@ func (s *Service) transition(ctx context.Context, ref EndpointRef, ev domain.End
 				return err
 			}
 		}
-		ep, err = q.GetEndpoint(ctx, ep.EndpointID)
-		out = viewOf(ep)
+		if ep, err = q.GetEndpoint(ctx, ep.EndpointID); err != nil {
+			return err
+		}
+		out, err = s.view(ctx, q, ep)
 		return err
 	})
 	return out, err
@@ -365,4 +395,74 @@ func checkDescription(d string) (*string, error) {
 		return nil, fmt.Errorf("%w: description must not contain control characters", ErrInvalidInput)
 	}
 	return &d, nil
+}
+
+// view is viewOf with the endpoint's subscriptions.
+func (s *Service) view(ctx context.Context, q *store.Queries, ep store.NotifyWebhookEndpoint) (EndpointView, error) {
+	v := viewOf(ep)
+	subs, err := q.ListSubscriptions(ctx, ep.EndpointID)
+	if err != nil {
+		return EndpointView{}, err
+	}
+	v.Events = []string{}
+	for _, sub := range subs {
+		if e, ok := domain.EntryByKey(sub.CatalogKey); ok {
+			v.Events = append(v.Events, e.Name)
+		}
+	}
+	return v, nil
+}
+
+// checkEvents maps public event names to available catalog entries,
+// without repeats. An unknown or unavailable name is invalid input.
+func checkEvents(names []string) ([]domain.CatalogEntry, error) {
+	seen := map[string]bool{}
+	var out []domain.CatalogEntry
+	for _, n := range names {
+		e, ok := domain.EntryByName(n)
+		if !ok {
+			return nil, fmt.Errorf("%w: unknown event type %q", ErrInvalidInput, n)
+		}
+		if !e.Available {
+			return nil, fmt.Errorf("%w: event type %q is not available: %s", ErrInvalidInput, n, e.Reason)
+		}
+		if !seen[e.Key] {
+			seen[e.Key] = true
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// setSubscriptions makes the endpoint listen to exactly want: removed keys
+// are marked removed (history kept), new ones added.
+func setSubscriptions(ctx context.Context, q *store.Queries, ep store.NotifyWebhookEndpoint, want []domain.CatalogEntry, now time.Time) error {
+	current, err := q.ListSubscriptions(ctx, ep.EndpointID)
+	if err != nil {
+		return err
+	}
+	keep := map[string]bool{}
+	for _, e := range want {
+		keep[e.Key] = true
+	}
+	have := map[string]bool{}
+	for _, sub := range current {
+		have[sub.CatalogKey] = true
+		if !keep[sub.CatalogKey] {
+			if _, err := q.RemoveSubscription(ctx, store.RemoveSubscriptionParams{Now: now, EndpointID: ep.EndpointID, CatalogKey: sub.CatalogKey}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, e := range want {
+		if have[e.Key] {
+			continue
+		}
+		if err := q.InsertSubscription(ctx, store.InsertSubscriptionParams{
+			SubscriptionID: ids.NewInternal(), EndpointID: ep.EndpointID, TenantID: ep.TenantID, CatalogKey: e.Key, Now: now,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

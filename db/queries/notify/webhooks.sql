@@ -276,3 +276,36 @@ RETURNING consecutive_failures, failing_since_utc, status, row_version;
 -- name: ResetEndpointFailures :exec
 UPDATE notify.webhook_endpoints SET consecutive_failures = 0, failing_since_utc = NULL
 WHERE endpoint_id = @endpoint_id AND consecutive_failures > 0 AND status <> 'REVOKED';
+
+-- name: DueIntake :many
+-- Relayed events waiting across tenants, oldest first. Runs outside any tenant.
+SELECT event_id, environment, tenant_id, cell_id, legal_entity_id, received_at_utc
+FROM notify.intake_queue
+WHERE done_at_utc IS NULL
+ORDER BY received_at_utc, event_id
+LIMIT @max_rows;
+
+-- name: GetIntake :one
+SELECT * FROM notify.event_intake WHERE event_id = @event_id;
+
+-- name: MarkIntakeProcessed :execrows
+UPDATE notify.event_intake SET processed_at_utc = @now::timestamptz
+WHERE event_id = @event_id AND processed_at_utc IS NULL AND parked_at_utc IS NULL;
+
+-- name: ParkIntake :execrows
+-- For a person: a type notify does not know, or an envelope it cannot use.
+UPDATE notify.event_intake SET parked_at_utc = @now::timestamptz, park_reason = @reason::text
+WHERE event_id = @event_id AND processed_at_utc IS NULL AND parked_at_utc IS NULL;
+
+-- name: FinishIntake :exec
+UPDATE notify.intake_queue SET done_at_utc = @now::timestamptz WHERE event_id = @event_id AND done_at_utc IS NULL;
+
+-- name: ListSubscribedEndpoints :many
+-- The merchant's endpoints that listen to a catalog key and can hold events:
+-- ACTIVE ones receive them; paused or suspended ones hold them (45.16).
+-- Unverified and deleted endpoints get nothing.
+SELECT e.* FROM notify.webhook_endpoints e
+JOIN notify.webhook_subscriptions s ON s.endpoint_id = e.endpoint_id AND s.removed_at_utc IS NULL
+WHERE e.tenant_id = @tenant_id AND e.merchant_id = @merchant_id AND e.environment = @environment
+  AND s.catalog_key = @catalog_key AND e.status IN ('ACTIVE','DISABLED','SUSPENDED')
+ORDER BY e.public_id;

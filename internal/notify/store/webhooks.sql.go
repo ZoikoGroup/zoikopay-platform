@@ -48,6 +48,51 @@ func (q *Queries) DeliveryPending(ctx context.Context, arg DeliveryPendingParams
 	return pending, err
 }
 
+const dueIntake = `-- name: DueIntake :many
+SELECT event_id, environment, tenant_id, cell_id, legal_entity_id, received_at_utc
+FROM notify.intake_queue
+WHERE done_at_utc IS NULL
+ORDER BY received_at_utc, event_id
+LIMIT $1
+`
+
+type DueIntakeRow struct {
+	EventID       string
+	Environment   string
+	TenantID      string
+	CellID        string
+	LegalEntityID string
+	ReceivedAtUtc time.Time
+}
+
+// Relayed events waiting across tenants, oldest first. Runs outside any tenant.
+func (q *Queries) DueIntake(ctx context.Context, maxRows int32) ([]DueIntakeRow, error) {
+	rows, err := q.db.Query(ctx, dueIntake, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DueIntakeRow
+	for rows.Next() {
+		var i DueIntakeRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.Environment,
+			&i.TenantID,
+			&i.CellID,
+			&i.LegalEntityID,
+			&i.ReceivedAtUtc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dueSchedule = `-- name: DueSchedule :many
 SELECT delivery_id, environment, tenant_id, cell_id, legal_entity_id, due_at_utc
 FROM notify.delivery_schedule
@@ -168,6 +213,20 @@ func (q *Queries) FindEndpointByURL(ctx context.Context, arg FindEndpointByURLPa
 		&i.FailingSinceUtc,
 	)
 	return i, err
+}
+
+const finishIntake = `-- name: FinishIntake :exec
+UPDATE notify.intake_queue SET done_at_utc = $1::timestamptz WHERE event_id = $2 AND done_at_utc IS NULL
+`
+
+type FinishIntakeParams struct {
+	Now     time.Time
+	EventID string
+}
+
+func (q *Queries) FinishIntake(ctx context.Context, arg FinishIntakeParams) error {
+	_, err := q.db.Exec(ctx, finishIntake, arg.Now, arg.EventID)
+	return err
 }
 
 const finishSchedule = `-- name: FinishSchedule :exec
@@ -346,6 +405,33 @@ func (q *Queries) GetEndpointByPublicID(ctx context.Context, arg GetEndpointByPu
 		&i.Description,
 		&i.ConsecutiveFailures,
 		&i.FailingSinceUtc,
+	)
+	return i, err
+}
+
+const getIntake = `-- name: GetIntake :one
+SELECT event_id, source, event_type, environment, tenant_id, cell_id, legal_entity_id, aggregate_id, aggregate_version, envelope, envelope_sha256, received_at_utc, processed_at_utc, parked_at_utc, park_reason FROM notify.event_intake WHERE event_id = $1
+`
+
+func (q *Queries) GetIntake(ctx context.Context, eventID string) (NotifyEventIntake, error) {
+	row := q.db.QueryRow(ctx, getIntake, eventID)
+	var i NotifyEventIntake
+	err := row.Scan(
+		&i.EventID,
+		&i.Source,
+		&i.EventType,
+		&i.Environment,
+		&i.TenantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.AggregateID,
+		&i.AggregateVersion,
+		&i.Envelope,
+		&i.EnvelopeSha256,
+		&i.ReceivedAtUtc,
+		&i.ProcessedAtUtc,
+		&i.ParkedAtUtc,
+		&i.ParkReason,
 	)
 	return i, err
 }
@@ -1148,6 +1234,72 @@ func (q *Queries) ListSigningKeys(ctx context.Context, endpointID string) ([]Not
 	return items, nil
 }
 
+const listSubscribedEndpoints = `-- name: ListSubscribedEndpoints :many
+SELECT e.endpoint_id, e.public_id, e.environment, e.tenant_id, e.merchant_id, e.cell_id, e.legal_entity_id, e.url_ciphertext, e.url_kek_id, e.url_host, e.url_sha256, e.local_test, e.status, e.verified_at_utc, e.api_version, e.row_version, e.created_at_utc, e.updated_at_utc, e.revoked_at_utc, e.description, e.consecutive_failures, e.failing_since_utc FROM notify.webhook_endpoints e
+JOIN notify.webhook_subscriptions s ON s.endpoint_id = e.endpoint_id AND s.removed_at_utc IS NULL
+WHERE e.tenant_id = $1 AND e.merchant_id = $2 AND e.environment = $3
+  AND s.catalog_key = $4 AND e.status IN ('ACTIVE','DISABLED','SUSPENDED')
+ORDER BY e.public_id
+`
+
+type ListSubscribedEndpointsParams struct {
+	TenantID    string
+	MerchantID  string
+	Environment string
+	CatalogKey  string
+}
+
+// The merchant's endpoints that listen to a catalog key and can hold events:
+// ACTIVE ones receive them; paused or suspended ones hold them (45.16).
+// Unverified and deleted endpoints get nothing.
+func (q *Queries) ListSubscribedEndpoints(ctx context.Context, arg ListSubscribedEndpointsParams) ([]NotifyWebhookEndpoint, error) {
+	rows, err := q.db.Query(ctx, listSubscribedEndpoints,
+		arg.TenantID,
+		arg.MerchantID,
+		arg.Environment,
+		arg.CatalogKey,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotifyWebhookEndpoint
+	for rows.Next() {
+		var i NotifyWebhookEndpoint
+		if err := rows.Scan(
+			&i.EndpointID,
+			&i.PublicID,
+			&i.Environment,
+			&i.TenantID,
+			&i.MerchantID,
+			&i.CellID,
+			&i.LegalEntityID,
+			&i.UrlCiphertext,
+			&i.UrlKekID,
+			&i.UrlHost,
+			&i.UrlSha256,
+			&i.LocalTest,
+			&i.Status,
+			&i.VerifiedAtUtc,
+			&i.ApiVersion,
+			&i.RowVersion,
+			&i.CreatedAtUtc,
+			&i.UpdatedAtUtc,
+			&i.RevokedAtUtc,
+			&i.Description,
+			&i.ConsecutiveFailures,
+			&i.FailingSinceUtc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubscriptions = `-- name: ListSubscriptions :many
 SELECT subscription_id, endpoint_id, tenant_id, catalog_key, created_at_utc, removed_at_utc FROM notify.webhook_subscriptions
 WHERE endpoint_id = $1 AND removed_at_utc IS NULL
@@ -1180,6 +1332,44 @@ func (q *Queries) ListSubscriptions(ctx context.Context, endpointID string) ([]N
 		return nil, err
 	}
 	return items, nil
+}
+
+const markIntakeProcessed = `-- name: MarkIntakeProcessed :execrows
+UPDATE notify.event_intake SET processed_at_utc = $1::timestamptz
+WHERE event_id = $2 AND processed_at_utc IS NULL AND parked_at_utc IS NULL
+`
+
+type MarkIntakeProcessedParams struct {
+	Now     time.Time
+	EventID string
+}
+
+func (q *Queries) MarkIntakeProcessed(ctx context.Context, arg MarkIntakeProcessedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markIntakeProcessed, arg.Now, arg.EventID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const parkIntake = `-- name: ParkIntake :execrows
+UPDATE notify.event_intake SET parked_at_utc = $1::timestamptz, park_reason = $2::text
+WHERE event_id = $3 AND processed_at_utc IS NULL AND parked_at_utc IS NULL
+`
+
+type ParkIntakeParams struct {
+	Now     time.Time
+	Reason  string
+	EventID string
+}
+
+// For a person: a type notify does not know, or an envelope it cannot use.
+func (q *Queries) ParkIntake(ctx context.Context, arg ParkIntakeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, parkIntake, arg.Now, arg.Reason, arg.EventID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recordDeliveryOutcome = `-- name: RecordDeliveryOutcome :execrows
