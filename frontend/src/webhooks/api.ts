@@ -15,7 +15,10 @@ export type AttemptOutcome = "acknowledged" | "retryable" | "no_answer" | "redir
 
 export interface WebhookContext {
   mode: "fixture" | "gateway"; simulated: boolean; environment: "TEST" | "LIVE"; can_manage: boolean; step_up_fresh: boolean;
-  merchants: { id: string; display_name: string }[];
+  /** False until the person's email is verified; their own sandbox's webhooks can't be changed before that (as its API keys). */
+  email_verified?: boolean;
+  /** `own_sandbox`: the sandbox the person made at Register. */
+  merchants: { id: string; display_name: string; own_sandbox?: boolean }[];
 }
 export interface EventType {
   name: string; group: string; object_type: string; meaning: string; not_meaning: string; available: boolean;

@@ -1,4 +1,4 @@
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, MailWarning } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { PageHead } from "../components/Card";
 import { ErrorState, SourceBadge, TableSkeleton } from "../components/States";
@@ -49,6 +49,9 @@ export function WebhooksArea() {
 
   const c = ctx.data;
   const merchant = pickMerchant(c, params.get("merchant"), selection.merchantId);
+  // The person's own sandbox: changes wait for a verified email, as its API keys do. Business verification is not needed in TEST.
+  const needsEmail = !!c.merchants.find((m) => m.id === merchant)?.own_sandbox && c.email_verified !== true;
+  const canManage = c.can_manage && !needsEmail;
   const view = VIEWS.find((v) => v.key === params.get("view"))?.key ?? "webhook-endpoints";
   const endpoint = view === "webhook-endpoints" ? params.get("endpoint") : null;
   return (
@@ -72,6 +75,13 @@ export function WebhooksArea() {
         )}
         {!c.can_manage && view !== "webhook-catalog" && <p className="muted wh-viewonly">View only: a developer or the account owner can add and change endpoints.</p>}
       </div>
+      {needsEmail && view !== "webhook-catalog" && (
+        <div className="banner" data-tone="strong" role="status">
+          <MailWarning size={16} aria-hidden="true" />
+          <span><strong>Verify your email to add webhook endpoints.</strong> Select the link in the email we sent you. You can look around until then.</span>
+          <form method="post" action="/auth/verify-email"><button type="submit" className="btn btn-sm btn-primary">Verify email</button></form>
+        </div>
+      )}
       <div className="tabs" role="tablist" aria-label="Webhooks">
         {VIEWS.map((v) => (
           <button key={v.key} role="tab" className="tab" aria-selected={view === v.key}
@@ -86,8 +96,8 @@ export function WebhooksArea() {
             : view === "webhook-events"
               ? <EventsLog key={merchant} merchant={merchant} />
               : endpoint
-                ? <EndpointPage key={`${merchant} ${endpoint}`} merchant={merchant} id={endpoint} canManage={c.can_manage} simulated={c.simulated} />
-                : <EndpointsList key={merchant} merchant={merchant} canManage={c.can_manage} simulated={c.simulated} />}
+                ? <EndpointPage key={`${merchant} ${endpoint}`} merchant={merchant} id={endpoint} canManage={canManage} simulated={c.simulated} />
+                : <EndpointsList key={merchant} merchant={merchant} canManage={canManage} simulated={c.simulated} />}
       </div>
     </>
   );

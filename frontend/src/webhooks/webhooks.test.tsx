@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withSession } from "../test/fixtures";
 import { successRate } from "./EndpointsList";
-import { at, backend, context, delivery, endpoint, iso, SECRET, TYPES, user, type Call } from "./testkit";
+import { at, backend, context, delivery, endpoint, iso, MER, SECRET, TYPES, user, type Call } from "./testkit";
 import { WebhooksArea } from "./WebhooksArea";
 
 /**
@@ -95,5 +95,33 @@ describe("add a webhook endpoint", () => {
     expect(await within(panel).findByText("Test event acknowledged.")).toBeInTheDocument();
     expect(within(panel).getAllByText("Active").length).toBeGreaterThan(0);
     expect(within(panel).getByRole("button", { name: "Done" })).toBeEnabled();
+  });
+});
+
+describe("a sandbox made at Register", () => {
+  const own = (verified: boolean) => ({ ...context(true), email_verified: verified, merchants: [{ id: MER, display_name: "My shop's sandbox", own_sandbox: true }] });
+
+  it("asks for a verified email before endpoints can be added, and still shows the screens", async () => {
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, own(false)],
+      [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MOWN"]), at()));
+    expect(await screen.findByText("Verify your email to add webhook endpoints.")).toBeInTheDocument();
+    const verify = screen.getByRole("button", { name: "Verify email" });
+    expect(verify.closest("form")).toHaveAttribute("action", "/auth/verify-email");
+    expect(verify.closest("form")).toHaveAttribute("method", "post");
+    expect(await screen.findByText("No endpoints yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add (your first )?endpoint/ })).toBeNull();
+  });
+
+  it("lets the owner add endpoints once the email is verified, with no business verification", async () => {
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, own(true)],
+      [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MOWN"]), at()));
+    expect(await screen.findByRole("button", { name: "Add endpoint" })).toBeInTheDocument();
+    expect(screen.queryByText(/Verify your email/)).toBeNull();
   });
 });

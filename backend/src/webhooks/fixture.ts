@@ -14,6 +14,7 @@
  *   SHA-256 of the URL (to refuse a duplicate). State lives in memory only.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { FIXTURE_IDS } from "../database/fixtures.js";
 import { AppError, errors } from "../types/errors.js";
 import type { Caller, WebhookRequest, WebhookResult, WebhooksBackend } from "./backend.js";
 import {
@@ -55,6 +56,8 @@ interface Recorded { fingerprint: string; status: number; body: unknown; etag?: 
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const hex = () => randomBytes(16).toString("hex");
+const DEMO_MERCHANTS: ReadonlySet<string> = new Set(Object.values(FIXTURE_IDS.merchants));
+
 /** Stable IDs for the seeded records, so links survive a restart. */
 const seeded = (seed: string) => createHash("sha256").update(seed).digest("hex").slice(0, 32);
 const urlHash = (url: string) => createHash("sha256").update(url).digest("hex");
@@ -448,11 +451,15 @@ export class FixtureWebhooks implements WebhooksBackend {
 
   // ------------------------------------------------------------------ seeding
 
-  /** Every merchant starts with the same small, labelled TEST history, made once in memory. */
+  /**
+   * A demo merchant (FIXTURE_IDS) starts with the same small, labelled TEST
+   * history, made once in memory. Any other merchant, such as a sandbox made at
+   * Register, starts empty: its endpoints and events are the person's own.
+   */
   private merchant(id: string): Merchant {
     let m = this.merchants.get(id);
     if (!m) {
-      m = this.seed(id);
+      m = DEMO_MERCHANTS.has(id) ? this.seed(id) : { endpoints: [], events: [], deliveries: [] };
       this.merchants.set(id, m);
     }
     return m;

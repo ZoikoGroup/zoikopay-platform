@@ -7,6 +7,7 @@ import { ok } from "../controllers/respond.js";
 import { requireAny } from "../middleware/auth.js";
 import { stepUpFresh } from "../screens/store.js";
 import type { Services } from "../services/context.js";
+import { recheckEmail } from "../services/onboarding.js";
 import { AppError, errors } from "../types/errors.js";
 import type { Caller, Operation, WebhookRequest, WebhooksBackend } from "./backend.js";
 
@@ -21,10 +22,13 @@ import type { Caller, Operation, WebhookRequest, WebhooksBackend } from "./backe
  * - the merchant must be in the caller's scope, else 404 (never "forbidden",
  *   so other merchants' IDs are not confirmed);
  * - managing needs MDEV or MOWN (02-02 WEBHOOK.CONFIG.UPDATE; MOWN is 45.L8);
+ * - on the caller's own sandbox made at Register, managing also needs a
+ *   verified email, as its API keys do (Q42). Business verification is not
+ *   needed in TEST; LIVE stays refused;
  * - an emergency roll, deleting an endpoint and a bulk resend need a password
  *   re-entry within 5 minutes (step-up), as the other console screens.
- * The Developer Hub webhook screen (ZP-BRW-013) and its TEST sender are separate
- * and unchanged until ADR 0009.
+ * The Developer Hub's old webhook records (ZP-BRW-013) and their TEST sender
+ * stay in the backend until ADR 0009; the console no longer shows them.
  */
 export const MANAGE_PERSONAS: readonly Persona[] = ["MDEV", "MOWN"];
 
@@ -114,13 +118,20 @@ export function webhookRoutes(s: Services, backend: WebhooksBackend): Router {
   const source = backend.mode === "fixture" ? "fixture" : "live-service";
 
   // What the screens need first: which merchants, whether the caller may change anything, and the mode.
-  r.get("/webhooks/context", view, (req, res) => {
-    const p = principalOf(req);
-    ok(req, res, {
-      mode: backend.mode, simulated: backend.mode === "fixture", environment: p.environment,
-      can_manage: canManageWebhooks(p), step_up_fresh: stepUpFresh(p, s.now()),
-      merchants: webhookMerchants(s, p).map((m) => ({ id: m.id, display_name: m.displayName })),
-    }, source);
+  r.get("/webhooks/context", view, async (req, res, next) => {
+    try {
+      const p = principalOf(req);
+      const user = sessionUser(req);
+      const own = s.onboarding.sandboxFor(p.sub)?.merchantId;
+      if (own) await recheckEmail(s, user);
+      ok(req, res, {
+        mode: backend.mode, simulated: backend.mode === "fixture", environment: p.environment,
+        can_manage: canManageWebhooks(p), step_up_fresh: stepUpFresh(p, s.now()), email_verified: user.emailVerified === true,
+        merchants: webhookMerchants(s, p).map((m) => ({ id: m.id, display_name: m.displayName, ...(m.id === own ? { own_sandbox: true } : {}) })),
+      }, source);
+    } catch (err) {
+      next(err);
+    }
   });
 
   for (const route of ROUTES) {
@@ -139,6 +150,14 @@ export function webhookRoutes(s: Services, backend: WebhooksBackend): Router {
       const merchantId = params.merchant_id;
       if (merchantId && !webhookMerchants(s, p).some((m) => m.id === merchantId)) return deny(notFound(), "merchant not in scope");
       if (route.manage && !canManageWebhooks(p)) return deny(errors.forbidden("Only a developer or the owner can change webhooks."), "role");
+      if (route.manage && merchantId && s.onboarding.sandboxFor(p.sub)?.merchantId === merchantId) {
+        const user = sessionUser(req);
+        await recheckEmail(s, user);
+        if (user.emailVerified !== true) {
+          return deny(new AppError(403, "EMAIL_NOT_VERIFIED", "Verify your email first",
+            "Select the link in the email we sent you, then add and change webhook endpoints."), "email_not_verified");
+        }
+      }
 
       let body: unknown;
       if (route.body) {
