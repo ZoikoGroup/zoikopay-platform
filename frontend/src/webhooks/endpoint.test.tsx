@@ -130,7 +130,7 @@ describe("endpoint page: settings", () => {
       [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
     ]);
     render(withSession(<WebhooksArea />, user(["MDEV"]), page("settings")));
-    fireEvent.change(await screen.findByLabelText("Description"), { target: { value: "Orders v2" } });
+    fireEvent.change(await screen.findByLabelText(/^Description/), { target: { value: "Orders v2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     const patch = calls.find((c) => c.method === "PATCH");

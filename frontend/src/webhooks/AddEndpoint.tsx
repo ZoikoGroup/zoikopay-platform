@@ -12,7 +12,9 @@ import { EventPicker } from "./EventPicker";
 import { asApiError } from "./shared";
 import { attemptWords, endpointWords } from "./words";
 
-const STEPS = ["Where", "What", "Confirm and verify"] as const;
+/** The fourth step is the part after "Add endpoint": store the secret shown once, then verify with a test event. */
+const STEPS = ["Where", "What", "Confirm", "Store secret and test"] as const;
+const eventCount = (n: number) => (n === 1 ? "1 event" : `${n} events`);
 
 type Check = { state: "idle" | "checking" } | { state: "allowed"; host: string } | { state: "refused"; reason: string } | { state: "error"; error: ApiError };
 
@@ -55,10 +57,12 @@ export function TestResult({ delivery, endpoint }: { delivery: Delivery; endpoin
 }
 
 /**
- * Add endpoint, in three steps: where (URL and description, checked as you
- * type), what (the events), then confirm: the signing secret is shown once and
- * a signed test event verifies the endpoint. It is Active only once a test
- * delivery is acknowledged with a 2xx; until then it "Needs verification".
+ * Add endpoint, in four steps: where (URL and description, checked as you
+ * type), what (the events), confirm, then store the secret and test: the
+ * signing secret is shown once and a signed test event verifies the endpoint.
+ * It is Active only once a test delivery is acknowledged with a 2xx; until then
+ * it "Needs verification". Before "Add endpoint", a finished step can be
+ * opened again from the step list; after it, nothing goes back.
  */
 export function AddEndpoint({ merchant, simulated, onClose }: { merchant: string; simulated: boolean; onClose: () => void }) {
   const types = useApi((s) => webhooks.eventTypes(s), "wh-event-types");
@@ -118,6 +122,7 @@ export function AddEndpoint({ merchant, simulated, onClose }: { merchant: string
   const edit = <T,>(set: (v: T) => void) => (v: T) => { createKey.current = undefined; set(v); };
 
   const status = test?.endpoint.status ?? created?.endpoint.status;
+  const current = created ? 3 : step;
   const footer = created ? (
     <button className="btn btn-primary" onClick={onClose} disabled={!!secret}>Done</button>
   ) : (
@@ -131,7 +136,14 @@ export function AddEndpoint({ merchant, simulated, onClose }: { merchant: string
   return (
     <Drawer title="Add a webhook endpoint" subtitle="Developers → Webhooks" onClose={() => { if (secret) setMustStore(true); else onClose(); }} footer={footer}>
       <ol className="wh-steps" aria-label="Steps">
-        {STEPS.map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} data-done={i < step || (i === 2 && !!created)}>{i + 1}. {s}</li>)}
+        {STEPS.map((s, i) => {
+          const text = `${i + 1}. ${s}${i === 1 && events.length ? ` · ${eventCount(events.length)}` : ""}`;
+          return (
+            <li key={s} aria-current={i === current ? "step" : undefined} data-done={i < current || (i === 3 && status === "active")}>
+              {i < current && !created ? <button type="button" className="wh-step-back" onClick={() => setStep(i)}>{text}</button> : text}
+            </li>
+          );
+        })}
       </ol>
       {error && (error.status === 401 || error.status >= 500 || error.status === 0
         ? <ErrorState error={error} />
@@ -153,7 +165,7 @@ export function AddEndpoint({ merchant, simulated, onClose }: { merchant: string
           <ul className="subtle wh-rules">{URL_RULES.map((r) => <li key={r}>{r}</li>)}</ul>
           {simulated && <p className="subtle">TEST fixtures check the form of the address only. Zoiko Pay&apos;s API also checks that every address the host resolves to is public and that its certificate is valid.</p>}
           <label className="field">
-            <span className="label">Description <span className="subtle">(optional)</span></span>
+            <span className="label">Description <span className="subtle">(optional: what this endpoint is for)</span></span>
             <input className="input" value={description} maxLength={200} onChange={(e) => edit(setDescription)(e.target.value)} placeholder="Order service" />
           </label>
         </div>

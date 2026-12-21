@@ -13,6 +13,8 @@
 .wh-steps li { padding: var(--s-1) var(--s-3); border-radius: 999px; border: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-sm); }
 .wh-steps li[aria-current="step"] { border-color: var(--brand); color: var(--brand); font-weight: 600; background: var(--brand-soft); }
 .wh-steps li[data-done="true"] { color: var(--text); border-color: var(--line-strong); }
+.wh-step-back { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.wh-step-back:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 2px; }
 
 .wh-form { display: grid; gap: var(--s-3); }
 .wh-check { min-height: 22px; font-size: var(--fs-sm); }

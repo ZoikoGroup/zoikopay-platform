@@ -81,7 +81,7 @@ function Settings({ merchant, endpoint, canManage, onSaved, onDeleted }: {
           </label>
           {url.trim() && <p className="subtle">A new URL must be verified again with a test event before events are sent to it. Rules: {URL_RULES.join("; ")}.</p>}
           <label className="field">
-            <span className="label">Description</span>
+            <span className="label">Description <span className="subtle">(what this endpoint is for)</span></span>
             <input className="input" maxLength={200} value={description} onChange={(e) => { setDescription(e.target.value); setSaved(false); }} />
           </label>
           {types.data ? <EventPicker types={types.data.data} selected={events} onChange={(e) => { setEvents(e); setSaved(false); }} /> : <p className="subtle">Loading the event catalogue…</p>}

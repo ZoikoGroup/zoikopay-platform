@@ -72,10 +72,22 @@ describe("add a webhook endpoint", () => {
     expect(within(panel).getByRole("checkbox", { name: "payment_intent.outcome_unknown" })).toBeChecked();
     expect(within(panel).getByRole("checkbox", { name: "payment_intent.failed" })).toBeDisabled();
     expect(within(panel).getByText(/No internal event yet/)).toBeInTheDocument();
+    const steps = within(panel).getByRole("list", { name: "Steps" });
+    expect(steps).toHaveTextContent("2. What · 2 events");
+    expect(within(steps).getByText(/^4\. Store secret and test$/)).toBeInTheDocument();
+    // A finished step opens again, with what was typed kept.
+    fireEvent.click(within(steps).getByRole("button", { name: "1. Where" }));
+    expect(within(panel).getByLabelText("Endpoint URL")).toHaveValue("https://hooks.shop-one.com/private/in");
+    expect(within(panel).getByLabelText(/^Description/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Next" }));
+    expect(within(panel).getByRole("checkbox", { name: "payment_intent.outcome_unknown" })).toBeChecked();
     fireEvent.click(within(panel).getByRole("button", { name: "Next" }));
 
     fireEvent.click(within(panel).getByRole("button", { name: "Add endpoint" }));
     const secretBox = await within(panel).findByRole("group", { name: "Signing secret" });
+    // After "Add endpoint" the last step is current and nothing goes back.
+    expect(within(steps).queryAllByRole("button")).toHaveLength(0);
+    expect(within(steps).getByText(/^4\. Store secret and test$/)).toHaveAttribute("aria-current", "step");
     expect(within(secretBox).getByDisplayValue(SECRET)).toBeInTheDocument();
     expect(ticked).toHaveBeenCalledTimes(1); // the Setup guide reloads its ticks now
     window.removeEventListener("zp:setup-progress", ticked);
@@ -97,6 +109,7 @@ describe("add a webhook endpoint", () => {
     expect(within(panel).getByText("Needs verification")).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: /Send test event/ }));
     expect(await within(panel).findByText("Test event acknowledged.")).toBeInTheDocument();
+    expect(within(steps).getByText(/^4\. Store secret and test$/)).toHaveAttribute("data-done", "true");
     expect(within(panel).getAllByText("Active").length).toBeGreaterThan(0);
     expect(within(panel).getByRole("button", { name: "Done" })).toBeEnabled();
   });
