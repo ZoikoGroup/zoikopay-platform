@@ -206,6 +206,26 @@ it('collects US details: state of incorporation, account type, state dropdown an
  expect(within(screen.getByLabelText('State *')).getByRole('option',{name:'Texas'})).toBeInTheDocument();
 });
 
+it('collects UK details: Ltd/PLC/LLP cards, CRN and VAT, postcode and county, PSC confirmation',async()=>{
+ app.profile.country='GB';app.profile.entity='COMPANY';await open();
+ for (const name of ['Private limited company (Ltd)','Public limited company (PLC)','Partnership','Limited liability partnership (LLP)']) expect(screen.getByRole('button',{name})).toBeVisible();
+ expect(screen.queryByRole('button',{name:'Single-member LLC'})).toBeNull();
+ expect(screen.getByRole('button',{name:'Private limited company (Ltd)'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(screen.getByRole('button',{name:'Public limited company (PLC)'}));
+ cleanup();await open('tax');
+ fireEvent.change(screen.getByLabelText('Company Registration Number (CRN) (Optional)'),{target:{value:'12345678'}});
+ fireEvent.change(screen.getByLabelText('VAT number (Optional)'),{target:{value:'GB123456789'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile.vatNumber).toBe('GB123456789'));
+ expect(app.profile.registration).toBe('12345678');
+ cleanup();await open('business');
+ expect(screen.getByLabelText('Postcode *')).toBeVisible();expect(screen.getByLabelText('County (Optional)')).toBeVisible();
+ cleanup();await open('owners');
+ fireEvent.click(screen.getByLabelText(/match our PSC register/));
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile.pscConfirmed).toBe(true));
+});
+
 it('updates owner identity choices from their residence country without deleting saved identity data',async()=>{
  app.profile.country='GB';await open('owners');
  fireEvent.click(screen.getByText('Required owner details'));
