@@ -1,5 +1,5 @@
 import { countryConfig, validAba, validIban } from './countryConfig.js';
-import { usesSsn } from './representative.js';
+import { subdivisions, usesSsn } from './representative.js';
 import { countryTax } from './countryTax.js';
 import { countries } from './countries.js';
 import { z } from 'zod';
@@ -8,8 +8,8 @@ export const TERMS = 'ZOIKO_SANDBOX_TERMS_1';
 export const entityTypes = ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'] as const;
 const text = (n = 500) => z.string().trim().max(n).default('');
 const address = z.object({ line1: text(), line2: text(), city: text(100), region: text(100), postal: text(20) }).strict();
-export const personSchema = z.object({ id: z.string().uuid(), name: text(150), residenceCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid residence country').optional(), phoneCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid phone country').optional(), identityMethod: z.enum(['GOVERNMENT_ID','SSN_LAST4']).optional(), ssnLast4: z.string().regex(/^$|^[0-9]{4}$/, 'Enter exactly four digits').optional(), owns25Percent: z.boolean().optional(), onlyOwner25Percent: z.boolean().optional(), nameParts: z.object({ first: text(150), last: text(150) }).strict().optional(), email: text(254), phone: text(30), title: text(100), dob: text(10), address, pan: text(30), identityType: z.enum(['PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID', 'OTHER']).default('OTHER'), identityReference: text(100), ownership: z.number().min(0).max(100).default(0), roles: z.array(z.enum(['REPRESENTATIVE', 'OWNER', 'DIRECTOR', 'PARTNER', 'TRUSTEE', 'SETTLOR', 'BENEFICIARY', 'CONTROLLER'])).max(7) }).strict();
-export const profileSchema = z.object({ country: z.string().refine(code => countries.some(c => c.code === code), 'Choose a valid country'), taxIdentifiers: z.record(z.string().refine(code => countries.some(c => c.code === code), 'Invalid tax jurisdiction'), z.string().trim().max(100).refine(value => !Array.from(value).some(char => char.charCodeAt(0) < 32), 'Invalid tax reference')).optional(), entity: z.enum(entityTypes), businessStructure: z.enum(['SINGLE_MEMBER_LLC','MULTI_MEMBER_LLC','PARTNERSHIP','PRIVATE_CORPORATION']).optional(), legalName: text(150), publicName: text(150), pan: text(30), gstApplies: z.boolean(), gstin: text(30), registration: text(100), address, operatingAddress: address.nullable(), phone: text(30), website: text(2048), category: z.enum(['', 'SOFTWARE', 'CLOTHING', 'CONSULTING', 'RETAIL', 'DIGITAL', 'FOOD', 'PROFESSIONAL', 'REGULATED']), description: text(2000), people: z.array(personSchema).max(30), support: z.object({ email: text(254), phone: text(30), website: text(2048), address: address.nullable(), showPhone: z.boolean() }).strict(), descriptor: text(22), shortDescriptor: text(10), bank: z.object({ holder: text(150), account: text(30), ifsc: text(20), name: text(150).optional(), routingCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid bank country').optional(), aba: text(9).optional(), sortCode: text(6).optional(), institution: text(3).optional(), transit: text(5).optional(), iban: text(34).optional(), bic: text(11).optional() }).strict(), capabilities: z.array(z.enum(['CARD_PAYMENTS', 'WEB_CHECKOUT', 'CROSS_BORDER'])).max(3), pep: z.boolean().nullable(), complexOwnership: z.boolean().nullable(), sourceOfFunds: text(2000), beneficiaryClass: text(2000), extraPreferences: z.object({ fraud: z.enum(['BASELINE','STANDARD','PLUS','PRO']).optional(), taxCategory: z.enum(['','Software','Clothing and accessories','Consulting services','Retail','Digital products','Food and drink','Professional services']).optional(), climateBasisPoints: z.union([z.literal(0),z.literal(50),z.literal(100),z.literal(150)]).optional(), deferClimate: z.boolean().optional(), thresholdMinor: z.string().regex(/^\d{0,15}$/).optional() }).strict().optional(), extras: z.object({ fraud: z.literal('BASELINE'), tax: z.literal(false), climate: z.literal(false) }).strict() }).strict();
+export const personSchema = z.object({ id: z.string().uuid(), name: text(150), residenceCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid residence country').optional(), phoneCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid phone country').optional(), identityMethod: z.enum(['GOVERNMENT_ID','SSN_LAST4']).optional(), ssnLast4: z.string().regex(/^$|^[0-9]{4}$/, 'Enter exactly four digits').optional(), owns25Percent: z.boolean().optional(), onlyOwner25Percent: z.boolean().optional(), nameParts: z.object({ first: text(150), last: text(150) }).strict().optional(), email: text(254), phone: text(30), title: text(100), dob: text(10), address, pan: text(30), identityType: z.enum(['PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID', 'STATE_ID', 'OTHER']).default('OTHER'), identityReference: text(100), ownership: z.number().min(0).max(100).default(0), roles: z.array(z.enum(['REPRESENTATIVE', 'OWNER', 'DIRECTOR', 'PARTNER', 'TRUSTEE', 'SETTLOR', 'BENEFICIARY', 'CONTROLLER'])).max(7) }).strict();
+export const profileSchema = z.object({ country: z.string().refine(code => countries.some(c => c.code === code), 'Choose a valid country'), taxIdentifiers: z.record(z.string().refine(code => countries.some(c => c.code === code), 'Invalid tax jurisdiction'), z.string().trim().max(100).refine(value => !Array.from(value).some(char => char.charCodeAt(0) < 32), 'Invalid tax reference')).optional(), entity: z.enum(entityTypes), businessStructure: z.enum(['SINGLE_MEMBER_LLC','MULTI_MEMBER_LLC','PARTNERSHIP','PRIVATE_CORPORATION']).optional(), stateOfFormation: text(100).optional(), legalName: text(150), publicName: text(150), pan: text(30), gstApplies: z.boolean(), gstin: text(30), registration: text(100), address, operatingAddress: address.nullable(), phone: text(30), website: text(2048), category: z.enum(['', 'SOFTWARE', 'CLOTHING', 'CONSULTING', 'RETAIL', 'DIGITAL', 'FOOD', 'PROFESSIONAL', 'REGULATED']), description: text(2000), people: z.array(personSchema).max(30), support: z.object({ email: text(254), phone: text(30), website: text(2048), address: address.nullable(), showPhone: z.boolean() }).strict(), descriptor: text(22), shortDescriptor: text(10), bank: z.object({ holder: text(150), account: text(30), ifsc: text(20), name: text(150).optional(), routingCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid bank country').optional(), aba: text(9).optional(), sortCode: text(6).optional(), institution: text(3).optional(), transit: text(5).optional(), iban: text(34).optional(), bic: text(11).optional(), accountType: z.enum(['CHECKING','SAVINGS']).optional() }).strict(), capabilities: z.array(z.enum(['CARD_PAYMENTS', 'WEB_CHECKOUT', 'CROSS_BORDER'])).max(3), pep: z.boolean().nullable(), complexOwnership: z.boolean().nullable(), sourceOfFunds: text(2000), beneficiaryClass: text(2000), extraPreferences: z.object({ fraud: z.enum(['BASELINE','STANDARD','PLUS','PRO']).optional(), taxCategory: z.enum(['','Software','Clothing and accessories','Consulting services','Retail','Digital products','Food and drink','Professional services']).optional(), climateBasisPoints: z.union([z.literal(0),z.literal(50),z.literal(100),z.literal(150)]).optional(), deferClimate: z.boolean().optional(), thresholdMinor: z.string().regex(/^\d{0,15}$/).optional() }).strict().optional(), extras: z.object({ fraud: z.literal('BASELINE'), tax: z.literal(false), climate: z.literal(false) }).strict() }).strict();
 export type Profile = z.infer<typeof profileSchema>;
 export interface Requirement {
     key: string;
@@ -32,10 +32,11 @@ export function requirements(p: Profile): Requirement[] {
         // Internal draft collection checklist, not an approved jurisdictional CDD policy.
         const rows: Requirement[] = [];
         const add = (kind:string, subject:string, name:string, types:string[], checks:string[]) => rows.push({key:kind+':'+subject,subject,name,types,checks,basis:countryConfig(p.country).version+':DRAFT_COLLECTION'});
-        if (!['INDIVIDUAL','SOLE_PROPRIETOR'].includes(p.entity)) add('BUSINESS','business','Business registration certificate',['REGISTRATION'],['BUSINESS']);
-        add('TAX','business','Tax registration document',['TAX_RETURN'],['BUSINESS']);
+        const us = p.country === 'US';
+        if (!['INDIVIDUAL','SOLE_PROPRIETOR'].includes(p.entity)) add('BUSINESS','business',us?'Articles of incorporation or organization':'Business registration certificate',us?['FORMATION_DOCUMENT','REGISTRATION']:['REGISTRATION'],['BUSINESS']);
+        add('TAX','business',us?'IRS EIN confirmation letter (CP 575 or 147C)':'Tax registration document',us?['EIN_LETTER','TAX_RETURN']:['TAX_RETURN'],['BUSINESS']);
         add('ADDRESS','business','Business address proof',['UTILITY_BILL','BANK_STATEMENT','GOVERNMENT_ADDRESS'],['ADDRESS']);
-        add('BANK','business','Bank account proof',['BANK_STATEMENT','CANCELLED_CHEQUE'],['BANK']);
+        add('BANK','business','Bank account proof',us?['BANK_STATEMENT','VOIDED_CHECK']:['BANK_STATEMENT','CANCELLED_CHEQUE'],['BANK']);
         for (const person of p.people) {
             const accepted=countryConfig(person.residenceCountry??p.country).identityTypes;
             add('IDENTITY',person.id,(person.name||'Person')+' — identity',accepted.includes(person.identityType)?[person.identityType]:accepted,['IDENTITY','SANCTIONS','DOCUMENT_AUTHENTICITY']);
@@ -102,6 +103,8 @@ export function issues(p: Profile, submission = false): Issue[] {
         });
         const value = p.taxIdentifiers?.[p.country] ?? '';
         if (value && !countryTax(p.country).pattern.test(value)) out.push({path:'taxIdentifiers.' + p.country,message:'Enter a valid ' + countryTax(p.country).label + '. Format is not verification.'});
+        // US: everything a US application needs, listed on Review. Still draft only (no approved US policy or provider).
+        if (submission && p.country === 'US') for (const i of usIssues(p, true)) if (!out.some(o => o.path === i.path)) out.push(i);
         if (submission) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
         return out;
     }
@@ -204,6 +207,77 @@ export function issues(p: Profile, submission = false): Issue[] {
         need(p.sourceOfFunds, 'sourceOfFunds', 'Explain the source of funds.');
     return out;
 }
+const US_ZIP = /^\d{5}(-\d{4})?$/;
+const US_PHONE = /^\+1[2-9]\d{9}$/;
+/**
+ * United States collection checks, TEST only. Formats always; with `required`
+ * also the fields a US application needs (EIN, state, ZIP, SSN last 4 or ID,
+ * 25% owners and a controller, ABA routing and account type). Format is not
+ * verification, and none of this enables US submission (see supportsVerification).
+ */
+export function usIssues(p: Profile, required: boolean): Issue[] {
+    const out: Issue[] = [];
+    const states = subdivisions.US ?? [];
+    const need = (v: unknown, path: string, message: string) => { if (required && (!v || typeof v === 'string' && !v.trim())) out.push({ path, message }); };
+    const phone = (v: string | undefined, path: string) => { if (v && !US_PHONE.test(v)) out.push({ path, message: 'Enter a US phone number with +1, for example +12015550123.' }); };
+    const addr = (a: Profile['address'] | null | undefined, prefix: string, mandatory: boolean) => {
+        if (!a) return;
+        if (mandatory) for (const k of ['line1', 'city', 'region', 'postal'] as const) need(a[k], prefix + '.' + k, 'Complete this address field.');
+        if (a.postal && !US_ZIP.test(a.postal)) out.push({ path: prefix + '.postal', message: 'Enter a 5-digit ZIP code, for example 94103 or 94103-1234.' });
+        if (a.region && !states.includes(a.region)) out.push({ path: prefix + '.region', message: 'Choose a US state.' });
+    };
+    const individual = ['INDIVIDUAL', 'SOLE_PROPRIETOR'].includes(p.entity);
+    const ein = p.taxIdentifiers?.US ?? '';
+    const reps = p.people.filter(x => x.roles.includes('REPRESENTATIVE'));
+    need(p.legalName, 'legalName', 'Enter the legal business name shown on your IRS documents.');
+    if (!individual) {
+        need(ein, 'taxIdentifiers.US', 'Enter the business EIN.');
+        need(p.stateOfFormation, 'stateOfFormation', 'Choose the state where the business was incorporated or organized.');
+    } else if (required && !ein && !p.people.some(x => x.roles.includes('OWNER') && x.identityMethod === 'SSN_LAST4' && /^\d{4}$/.test(x.ssnLast4 ?? ''))) {
+        out.push({ path: 'taxIdentifiers.US', message: 'Enter an EIN, or give the owner’s last 4 SSN digits in Account representative.' });
+    }
+    if (p.stateOfFormation && !states.includes(p.stateOfFormation)) out.push({ path: 'stateOfFormation', message: 'Choose a US state.' });
+    addr(p.address, 'address', true);
+    addr(p.operatingAddress, 'operatingAddress', true);
+    addr(p.support.address, 'support.address', false);
+    need(p.phone, 'phone', 'Enter the business phone number.');
+    phone(p.phone, 'phone');
+    phone(p.support.phone, 'support.phone');
+    need(p.category, 'category', 'Choose a business category.');
+    need(p.description, 'description', 'Describe what you sell.');
+    if (required && reps.length !== 1) out.push({ path: 'people', message: 'Identify exactly one account representative.' });
+    p.people.forEach((x, i) => {
+        const at = 'people.' + i, resident = (x.residenceCountry ?? p.country) === 'US';
+        need(x.name, at + '.name', 'Enter the person’s legal name.');
+        if (resident) addr(x.address, at + '.address', true);
+        if ((x.phoneCountry ?? x.residenceCountry ?? p.country) === 'US') phone(x.phone, at + '.phone');
+        if (x.roles.includes('REPRESENTATIVE')) {
+            need(x.email, at + '.email', 'Enter the representative’s email.');
+            need(x.phone, at + '.phone', 'Enter the representative’s phone.');
+            need(x.dob, at + '.dob', 'Enter the representative’s date of birth.');
+            const adult = /^\d{4}-\d{2}-\d{2}$/.test(x.dob) ? String(Number(x.dob.slice(0, 4)) + 18) + x.dob.slice(4) : '';
+            if (adult && adult > new Date().toISOString().slice(0, 10))
+                out.push({ path: at + '.dob', message: 'The representative must be at least 18 years old.' });
+        }
+        if (x.identityMethod !== 'SSN_LAST4') need(x.identityReference, at + '.identityReference', 'Enter a government ID number, or use the last 4 SSN digits.');
+    });
+    if (p.people.reduce((n, x) => n + x.ownership, 0) > 100) out.push({ path: 'people', message: 'Total ownership cannot exceed 100%.' });
+    if (required && individual && p.people.filter(x => x.roles.includes('OWNER') && x.ownership === 100).length !== 1)
+        out.push({ path: 'people', message: 'Identify the owner with 100% ownership.' });
+    if (required && !individual && !p.people.some(x => x.roles.includes('CONTROLLER')))
+        out.push({ path: 'people', message: 'Add at least one person with significant control, for example the CEO, and mark them as controller.' });
+    need(p.support.email, 'support.email', 'Enter customer support email.');
+    need(p.bank.holder, 'bank.holder', 'Enter the bank account holder.');
+    need(p.bank.account, 'bank.account', 'Enter the bank account number.');
+    need(p.bank.aba, 'bank.aba', 'Enter the 9-digit ABA routing number.');
+    need(p.bank.accountType, 'bank.accountType', 'Choose checking or savings.');
+    if (p.bank.account && !/^\d{4,17}$/.test(p.bank.account)) out.push({ path: 'bank.account', message: 'Use 4–17 account digits.' });
+    need(p.descriptor, 'descriptor', 'Add a recognisable statement descriptor.');
+    if (p.descriptor && !/^[A-Za-z][A-Za-z0-9 .-]{4,21}$/.test(p.descriptor)) out.push({ path: 'descriptor', message: 'Use 5–22 Latin letters, digits, spaces, dots or hyphens.' });
+    if (required && !p.capabilities.length) out.push({ path: 'capabilities', message: 'Choose a payment option.' });
+    if (required && (p.pep === null || p.complexOwnership === null)) out.push({ path: 'declarations', message: 'Complete the ownership and political exposure declarations.' });
+    return out;
+}
 export function reusable(p: Profile, from: Requirement, to: Requirement) {
     if (from.key === to.key || from.key.startsWith('BUSINESS_SECOND') || to.key.startsWith('BUSINESS_SECOND'))
         return false;
@@ -211,7 +285,7 @@ export function reusable(p: Profile, from: Requirement, to: Requirement) {
         const value = (s: string) => s === 'business' ? p.pan : p.people.find(x => x.id === s)?.pan;
         return Boolean(value(from.subject) && value(from.subject) === value(to.subject));
     }
-    return from.subject === to.subject && from.key.startsWith('IDENTITY:') && to.key.startsWith('ADDRESS:') && ['PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID'].includes(p.people.find(x => x.id === from.subject)?.identityType ?? '');
+    return from.subject === to.subject && from.key.startsWith('IDENTITY:') && to.key.startsWith('ADDRESS:') && ['PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID', 'STATE_ID'].includes(p.people.find(x => x.id === from.subject)?.identityType ?? '');
 }
 
 /** Versioned sandbox journey. Legacy step names remain readable, but extras are not required. */
@@ -219,7 +293,9 @@ export const onboardingSteps = ['businessType', 'businessStructure', 'tax', 'bus
 export const countryPolicies = countries.map(country => ({ ...country, draftAvailable: true, available: country.code === 'IN', collection: countryConfig(country.code).collection, collectionVersion: countryConfig(country.code).version, provider: countryConfig(country.code).provider, policy: country.code === 'IN' ? POLICY : null }));
 export function issuesForStep(p: Profile, step: string): Issue[] {
     const all = issues(p, supportsVerification(p)); // Unsupported jurisdictions can navigate and save drafts only.
-    const prefixes: Record<string, string[]> = { businessType: ['country','entity'], businessStructure: ['entity'], tax: ['pan','gstin','legalName','registration','taxIdentifiers'], business: ['address','operatingAddress','phone','website'], owners: ['people','beneficiaryClass'], representative: ['people'], products: ['category','description','capabilities','declarations','sourceOfFunds'], bank: ['bank'], public: ['support'], descriptor: ['descriptor','shortDescriptor'] };
+    // US drafts: show format mistakes (ZIP, state, +1 phone, account digits) on each step; required fields wait for Review.
+    if (p.country === 'US' && !supportsVerification(p)) for (const i of usIssues(p, false)) if (!all.some(o => o.path === i.path)) all.push(i);
+    const prefixes: Record<string, string[]> = { businessType: ['country','entity'], businessStructure: ['entity'], tax: ['pan','gstin','legalName','registration','taxIdentifiers','stateOfFormation'], business: ['address','operatingAddress','phone','website'], owners: ['people','beneficiaryClass'], representative: ['people'], products: ['category','description','capabilities','declarations','sourceOfFunds'], bank: ['bank'], public: ['support'], descriptor: ['descriptor','shortDescriptor'] };
     return all.filter(i => {
         if (!((prefixes[step] ?? []).some(prefix => i.path === prefix || i.path.startsWith(prefix + '.')))) return false;
         if (step === 'representative') { const match = /^people\.(\d+)\./.exec(i.path); return match ? Boolean(p.people[Number(match[1])]?.roles.includes('REPRESENTATIVE')) : i.message.includes('representative'); }

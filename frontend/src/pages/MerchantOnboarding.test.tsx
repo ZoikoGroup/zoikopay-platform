@@ -192,6 +192,20 @@ it.each([['US','ABA routing number'],['GB','Sort Code'],['CA','Institution numbe
  expect(app.profile.bank.routingCountry).toBe(country);
 });
 
+it('collects US details: state of incorporation, account type, state dropdown and ZIP code',async()=>{
+ app.profile.country='US';app.profile.entity='COMPANY';await open('tax');
+ fireEvent.change(screen.getByLabelText('State of incorporation or organization (Optional)'),{target:{value:'Delaware'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile.stateOfFormation).toBe('Delaware'));
+ cleanup();await open('bank');
+ fireEvent.change(screen.getByLabelText('Account type *'),{target:{value:'CHECKING'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile.bank.accountType).toBe('CHECKING'));
+ cleanup();await open('business');
+ expect(screen.getByLabelText('ZIP code *')).toBeVisible();
+ expect(within(screen.getByLabelText('State *')).getByRole('option',{name:'Texas'})).toBeInTheDocument();
+});
+
 it('updates owner identity choices from their residence country without deleting saved identity data',async()=>{
  app.profile.country='GB';await open('owners');
  fireEvent.click(screen.getByText('Required owner details'));
