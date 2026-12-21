@@ -5,6 +5,7 @@ import { ErrorState, SourceBadge, TableSkeleton } from "../components/States";
 import { useApi } from "../hooks/useApi";
 import { useSession } from "../hooks/useSession";
 import { webhooks, type WebhookContext } from "./api";
+import { EndpointPage } from "./EndpointPage";
 import { EndpointsList } from "./EndpointsList";
 import "./webhooks.css";
 
@@ -63,7 +64,9 @@ export function WebhooksArea() {
       </div>
       {!merchant
         ? <div className="card"><div className="state" role="status"><h3>No merchant to show</h3><p>Your role does not cover a merchant with webhooks.</p></div></div>
-        : <EndpointsList key={merchant} merchant={merchant} canManage={c.can_manage} simulated={c.simulated} />}
+        : params.get("endpoint")
+          ? <EndpointPage key={`${merchant} ${params.get("endpoint")}`} merchant={merchant} id={params.get("endpoint") ?? ""} canManage={c.can_manage} simulated={c.simulated} />
+          : <EndpointsList key={merchant} merchant={merchant} canManage={c.can_manage} simulated={c.simulated} />}
     </>
   );
 }

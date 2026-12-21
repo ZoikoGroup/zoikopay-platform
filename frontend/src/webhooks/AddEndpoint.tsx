@@ -5,9 +5,10 @@ import { ErrorState } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { useApi } from "../hooks/useApi";
 import { useDebounced } from "../hooks/ui";
-import { ApiError } from "../services/http";
+import type { ApiError } from "../services/http";
 import { newKey, webhooks, type Delivery, type Endpoint, type EndpointCreated } from "./api";
 import { EventPicker } from "./EventPicker";
+import { asApiError } from "./shared";
 import { attemptWords, endpointWords } from "./words";
 
 const STEPS = ["Where", "What", "Confirm and verify"] as const;
@@ -16,10 +17,6 @@ type Check = { state: "idle" | "checking" } | { state: "allowed"; host: string }
 
 /** The rules a webhook URL must meet, in words (04-07 §8; Q45 45.7). */
 export const URL_RULES = ["https:// only, on port 443", "no user name or password in the address", "a public host name, not an IP address or an internal name"];
-
-function asApiError(e: unknown): ApiError {
-  return e instanceof ApiError ? e : new ApiError(0, "UNKNOWN", "Unexpected error");
-}
 
 /** Shows a new signing secret once. It is gone from the page once the merchant says it is stored. */
 export function SecretOnce({ secret, onStored, label = "Signing secret" }: { secret: string; onStored: () => void; label?: string }) {

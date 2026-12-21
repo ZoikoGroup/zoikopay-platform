@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Card } from "../components/Card";
 import { EmptyState, ErrorState, TableSkeleton } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
@@ -39,6 +40,8 @@ function Health({ merchant, endpoint }: { merchant: string; endpoint: Endpoint }
 /** Developers → Webhooks: the merchant's endpoints, by host only (the full URL is never shown or returned). */
 export function EndpointsList({ merchant, canManage, simulated }: { merchant: string; canManage: boolean; simulated: boolean }) {
   const res = useApi((s) => webhooks.endpoints(merchant, s), `wh-endpoints ${merchant}`);
+  const [, setParams] = useSearchParams();
+  const open = (id: string) => setParams((p) => { p.set("endpoint", id); p.delete("tab"); return p; });
   const [adding, setAdding] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   const all = res.data?.data ?? [];
@@ -77,7 +80,7 @@ export function EndpointsList({ merchant, canManage, simulated }: { merchant: st
                     return (
                       <tr key={e.id}>
                         <td>
-                          <div className="wh-host mono">{e.url_host}</div>
+                          <button className="wh-host mono wh-open" onClick={() => open(e.id)}>{e.url_host}</button>
                           {e.description && <div className="subtle">{e.description}</div>}
                         </td>
                         <td><StatusBadge status={w.key} label={w.label} /></td>
