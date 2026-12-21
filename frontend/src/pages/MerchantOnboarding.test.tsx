@@ -226,6 +226,21 @@ it('collects UK details: Ltd/PLC/LLP cards, CRN and VAT, postcode and county, PS
  await waitFor(()=>expect(app.profile.pscConfirmed).toBe(true));
 });
 
+it('India: state dropdown, CIN label, Udyam number and a TEST bank name from the IFSC',async()=>{
+ app.profile.entity='COMPANY';await open('business');
+ expect(within(screen.getByLabelText('State or union territory *')).getByRole('option',{name:'Telangana'})).toBeInTheDocument();
+ cleanup();await open('tax');
+ expect(screen.getByLabelText('Corporate Identification Number (CIN) *')).toBeVisible();
+ fireEvent.change(screen.getByLabelText('Udyam registration number (Optional)'),{target:{value:'UDYAM-MH-12-1234567'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile.udyam).toBe('UDYAM-MH-12-1234567'));
+ cleanup();await open('bank');
+ fireEvent.change(screen.getByLabelText('IFSC *'),{target:{value:'HDFC0001234'}});
+ expect(screen.getByText('HDFC Bank')).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'Use this bank name'}));
+ expect(screen.getByLabelText('Bank name (Optional)')).toHaveValue('HDFC Bank');
+});
+
 it('updates owner identity choices from their residence country without deleting saved identity data',async()=>{
  app.profile.country='GB';await open('owners');
  fireEvent.click(screen.getByText('Required owner details'));
