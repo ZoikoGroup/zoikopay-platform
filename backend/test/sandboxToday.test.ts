@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerTestMerchant } from "../src/database/fixtures.js";
 import { midnight, safeTimeZone } from "../src/services/sandboxToday.js";
 import { makeTestApp } from "./helpers.js";
@@ -13,8 +13,14 @@ import { LOCAL_USERS } from "./memberships.js";
 const OWNER = LOCAL_USERS.find((u) => u.username === "merchant.owner")!.sub;
 let n = 0;
 
+// The session store checks cookie expiry against the real clock, so the system
+// clock follows the test clock (Date only; timers stay real). Without this the
+// fixed December 2026 dates expire once that day has passed.
+afterEach(() => { vi.useRealTimers(); });
+
 function setup(start: string) {
   let clock = Date.parse(start);
+  vi.useFakeTimers({ toFake: ["Date"], now: clock });
   const t = makeTestApp({ now: () => clock });
   n += 1;
   const sandbox = { tenantId: `ten_today_${n}`, merchantId: `mer_today_${n}`, environment: "TEST" as const, businessName: `Today ${n}`,
@@ -33,7 +39,7 @@ function setup(start: string) {
     expect(paid.status).toBe(200);
   };
   const today = async (tz = "Europe/London") => request(t.app).get(`/api/v1/sandbox/today?tz=${encodeURIComponent(tz)}`).set("Cookie", cookie());
-  return { t, pay, today, merchant, setClock: (iso: string) => { clock = Date.parse(iso); } };
+  return { t, pay, today, merchant, setClock: (iso: string) => { clock = Date.parse(iso); vi.setSystemTime(clock); } };
 }
 
 describe("Today on the TEST sandbox dashboard", () => {
