@@ -17,6 +17,7 @@ import { AccessPage } from "./AccessPage";
 import { ExceptionalPage } from "./ExceptionalPage";
 import type { NavItem } from "../navigation/navConfig";
 import { SCREENS } from "../navigation/screens";
+import { WebhooksArea } from "../webhooks/WebhooksArea";
 
 function PaymentExplorer() {
   const [params, setParams] = useSearchParams();
@@ -52,6 +53,7 @@ export function AreaPage({ item }: { item: NavItem }) {
   if (item.key === "exceptional") return <ExceptionalPage />;
 
   if (item.key === "settings") return <WorkspaceSettings />;
+  if (item.key === "developers" && params.get("view")?.startsWith("webhook-")) return <WebhooksArea />;
   if (item.key === "developers" && params.get("view") === "webhooks") return <><PageHead title="Webhooks" description="Review the endpoint and delivery records available to your role." /><ScreenView screenId="ZP-BRW-013" initialQuery="Webhook endpoint" /></>;
   if (item.key === "developers" && params.get("view") === "toks") return <><PageHead title="TOKs" description="Integration workspace" /><Card title="TOKs is not connected"><p>This workspace has no configured TOKs integration. No external action is performed from this page.</p><Link className="dash-card-link" to="/developers" style={{ marginTop: 16 }}>Open API & Developer</Link></Card></>;
   if (item.key === "operations") return <OperationsWorkspace />;

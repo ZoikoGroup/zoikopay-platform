@@ -1,0 +1,69 @@
+import { FlaskConical } from "lucide-react";
+import { useSearchParams } from "react-router";
+import { PageHead } from "../components/Card";
+import { ErrorState, SourceBadge, TableSkeleton } from "../components/States";
+import { useApi } from "../hooks/useApi";
+import { useSession } from "../hooks/useSession";
+import { webhooks, type WebhookContext } from "./api";
+import { EndpointsList } from "./EndpointsList";
+import "./webhooks.css";
+
+/** The merchant whose webhooks are shown: the link's, else the header selection, else the first one the caller may see. */
+function pickMerchant(ctx: WebhookContext, fromLink: string | null, selected: string): string | undefined {
+  const ids = ctx.merchants.map((m) => m.id);
+  if (fromLink && ids.includes(fromLink)) return fromLink;
+  if (ids.includes(selected)) return selected;
+  return ids[0];
+}
+
+/**
+ * Developers → Webhooks (OPEN_QUESTIONS Q45 phase 3), reached at
+ * /developers?view=webhook-endpoints. TEST fixtures until ADR 0009: nothing is
+ * sent. The Developer Hub webhook screen (/developers?view=webhooks) and its
+ * console sender keep working until then.
+ */
+export function WebhooksArea() {
+  const [params, setParams] = useSearchParams();
+  const { selection } = useSession();
+  const ctx = useApi((s) => webhooks.context(s), "webhooks-context");
+  const set = (changes: Record<string, string | undefined>) => setParams((p) => {
+    for (const [k, v] of Object.entries(changes)) { if (v) p.set(k, v); else p.delete(k); }
+    return p;
+  });
+
+  const head = (
+    <PageHead title="Webhooks" screen={<SourceBadge source={ctx.meta?.source} />}
+      description="Send signed events about your payments to your own servers. Add an endpoint, choose its events, verify it, and follow every delivery." />
+  );
+  if (ctx.error) return <>{head}<div className="card"><ErrorState error={ctx.error} onRetry={ctx.refetch} /></div></>;
+  if (!ctx.data) return <>{head}<div className="card"><TableSkeleton rows={4} /></div></>;
+
+  const c = ctx.data;
+  const merchant = pickMerchant(c, params.get("merchant"), selection.merchantId);
+  return (
+    <>
+      {head}
+      {c.simulated && (
+        <div className="banner" data-tone="dashed" role="note">
+          <FlaskConical size={16} aria-hidden="true" />
+          <span><strong>TEST fixtures.</strong> Nothing is sent to your servers yet: test events, secret checks and resends are simulated.
+            The real deliveries start when the console reaches Zoiko Pay&apos;s webhook API.</span>
+        </div>
+      )}
+      <div className="wh-bar">
+        {c.merchants.length > 1 && (
+          <label className="field wh-merchant">
+            <span className="label">Merchant</span>
+            <select className="input" value={merchant} onChange={(e) => set({ merchant: e.target.value, endpoint: undefined, tab: undefined })}>
+              {c.merchants.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+            </select>
+          </label>
+        )}
+        {!c.can_manage && <p className="muted wh-viewonly">View only: a developer or the account owner can add and change endpoints.</p>}
+      </div>
+      {!merchant
+        ? <div className="card"><div className="state" role="status"><h3>No merchant to show</h3><p>Your role does not cover a merchant with webhooks.</p></div></div>
+        : <EndpointsList key={merchant} merchant={merchant} canManage={c.can_manage} simulated={c.simulated} />}
+    </>
+  );
+}
