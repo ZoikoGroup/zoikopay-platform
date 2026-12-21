@@ -33,7 +33,10 @@
 .wh-count { margin: 0; font-size: var(--fs-sm); }
 .wh-group { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--s-2) var(--s-3) var(--s-3); margin: 0; min-width: 0; }
 .wh-group legend { padding: 0 var(--s-1); font-weight: 600; }
+.wh-group legend { display: flex; align-items: baseline; gap: var(--s-3); flex-wrap: wrap; }
 .wh-group legend .row { gap: var(--s-2); }
+.wh-group-count { font-weight: 400; font-size: var(--fs-sm); }
+.wh-count-row { justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
 .wh-event { padding: var(--s-2) 0; border-top: 1px solid var(--line-faint); }
 .wh-event:first-of-type { border-top: 0; }
 .wh-event .row { gap: var(--s-2); }

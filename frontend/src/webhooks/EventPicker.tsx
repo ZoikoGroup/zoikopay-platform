@@ -20,16 +20,22 @@ export function groupsOf(types: EventType[]): [string, EventType[]][] {
 /**
  * The searchable event catalogue, grouped by object. Each event says what it
  * means and what it does not; events not available yet are greyed out with the
- * reason. Choosing a group picks today's available events only: a new event
- * type is never added to an endpoint silently.
+ * reason. Choosing a group picks today's available events only, among those
+ * shown: a new event type is never added to an endpoint silently. A group's box
+ * is half-ticked when some of its shown events are chosen, and each group says
+ * how many of its available events are chosen. "Show chosen only" narrows the
+ * list to what the endpoint gets (handy when editing one).
  */
 export function EventPicker({ types, selected, onChange }: { types: EventType[]; selected: string[]; onChange: (next: string[]) => void }) {
   const id = useId();
   const [query, setQuery] = useState("");
+  const [chosenOnly, setChosenOnly] = useState(false);
   const [focus, setFocus] = useState<string | undefined>(selected[0] ?? types.find((t) => t.available)?.name);
   const q = query.trim().toLowerCase();
-  const shown = useMemo(() => types.filter((t) => !q || t.name.includes(q) || t.meaning.toLowerCase().includes(q) || t.group.toLowerCase().includes(q)), [types, q]);
   const has = (name: string) => selected.includes(name);
+  const shown = useMemo(() => types.filter((t) => (!q || t.name.includes(q) || t.meaning.toLowerCase().includes(q) || t.group.toLowerCase().includes(q))
+    && (!chosenOnly || selected.includes(t.name))), [types, q, chosenOnly, selected]);
+  const groupTotals = useMemo(() => new Map(groupsOf(types).map(([g, list]) => [g, list.filter((t) => t.available).map((t) => t.name)])), [types]);
   const toggle = (name: string, on: boolean) => {
     onChange(on ? [...selected.filter((n) => n !== name), name] : selected.filter((n) => n !== name));
     if (on) setFocus(name);
@@ -45,19 +51,28 @@ export function EventPicker({ types, selected, onChange }: { types: EventType[];
             <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="payment_intent, capture, unknown…" />
           </span>
         </label>
-        <p className="subtle wh-count" aria-live="polite">{selected.length === 0 ? "No events chosen: only test events will be sent." : `${selected.length} chosen`}</p>
+        <div className="row wh-count-row">
+          <p className="subtle wh-count" aria-live="polite">{selected.length === 0 ? "No events chosen: only test events will be sent." : `${selected.length} chosen`}</p>
+          <label className="row wh-toggle">
+            <input type="checkbox" checked={chosenOnly} disabled={!selected.length && !chosenOnly} onChange={(e) => setChosenOnly(e.target.checked)} /> Show chosen only
+          </label>
+        </div>
         {groupsOf(shown).map(([group, list]) => {
           const available = list.filter((t) => t.available).map((t) => t.name);
-          const all = available.length > 0 && available.every(has);
+          const chosen = available.filter(has).length;
+          const all = available.length > 0 && chosen === available.length;
+          const inGroup = groupTotals.get(group) ?? [];
+          const chosenInGroup = inGroup.filter(has).length;
           return (
             <fieldset key={group} className="wh-group">
               <legend>
                 <label className="row">
                   <input type="checkbox" checked={all} disabled={!available.length}
+                    ref={(el) => { if (el) el.indeterminate = chosen > 0 && !all; }}
                     onChange={(e) => onChange(e.target.checked ? [...new Set([...selected, ...available])] : selected.filter((n) => !available.includes(n)))} />
                   <span>{group}</span>
-                  <span className="subtle">{available.length ? `all ${available.length} available` : "none available yet"}</span>
                 </label>
+                <span className="subtle wh-group-count">{inGroup.length ? `${chosenInGroup} of ${inGroup.length} chosen` : "none available yet"}</span>
               </legend>
               {list.map((t) => (
                 <div key={t.name} className="wh-event" data-available={t.available} onMouseEnter={() => setFocus(t.name)}>
@@ -74,7 +89,7 @@ export function EventPicker({ types, selected, onChange }: { types: EventType[];
             </fieldset>
           );
         })}
-        {!shown.length && <p className="muted">No event matches “{query}”.</p>}
+        {!shown.length && <p className="muted">{q ? <>No event matches “{query}”{chosenOnly && " among the chosen ones"}.</> : "No events chosen yet."}</p>}
       </div>
       <aside className="wh-sample" aria-label="Sample payload">
         <div className="eyebrow">Sample payload</div>
