@@ -317,6 +317,7 @@ func (s *Service) transition(ctx context.Context, ref EndpointRef, ev domain.End
 		if ep, err = q.GetEndpoint(ctx, ep.EndpointID); err != nil {
 			return err
 		}
+		produced(ctx, ep.PublicID)
 		out, err = s.view(ctx, q, ep)
 		return err
 	})
@@ -358,7 +359,7 @@ func (s *Service) inEndpoint(ctx context.Context, ref EndpointRef, fn func(*stor
 	if _, err := ids.Parse(ids.WebhookEndpoint, ref.EndpointID); err != nil {
 		return fmt.Errorf("%w: endpoint: %w", ErrInvalidInput, err)
 	}
-	err := db.InTenantTx(ctx, s.pool, ref.Scope, func(tx pgx.Tx) error {
+	err := s.tenantTx(ctx, ref.Scope, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		ep, err := q.GetEndpointByPublicID(ctx, store.GetEndpointByPublicIDParams{
 			PublicID: ref.EndpointID, MerchantID: ref.MerchantID, Environment: ref.Scope.Environment,

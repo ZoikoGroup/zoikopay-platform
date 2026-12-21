@@ -1497,10 +1497,11 @@ components:
     WebhookSigningSecretIssued:
       type: object
       additionalProperties: false
-      required: [id, object, endpoint_id, state, secret]
+      required: [id, object, endpoint_id, state]
       description: >-
-        A new signing secret. The value is returned once, here; Zoiko Pay stores
-        it encrypted and never shows it again (Q45 45.12).
+        A new signing secret. The value is returned once, in the first response;
+        an idempotent replay leaves it out. Zoiko Pay stores it encrypted and
+        never shows it again (Q45 45.12).
       properties:
         id: {type: string, pattern: '^kid_[0-9a-f]{32}$'}
         object: {type: string, enum: [webhook_signing_secret]}

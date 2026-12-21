@@ -797,12 +797,12 @@ type WebhookSigningSecret struct {
 // WebhookSigningSecretObject defines model for WebhookSigningSecret.Object.
 type WebhookSigningSecretObject string
 
-// WebhookSigningSecretIssued A new signing secret. The value is returned once, here; Zoiko Pay stores it encrypted and never shows it again (Q45 45.12).
+// WebhookSigningSecretIssued A new signing secret. The value is returned once, in the first response; an idempotent replay leaves it out. Zoiko Pay stores it encrypted and never shows it again (Q45 45.12).
 type WebhookSigningSecretIssued struct {
 	EndpointId string                           `json:"endpoint_id"`
 	Id         string                           `json:"id"`
 	Object     WebhookSigningSecretIssuedObject `json:"object"`
-	Secret     string                           `json:"secret"`
+	Secret     *string                          `json:"secret,omitempty"`
 	State      WebhookSigningSecretIssuedState  `json:"state"`
 }
 

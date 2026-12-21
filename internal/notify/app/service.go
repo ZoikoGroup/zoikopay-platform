@@ -78,6 +78,8 @@ type NewEndpoint struct {
 	Scope      db.Tenant
 	MerchantID string
 	URL        string
+	// Description is optional, at most MaxDescription characters.
+	Description string
 	// Events are the public event types to listen to (catalog names; only
 	// available entries). None: the endpoint receives test events only.
 	Events []string
@@ -103,6 +105,10 @@ func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEn
 		return CreatedEndpoint{}, fmt.Errorf("%w: merchant: %w", ErrInvalidInput, err)
 	}
 	events, err := checkEvents(in.Events)
+	if err != nil {
+		return CreatedEndpoint{}, err
+	}
+	description, err := checkDescription(in.Description)
 	if err != nil {
 		return CreatedEndpoint{}, err
 	}
@@ -140,7 +146,7 @@ func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEn
 	urlDigest := sha256.Sum256([]byte(target.URL))
 
 	endpointID, keyID := s.ids.NewInternal(), s.ids.NewInternal()
-	err = db.InTenantTx(ctx, s.pool, in.Scope, func(tx pgx.Tx) error {
+	err = s.tenantTx(ctx, in.Scope, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		_, err := q.FindEndpointByURL(ctx, store.FindEndpointByURLParams{
 			TenantID: in.Scope.TenantID, MerchantID: in.MerchantID, Environment: in.Scope.Environment,
@@ -157,6 +163,7 @@ func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEn
 			MerchantID: in.MerchantID, CellID: in.Scope.CellID, LegalEntityID: in.Scope.LegalEntityID,
 			UrlCiphertext: sealedURL, UrlKekID: s.sealer.KEKID(), UrlHost: out.Host,
 			UrlSha256: hex.EncodeToString(urlDigest[:]), LocalTest: target.Local, ApiVersion: s.cfg.APIVersion, Now: now,
+			Description: description,
 		}); err != nil {
 			return err
 		}
@@ -166,11 +173,13 @@ func (s *Service) CreateEndpoint(ctx context.Context, in NewEndpoint) (CreatedEn
 		}); err != nil {
 			return err
 		}
+		produced(ctx, out.EndpointID)
 		return setSubscriptions(ctx, q, store.NotifyWebhookEndpoint{EndpointID: endpointID, TenantID: in.Scope.TenantID}, events, now)
 	})
 	if err != nil {
-		if errors.Is(err, ErrDuplicateURL) {
-			return CreatedEndpoint{}, ErrDuplicateURL
+		var rp *Replayed
+		if errors.Is(err, ErrDuplicateURL) || errors.As(err, &rp) || errors.Is(err, ErrInProgress) || errors.Is(err, ErrKeyReuse) {
+			return CreatedEndpoint{}, err
 		}
 		return CreatedEndpoint{}, fmt.Errorf("create endpoint: %w", err)
 	}
@@ -186,12 +195,13 @@ type TestEvent struct {
 // SendTestEvent queues a simulated webhook_endpoint.test event to one
 // endpoint (D10). An acknowledged test verifies the endpoint (D7).
 func (s *Service) SendTestEvent(ctx context.Context, scope db.Tenant, merchantID, endpointID string) (TestEvent, error) {
-	return s.queueTest(ctx, scope, merchantID, endpointID, false)
+	return s.queueTest(ctx, scope, merchantID, endpointID, false, "")
 }
 
 // queueTest queues a test event to one endpoint. A roll test is signed with
-// the endpoint's NEXT key (45.3); ErrNoRoll if there is none.
-func (s *Service) queueTest(ctx context.Context, scope db.Tenant, merchantID, endpointID string, roll bool) (TestEvent, error) {
+// the endpoint's NEXT key (45.3); ErrNoRoll if there is none, or if rollKey
+// is set and the NEXT key is another.
+func (s *Service) queueTest(ctx context.Context, scope db.Tenant, merchantID, endpointID string, roll bool, rollKey string) (TestEvent, error) {
 	if _, err := ids.Parse(ids.WebhookEndpoint, endpointID); err != nil {
 		return TestEvent{}, fmt.Errorf("%w: endpoint: %w", ErrInvalidInput, err)
 	}
@@ -202,7 +212,7 @@ func (s *Service) queueTest(ctx context.Context, scope db.Tenant, merchantID, en
 		return TestEvent{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	eventID, deliveryID := s.ids.NewInternal(), s.ids.NewInternal()
-	err = db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
+	err = s.tenantTx(ctx, scope, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		ep, err := q.GetEndpointByPublicID(ctx, store.GetEndpointByPublicIDParams{
 			PublicID: endpointID, MerchantID: merchantID, Environment: scope.Environment,
@@ -226,7 +236,7 @@ func (s *Service) queueTest(ctx context.Context, scope db.Tenant, merchantID, en
 				return err
 			}
 			for i := range rows {
-				if rows[i].State == string(domain.KeyNext) {
+				if rows[i].State == string(domain.KeyNext) && (rollKey == "" || rows[i].PublicID == rollKey) {
 					signWith = &rows[i].KeyID
 				}
 			}
@@ -249,13 +259,15 @@ func (s *Service) queueTest(ctx context.Context, scope db.Tenant, merchantID, en
 		}); err != nil {
 			return err
 		}
+		produced(ctx, out.DeliveryID)
 		return q.InsertSchedule(ctx, store.InsertScheduleParams{
 			DeliveryID: deliveryID, Environment: scope.Environment, TenantID: scope.TenantID, CellID: scope.CellID,
 			LegalEntityID: scope.LegalEntityID, DueAtUtc: now,
 		})
 	})
 	if err != nil {
-		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEndpointState) || errors.Is(err, ErrNoRoll) {
+		var rp *Replayed
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEndpointState) || errors.Is(err, ErrNoRoll) || errors.As(err, &rp) {
 			return TestEvent{}, err
 		}
 		return TestEvent{}, fmt.Errorf("send test event: %w", err)

@@ -60,7 +60,7 @@ func (s *Service) ResendDelivery(ctx context.Context, scope db.Tenant, merchantI
 	}
 	now := s.now().UTC()
 	var out Resent
-	err := db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
+	err := s.tenantTx(ctx, scope, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		dl, err := q.GetDeliveryByPublicID(ctx, deliveryID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -78,6 +78,7 @@ func (s *Service) ResendDelivery(ctx context.Context, scope db.Tenant, merchantI
 		}
 		r, err := s.resend(ctx, q, scope, ep, dl, now)
 		out = r
+		produced(ctx, r.DeliveryID)
 		return err
 	})
 	if err != nil {
@@ -120,6 +121,7 @@ func (s *Service) ResendRange(ctx context.Context, ref EndpointRef, from, to tim
 				out.Queued = append(out.Queued, r)
 			}
 		}
+		produced(ctx, out.resource())
 		return nil
 	})
 	if err != nil {

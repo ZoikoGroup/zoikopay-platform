@@ -334,6 +334,63 @@ func (q *Queries) GetDeliveryByPublicID(ctx context.Context, publicID string) (N
 	return i, err
 }
 
+const getDeliveryDetail = `-- name: GetDeliveryDetail :one
+SELECT d.delivery_id, d.public_id, d.kind, d.status, d.attempts, d.last_class, d.next_due_at_utc, d.expires_at_utc,
+       d.created_at_utc, d.completed_at_utc, e.public_id AS event_public_id, e.event_type,
+       w.public_id AS endpoint_public_id, r.public_id AS resend_of_public_id
+FROM notify.webhook_deliveries d
+JOIN notify.webhook_endpoints w ON w.endpoint_id = d.endpoint_id
+JOIN notify.public_events e ON e.event_id = d.event_id
+LEFT JOIN notify.webhook_deliveries r ON r.delivery_id = d.resend_of
+WHERE d.public_id = $1 AND w.merchant_id = $2 AND w.environment = $3
+`
+
+type GetDeliveryDetailParams struct {
+	PublicID    string
+	MerchantID  string
+	Environment string
+}
+
+type GetDeliveryDetailRow struct {
+	DeliveryID       string
+	PublicID         string
+	Kind             string
+	Status           string
+	Attempts         int32
+	LastClass        *string
+	NextDueAtUtc     *time.Time
+	ExpiresAtUtc     time.Time
+	CreatedAtUtc     time.Time
+	CompletedAtUtc   *time.Time
+	EventPublicID    string
+	EventType        string
+	EndpointPublicID string
+	ResendOfPublicID *string
+}
+
+// One delivery of the merchant in this environment, by public ID.
+func (q *Queries) GetDeliveryDetail(ctx context.Context, arg GetDeliveryDetailParams) (GetDeliveryDetailRow, error) {
+	row := q.db.QueryRow(ctx, getDeliveryDetail, arg.PublicID, arg.MerchantID, arg.Environment)
+	var i GetDeliveryDetailRow
+	err := row.Scan(
+		&i.DeliveryID,
+		&i.PublicID,
+		&i.Kind,
+		&i.Status,
+		&i.Attempts,
+		&i.LastClass,
+		&i.NextDueAtUtc,
+		&i.ExpiresAtUtc,
+		&i.CreatedAtUtc,
+		&i.CompletedAtUtc,
+		&i.EventPublicID,
+		&i.EventType,
+		&i.EndpointPublicID,
+		&i.ResendOfPublicID,
+	)
+	return i, err
+}
+
 const getEndpoint = `-- name: GetEndpoint :one
 SELECT endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc, api_version, row_version, created_at_utc, updated_at_utc, revoked_at_utc, description, consecutive_failures, failing_since_utc FROM notify.webhook_endpoints WHERE endpoint_id = $1
 `
@@ -405,6 +462,51 @@ func (q *Queries) GetEndpointByPublicID(ctx context.Context, arg GetEndpointByPu
 		&i.Description,
 		&i.ConsecutiveFailures,
 		&i.FailingSinceUtc,
+	)
+	return i, err
+}
+
+const getEventByPublicID = `-- name: GetEventByPublicID :one
+SELECT e.public_id, e.event_type, e.schema_version, e.api_version, e.environment, e.simulated, e.payload,
+       e.occurred_at_utc, e.created_at_utc,
+       (SELECT count(*) FROM notify.webhook_deliveries d WHERE d.event_id = e.event_id)::integer AS delivery_count
+FROM notify.public_events e
+WHERE e.public_id = $1 AND e.merchant_id = $2 AND e.environment = $3
+`
+
+type GetEventByPublicIDParams struct {
+	PublicID    string
+	MerchantID  string
+	Environment string
+}
+
+type GetEventByPublicIDRow struct {
+	PublicID      string
+	EventType     string
+	SchemaVersion string
+	ApiVersion    string
+	Environment   string
+	Simulated     bool
+	Payload       []byte
+	OccurredAtUtc time.Time
+	CreatedAtUtc  time.Time
+	DeliveryCount int32
+}
+
+func (q *Queries) GetEventByPublicID(ctx context.Context, arg GetEventByPublicIDParams) (GetEventByPublicIDRow, error) {
+	row := q.db.QueryRow(ctx, getEventByPublicID, arg.PublicID, arg.MerchantID, arg.Environment)
+	var i GetEventByPublicIDRow
+	err := row.Scan(
+		&i.PublicID,
+		&i.EventType,
+		&i.SchemaVersion,
+		&i.ApiVersion,
+		&i.Environment,
+		&i.Simulated,
+		&i.Payload,
+		&i.OccurredAtUtc,
+		&i.CreatedAtUtc,
+		&i.DeliveryCount,
 	)
 	return i, err
 }
@@ -678,11 +780,11 @@ const insertEndpoint = `-- name: InsertEndpoint :exec
 INSERT INTO notify.webhook_endpoints (
     endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id,
     url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc,
-    api_version, row_version, created_at_utc, updated_at_utc)
+    api_version, row_version, created_at_utc, updated_at_utc, description)
 VALUES (
     $1, $2, $3, $4, $5, $6, $7,
     $8, $9, $10, $11, $12, 'PENDING_VERIFICATION', NULL,
-    $13, 1, $14, $14)
+    $13, 1, $14, $14, $15)
 `
 
 type InsertEndpointParams struct {
@@ -700,6 +802,7 @@ type InsertEndpointParams struct {
 	LocalTest     bool
 	ApiVersion    string
 	Now           time.Time
+	Description   *string
 }
 
 // BC-09 merchant webhook queries (sqlc). Run as zp_governance. Every query
@@ -721,6 +824,7 @@ func (q *Queries) InsertEndpoint(ctx context.Context, arg InsertEndpointParams) 
 		arg.LocalTest,
 		arg.ApiVersion,
 		arg.Now,
+		arg.Description,
 	)
 	return err
 }
@@ -914,6 +1018,59 @@ func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) (N
 	return i, err
 }
 
+const listAttemptViews = `-- name: ListAttemptViews :many
+SELECT a.public_id, a.attempt_number, k.public_id AS signing_key_public_id, a.signed_at_utc, a.started_at_utc,
+       a.finished_at_utc, a.outcome_class, a.http_status, a.transport_error, a.connected_ip
+FROM notify.webhook_attempts a
+LEFT JOIN notify.webhook_signing_keys k ON k.key_id = a.signing_key_id
+WHERE a.delivery_id = $1
+ORDER BY a.attempt_number
+`
+
+type ListAttemptViewsRow struct {
+	PublicID           string
+	AttemptNumber      int32
+	SigningKeyPublicID *string
+	SignedAtUtc        *time.Time
+	StartedAtUtc       time.Time
+	FinishedAtUtc      time.Time
+	OutcomeClass       string
+	HttpStatus         *int32
+	TransportError     *string
+	ConnectedIp        *string
+}
+
+func (q *Queries) ListAttemptViews(ctx context.Context, deliveryID string) ([]ListAttemptViewsRow, error) {
+	rows, err := q.db.Query(ctx, listAttemptViews, deliveryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAttemptViewsRow
+	for rows.Next() {
+		var i ListAttemptViewsRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.AttemptNumber,
+			&i.SigningKeyPublicID,
+			&i.SignedAtUtc,
+			&i.StartedAtUtc,
+			&i.FinishedAtUtc,
+			&i.OutcomeClass,
+			&i.HttpStatus,
+			&i.TransportError,
+			&i.ConnectedIp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAttempts = `-- name: ListAttempts :many
 SELECT attempt_id, public_id, delivery_id, tenant_id, attempt_number, fence_epoch, signing_key_id, signed_at_utc, started_at_utc, finished_at_utc, outcome_class, http_status, transport_error, response_sha256, connected_ip FROM notify.webhook_attempts WHERE delivery_id = $1 ORDER BY attempt_number
 `
@@ -943,6 +1100,75 @@ func (q *Queries) ListAttempts(ctx context.Context, deliveryID string) ([]Notify
 			&i.TransportError,
 			&i.ResponseSha256,
 			&i.ConnectedIp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeliveryPage = `-- name: ListDeliveryPage :many
+SELECT d.public_id, d.kind, d.status, d.attempts, d.last_class, d.next_due_at_utc, d.expires_at_utc,
+       d.created_at_utc, d.completed_at_utc, e.public_id AS event_public_id, e.event_type,
+       r.public_id AS resend_of_public_id
+FROM notify.webhook_deliveries d
+JOIN notify.public_events e ON e.event_id = d.event_id
+LEFT JOIN notify.webhook_deliveries r ON r.delivery_id = d.resend_of
+WHERE d.endpoint_id = $1
+  AND ($2::text IS NULL OR d.public_id < $2::text)
+ORDER BY d.public_id DESC
+LIMIT $3
+`
+
+type ListDeliveryPageParams struct {
+	EndpointID    string
+	StartingAfter *string
+	MaxRows       int32
+}
+
+type ListDeliveryPageRow struct {
+	PublicID         string
+	Kind             string
+	Status           string
+	Attempts         int32
+	LastClass        *string
+	NextDueAtUtc     *time.Time
+	ExpiresAtUtc     time.Time
+	CreatedAtUtc     time.Time
+	CompletedAtUtc   *time.Time
+	EventPublicID    string
+	EventType        string
+	ResendOfPublicID *string
+}
+
+// One page of an endpoint's deliveries, newest first (public IDs are
+// time-ordered UUIDv7), with each event's public ID and type.
+func (q *Queries) ListDeliveryPage(ctx context.Context, arg ListDeliveryPageParams) ([]ListDeliveryPageRow, error) {
+	rows, err := q.db.Query(ctx, listDeliveryPage, arg.EndpointID, arg.StartingAfter, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeliveryPageRow
+	for rows.Next() {
+		var i ListDeliveryPageRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.Kind,
+			&i.Status,
+			&i.Attempts,
+			&i.LastClass,
+			&i.NextDueAtUtc,
+			&i.ExpiresAtUtc,
+			&i.CreatedAtUtc,
+			&i.CompletedAtUtc,
+			&i.EventPublicID,
+			&i.EventType,
+			&i.ResendOfPublicID,
 		); err != nil {
 			return nil, err
 		}
@@ -1060,6 +1286,77 @@ func (q *Queries) ListEndpoints(ctx context.Context, arg ListEndpointsParams) ([
 			&i.Description,
 			&i.ConsecutiveFailures,
 			&i.FailingSinceUtc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEventPage = `-- name: ListEventPage :many
+SELECT e.public_id, e.event_type, e.schema_version, e.api_version, e.environment, e.simulated, e.payload,
+       e.occurred_at_utc, e.created_at_utc,
+       (SELECT count(*) FROM notify.webhook_deliveries d WHERE d.event_id = e.event_id)::integer AS delivery_count
+FROM notify.public_events e
+WHERE e.tenant_id = $1 AND e.merchant_id = $2 AND e.environment = $3
+  AND ($4::text IS NULL OR e.public_id < $4::text)
+ORDER BY e.public_id DESC
+LIMIT $5
+`
+
+type ListEventPageParams struct {
+	TenantID      string
+	MerchantID    string
+	Environment   string
+	StartingAfter *string
+	MaxRows       int32
+}
+
+type ListEventPageRow struct {
+	PublicID      string
+	EventType     string
+	SchemaVersion string
+	ApiVersion    string
+	Environment   string
+	Simulated     bool
+	Payload       []byte
+	OccurredAtUtc time.Time
+	CreatedAtUtc  time.Time
+	DeliveryCount int32
+}
+
+// One page of the merchant's public events, newest first, with how many
+// deliveries each has.
+func (q *Queries) ListEventPage(ctx context.Context, arg ListEventPageParams) ([]ListEventPageRow, error) {
+	rows, err := q.db.Query(ctx, listEventPage,
+		arg.TenantID,
+		arg.MerchantID,
+		arg.Environment,
+		arg.StartingAfter,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEventPageRow
+	for rows.Next() {
+		var i ListEventPageRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.EventType,
+			&i.SchemaVersion,
+			&i.ApiVersion,
+			&i.Environment,
+			&i.Simulated,
+			&i.Payload,
+			&i.OccurredAtUtc,
+			&i.CreatedAtUtc,
+			&i.DeliveryCount,
 		); err != nil {
 			return nil, err
 		}

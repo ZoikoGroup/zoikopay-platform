@@ -26,6 +26,26 @@ func TestMerchantProfileReadPersonas(t *testing.T) {
 	}
 }
 
+// Q45 45.8: MDEV and MOWN manage webhooks (MOWN pending 45.L8); the
+// Developers area (MDEV, MOWN, MOPS, MFIN) views them; MVIEW does neither.
+func TestWebhookPersonas(t *testing.T) {
+	for persona, want := range map[authz.Persona][2]bool{ // {read, update}
+		authz.MDEV: {true, true}, authz.MOWN: {true, true}, authz.MOPS: {true, false},
+		authz.MFIN: {true, false}, authz.MVIEW: {false, false},
+	} {
+		p := resolve(t, live(tenantA, merA1, persona))
+		if got := p.Can(authz.WebhookConfigRead, tenantA, merA1); got != want[0] {
+			t.Errorf("%s: Can(WEBHOOK.CONFIG.READ) = %v; want %v", persona, got, want[0])
+		}
+		if got := p.Can(authz.WebhookConfigUpdate, tenantA, merA1); got != want[1] {
+			t.Errorf("%s: Can(WEBHOOK.CONFIG.UPDATE) = %v; want %v", persona, got, want[1])
+		}
+		if p.Can(authz.WebhookConfigUpdate, tenantA, merA2) || p.Can(authz.WebhookConfigRead, tenantB, merB1) {
+			t.Errorf("%s: a merchant grant reaches another merchant", persona)
+		}
+	}
+}
+
 func TestPermissionsFollowGrantScope(t *testing.T) {
 	p := resolve(t, live(tenantA, merA1, authz.MVIEW), live(tenantB, "", authz.MDEV))
 	for _, c := range []struct {

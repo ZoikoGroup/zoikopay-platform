@@ -6,11 +6,11 @@
 INSERT INTO notify.webhook_endpoints (
     endpoint_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id,
     url_ciphertext, url_kek_id, url_host, url_sha256, local_test, status, verified_at_utc,
-    api_version, row_version, created_at_utc, updated_at_utc)
+    api_version, row_version, created_at_utc, updated_at_utc, description)
 VALUES (
     @endpoint_id, @public_id, @environment, @tenant_id, @merchant_id, @cell_id, @legal_entity_id,
     @url_ciphertext, @url_kek_id, @url_host, @url_sha256, @local_test, 'PENDING_VERIFICATION', NULL,
-    @api_version, 1, @now, @now);
+    @api_version, 1, @now, @now, sqlc.narg(description));
 
 -- name: GetEndpoint :one
 SELECT * FROM notify.webhook_endpoints WHERE endpoint_id = @endpoint_id;
@@ -309,3 +309,55 @@ JOIN notify.webhook_subscriptions s ON s.endpoint_id = e.endpoint_id AND s.remov
 WHERE e.tenant_id = @tenant_id AND e.merchant_id = @merchant_id AND e.environment = @environment
   AND s.catalog_key = @catalog_key AND e.status IN ('ACTIVE','DISABLED','SUSPENDED')
 ORDER BY e.public_id;
+
+-- name: ListDeliveryPage :many
+-- One page of an endpoint's deliveries, newest first (public IDs are
+-- time-ordered UUIDv7), with each event's public ID and type.
+SELECT d.public_id, d.kind, d.status, d.attempts, d.last_class, d.next_due_at_utc, d.expires_at_utc,
+       d.created_at_utc, d.completed_at_utc, e.public_id AS event_public_id, e.event_type,
+       r.public_id AS resend_of_public_id
+FROM notify.webhook_deliveries d
+JOIN notify.public_events e ON e.event_id = d.event_id
+LEFT JOIN notify.webhook_deliveries r ON r.delivery_id = d.resend_of
+WHERE d.endpoint_id = @endpoint_id
+  AND (sqlc.narg(starting_after)::text IS NULL OR d.public_id < sqlc.narg(starting_after)::text)
+ORDER BY d.public_id DESC
+LIMIT @max_rows;
+
+-- name: GetDeliveryDetail :one
+-- One delivery of the merchant in this environment, by public ID.
+SELECT d.delivery_id, d.public_id, d.kind, d.status, d.attempts, d.last_class, d.next_due_at_utc, d.expires_at_utc,
+       d.created_at_utc, d.completed_at_utc, e.public_id AS event_public_id, e.event_type,
+       w.public_id AS endpoint_public_id, r.public_id AS resend_of_public_id
+FROM notify.webhook_deliveries d
+JOIN notify.webhook_endpoints w ON w.endpoint_id = d.endpoint_id
+JOIN notify.public_events e ON e.event_id = d.event_id
+LEFT JOIN notify.webhook_deliveries r ON r.delivery_id = d.resend_of
+WHERE d.public_id = @public_id AND w.merchant_id = @merchant_id AND w.environment = @environment;
+
+-- name: ListAttemptViews :many
+SELECT a.public_id, a.attempt_number, k.public_id AS signing_key_public_id, a.signed_at_utc, a.started_at_utc,
+       a.finished_at_utc, a.outcome_class, a.http_status, a.transport_error, a.connected_ip
+FROM notify.webhook_attempts a
+LEFT JOIN notify.webhook_signing_keys k ON k.key_id = a.signing_key_id
+WHERE a.delivery_id = @delivery_id
+ORDER BY a.attempt_number;
+
+-- name: ListEventPage :many
+-- One page of the merchant's public events, newest first, with how many
+-- deliveries each has.
+SELECT e.public_id, e.event_type, e.schema_version, e.api_version, e.environment, e.simulated, e.payload,
+       e.occurred_at_utc, e.created_at_utc,
+       (SELECT count(*) FROM notify.webhook_deliveries d WHERE d.event_id = e.event_id)::integer AS delivery_count
+FROM notify.public_events e
+WHERE e.tenant_id = @tenant_id AND e.merchant_id = @merchant_id AND e.environment = @environment
+  AND (sqlc.narg(starting_after)::text IS NULL OR e.public_id < sqlc.narg(starting_after)::text)
+ORDER BY e.public_id DESC
+LIMIT @max_rows;
+
+-- name: GetEventByPublicID :one
+SELECT e.public_id, e.event_type, e.schema_version, e.api_version, e.environment, e.simulated, e.payload,
+       e.occurred_at_utc, e.created_at_utc,
+       (SELECT count(*) FROM notify.webhook_deliveries d WHERE d.event_id = e.event_id)::integer AS delivery_count
+FROM notify.public_events e
+WHERE e.public_id = @public_id AND e.merchant_id = @merchant_id AND e.environment = @environment;

@@ -152,6 +152,7 @@ func (s *Service) addKey(ctx context.Context, ref EndpointRef, roll func([]domai
 			p.ActivatedAtUtc = &now
 		}
 		out.State = string(added.State)
+		produced(ctx, out.KeyID)
 		return q.InsertSigningKey(ctx, p)
 	})
 	if err != nil {
@@ -164,7 +165,16 @@ func (s *Service) addKey(ctx context.Context, ref EndpointRef, roll func([]domai
 // merchant's server acknowledges it, NEXT becomes ACTIVE and the old key is
 // retired (45.3).
 func (s *Service) SendRollTest(ctx context.Context, ref EndpointRef) (TestEvent, error) {
-	return s.queueTest(ctx, ref.Scope, ref.MerchantID, ref.EndpointID, true)
+	return s.queueTest(ctx, ref.Scope, ref.MerchantID, ref.EndpointID, true, "")
+}
+
+// SendRollTestFor is SendRollTest for the NEXT key keyID only: ErrNoRoll if
+// keyID is not the endpoint's NEXT key.
+func (s *Service) SendRollTestFor(ctx context.Context, ref EndpointRef, keyID string) (TestEvent, error) {
+	if _, err := ids.Parse(ids.SigningKey, keyID); err != nil {
+		return TestEvent{}, fmt.Errorf("%w: key: %w", ErrInvalidInput, err)
+	}
+	return s.queueTest(ctx, ref.Scope, ref.MerchantID, ref.EndpointID, true, keyID)
 }
 
 // ActivateKey switches to the NEXT key now, if a test signed with it was
@@ -177,6 +187,7 @@ func (s *Service) ActivateKey(ctx context.Context, ref EndpointRef, keyID string
 		switch domain.KeyState(k.State) {
 		case domain.KeyActive:
 			out = s.keyView(k)
+			produced(ctx, k.PublicID)
 			return nil
 		case domain.KeyNext:
 		default:
@@ -191,6 +202,7 @@ func (s *Service) ActivateKey(ctx context.Context, ref EndpointRef, keyID string
 		}
 		k, err = q.GetSigningKey(ctx, k.KeyID)
 		out = s.keyView(k)
+		produced(ctx, k.PublicID)
 		return err
 	})
 	return out, keyError(err)
@@ -221,6 +233,7 @@ func (s *Service) RevokeKey(ctx context.Context, ref EndpointRef, keyID string) 
 		}
 		k, err = q.GetSigningKey(ctx, k.KeyID)
 		out = s.keyView(k)
+		produced(ctx, k.PublicID)
 		return err
 	})
 	return out, keyError(err)
