@@ -50,6 +50,15 @@ export interface WebhookEvent {
   occurred_at: string; created_at: string; body: Record<string, unknown>; delivery_count: number;
 }
 export interface List<T> { data: T[]; has_more?: boolean }
+export type SummaryWindow = "24h" | "7d";
+export interface SummaryCounts { delivered: number; refused: number; no_answer: number }
+/** The endpoint page's charts (console-only, Q45 45.L13): attempts per hour or day, and response times of answers only. */
+export interface DeliverySummary extends SummaryCounts {
+  endpoint_id: string; window: SummaryWindow; from: string; to: string; simulated: boolean;
+  buckets: (SummaryCounts & { start: string })[];
+  response_time_ms: { answered: number; typical?: number; p95?: number; slowest?: number };
+  timeout_ms: number;
+}
 
 /** A new Idempotency-Key (04-08): a quoted UUID. Make one per user action and reuse it to retry that action. */
 export const newKey = () => `"${crypto.randomUUID()}"`;
@@ -100,4 +109,6 @@ export const webhooks = {
     return request<List<WebhookEvent>>("GET", `${m(merchant)}/events${p.size ? `?${p}` : ""}`, undefined, signal);
   },
   event: (merchant: string, id: string, signal?: AbortSignal) => request<WebhookEvent>("GET", `${m(merchant)}/events/${enc(id)}`, undefined, signal),
+  summary: (merchant: string, id: string, window: SummaryWindow, signal?: AbortSignal) =>
+    request<DeliverySummary>("GET", `${m(merchant)}/webhook_endpoints/${enc(id)}/delivery_summary?window=${window}`, undefined, signal),
 } satisfies Record<string, (...args: never[]) => Promise<Envelope<unknown>>>;

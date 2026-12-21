@@ -94,6 +94,15 @@ Webhooks → add an endpoint → send a test event → see it under Events.
   `EMAIL_NOT_VERIFIED`; the page shows "Verify email"). Business verification is not needed in TEST; LIVE stays
   refused. Demo accounts and their roles are unchanged.
 
+Polished after a comparison with other providers' webhook screens (inspiration only; user decision 2026-12-21):
+an empty list shows three steps (add an endpoint, check the signature on your server, send a test event) with a
+link to the receiver check; the event picker half-ticks a partly chosen group, counts "x of y chosen" and can
+show only the chosen events; the add panel shows a fourth step (store the secret, then test) and finished steps
+can be reopened before "Add endpoint"; an endpoint's details sit beside every tab; the Overview charts its
+attempts (Delivered, No answer yet, Refused; 24 hours or 7 days) and the response time of answers (Typical,
+"95% faster than", Slowest) against the 15 s timeout. The charts read a console-only summary route until the
+public API has one (Q45 45.L13); there is no endpoint name field (45.L14). The signing secret is still shown once.
+
 ### Event catalogue (proposal, pending lead: Q45 45.L1)
 
 Names follow 04-01 (snake_case object, past-tense fact). One public event per verified internal 04-06 fact.
@@ -259,6 +268,11 @@ real data is configuration, not a rewrite.
 | 16a | A sandbox made at Register starts empty; managing its webhooks needs a verified email (business verification not needed in TEST) | none | full journey without a demo role: register, refused before the email is verified, endpoint, test event, events log, LIVE refused; demo merchants keep their sample data |
 | 16b | Developers → Webhooks is the one webhook screen: side rail, Developers bar, dashboard tip and Setup guide links; the old address redirects; the Developer Hub hides its old webhook records and button | none | links, redirect, Developer Hub without webhook rows, figure, button or record drawer; demo walkthrough step |
 | 16c | The Setup guide's webhook step ticks from the new page, at once | none | progress from `webhooks.createWebhookEndpoint`; guide updates without a page change |
+| 16d | Empty endpoints list in three steps, with a link to the receiver check; empty events log links to endpoints | none | steps per role (add, verify email first, view only); link scrolls to the check |
+| 16e | Event picker: half-ticked groups, "x of y chosen", "Show chosen only" | none | half-tick, counts over the whole group, chosen-only with search |
+| 16f | Add panel: four visible steps, finished steps reopen before "Add endpoint", event count on step 2 | none | values kept when going back; nothing goes back after create; step 4 ticks on Active |
+| 16g | Endpoint details beside every tab: ID (copy), environment, events, active key ID, API version, verified, created, changed | none | on every tab; key ID never a secret; follows a roll |
+| 16h | Overview charts from a console-only delivery summary (fixture: simulated response times, 15 s timeout) | none (45.L13 for the public API) | buckets and totals agree; no answer is never refused or timed; percentiles; view rights and 404s; gateway mode says "Not available yet"; legend, keyboard readout, table; colours validated for colour-blind readers |
 | 17 | Real data locally; listener checks `ZP-WH-HMAC-V1` | ADR 0009 | `npm run test:e2e` against the stack |
 | 18 | Retire the console sender | ADR 0009 | no references remain |
 

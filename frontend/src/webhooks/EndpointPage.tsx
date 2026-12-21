@@ -10,8 +10,8 @@ import { TestResult, URL_RULES } from "./AddEndpoint";
 import { newKey, webhooks, type Delivery, type Endpoint } from "./api";
 import { DeliveriesTab } from "./Deliveries";
 import { Details } from "./Details";
-import { successRate } from "./EndpointsList";
 import { EventPicker } from "./EventPicker";
+import { Performance } from "./Performance";
 import { SecretsTab } from "./Secrets";
 import { Problem, useAction } from "./shared";
 import { deliveryWords, endpointWords } from "./words";
@@ -27,10 +27,11 @@ function Overview({ merchant, endpoint }: { merchant: string; endpoint: Endpoint
   const recent = useApi((s) => webhooks.deliveries(merchant, endpoint.id, { limit: 100 }, s), `wh-health ${merchant} ${endpoint.id} ${endpoint.version}`);
   const last = recent.data?.data[0];
   return (
-    <div className="wh-tab wh-overview">
-      <Card title="Health">
+    <div className="wh-tab">
+      <Performance merchant={merchant} endpoint={endpoint} />
+      <div className="wh-overview">
+      <Card title="Latest">
         <dl className="wh-summary">
-          <dt>Delivered (24 h)</dt><dd>{recent.data ? successRate(recent.data.data) : "…"}</dd>
           <dt>Last delivery</dt><dd>{last ? <><StatusBadge status={deliveryWords(last).key} label={deliveryWords(last).label} /> {formatDateTime(last.created_at)}</> : <span className="subtle">None yet</span>}</dd>
         </dl>
       </Card>
@@ -44,6 +45,7 @@ function Overview({ merchant, endpoint }: { merchant: string; endpoint: Endpoint
           </ul>
         )}
       </Card>
+      </div>
     </div>
   );
 }

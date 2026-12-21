@@ -44,6 +44,33 @@ export interface WebhookResult {
   etag?: string;
 }
 
+/** The windows the delivery summary covers: 24 hourly buckets, or 7 daily ones (UTC). */
+export const SUMMARY_WINDOWS = ["24h", "7d"] as const;
+export type SummaryWindow = (typeof SUMMARY_WINDOWS)[number];
+
+/** An attempt's result, in the three groups the console charts. "No answer yet" is never counted as refused. */
+export interface SummaryCounts { delivered: number; refused: number; no_answer: number }
+
+/**
+ * An endpoint's delivery attempts over a window, for the endpoint page's
+ * charts. Console-only: the public API has no such operation yet (OPEN_QUESTIONS
+ * Q45 45.L13), so the gateway backend does not offer it. Response times are of
+ * attempts that got an answer; an attempt with no answer is counted, not timed.
+ */
+export interface DeliverySummary extends SummaryCounts {
+  object: "webhook_delivery_summary";
+  endpoint_id: string;
+  window: SummaryWindow;
+  from: string;
+  to: string;
+  /** True in TEST fixtures: the attempts and their times are simulated. */
+  simulated: boolean;
+  buckets: (SummaryCounts & { start: string })[];
+  response_time_ms: { answered: number; typical?: number; p95?: number; slowest?: number };
+  /** How long Zoiko Pay waits for an answer before it counts as none. */
+  timeout_ms: number;
+}
+
 /**
  * The console's view of merchant webhooks (Q45 phase 3). Two implementations:
  * TEST fixtures shaped exactly like the contract (the default until ADR 0009),
@@ -52,6 +79,8 @@ export interface WebhookResult {
 export interface WebhooksBackend {
   readonly mode: "fixture" | "gateway";
   handle(caller: Caller, req: WebhookRequest): Promise<WebhookResult>;
+  /** The delivery summary (console-only; see DeliverySummary). Absent where the backend cannot give it. */
+  summary?(caller: Caller, merchantId: string, endpointId: string, window: SummaryWindow): Promise<DeliverySummary>;
 }
 
 export function webhooksBackendFor(config: Config, idp: Pick<IdentityProvider, "refresh">, now: () => number): WebhooksBackend | undefined {

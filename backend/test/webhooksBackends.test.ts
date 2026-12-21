@@ -3,7 +3,7 @@ import { buildPrincipal, type SessionUser } from "../src/authorization/principal
 import { FIXTURE_IDS } from "../src/database/fixtures.js";
 import { AppError } from "../src/types/errors.js";
 import type { Caller, WebhookRequest } from "../src/webhooks/backend.js";
-import { FixtureWebhooks } from "../src/webhooks/fixture.js";
+import { FixtureWebhooks, simulatedMs, summarize } from "../src/webhooks/fixture.js";
 import { GatewayWebhooks } from "../src/webhooks/gateway.js";
 import { FakeIdp } from "./helpers.js";
 
@@ -43,6 +43,53 @@ describe("FixtureWebhooks", () => {
     expect(state).not.toContain("https://");
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+
+  it("summarizes attempts into delivered, refused and no answer yet, and times answers only", () => {
+    const now = Date.parse("2026-12-21T15:20:00Z");
+    const attempt = (id: string, at: number, outcome: "acknowledged" | "retryable" | "rejected" | "no_answer" | "egress_blocked") => ({ id, n: 1, at, outcome });
+    const delivery = (endpointId: string, attempts: ReturnType<typeof attempt>[]) =>
+      ({ id: "dlv_x", endpointId, eventId: "evt_x", eventType: "payment_intent.created", kind: "event" as const, status: "acknowledged" as const,
+        expiresAt: now, createdAt: now, attempts });
+    const s = summarize([
+      delivery("we_a", [attempt("dlat_1", now - 1_000, "acknowledged"), attempt("dlat_2", now - 2 * 3_600_000, "acknowledged")]),
+      delivery("we_a", [attempt("dlat_3", now - 3_600_000, "no_answer"), attempt("dlat_4", now - 3_000, "retryable"), attempt("dlat_5", now - 4_000, "rejected")]),
+      delivery("we_a", [attempt("dlat_6", now - 5_000, "egress_blocked"), attempt("dlat_7", now - 30 * 3_600_000, "acknowledged")]),
+      delivery("we_b", [attempt("dlat_8", now - 1_000, "acknowledged")]),
+    ] as never, "we_a", "24h", now);
+    expect(s.buckets).toHaveLength(24);
+    expect(s.buckets[0]?.start).toBe("2026-12-20T16:00:00.000Z");
+    expect(s.to).toBe("2026-12-21T16:00:00.000Z");
+    // Another endpoint's attempt and one older than the window are left out; a timeout is "no answer", never refused.
+    expect(s).toMatchObject({ delivered: 2, refused: 3, no_answer: 1, timeout_ms: 15_000 });
+    expect(s.buckets[23]).toMatchObject({ start: "2026-12-21T15:00:00.000Z", delivered: 1, refused: 3, no_answer: 0 });
+    expect(s.buckets[22]).toMatchObject({ no_answer: 1 });
+    expect(s.buckets[21]).toMatchObject({ delivered: 1 });
+    // Answers only: two acknowledged, the 503 and the 4xx; not the timeout, not the blocked address.
+    expect(s.response_time_ms.answered).toBe(4);
+    const times = ["dlat_1", "dlat_2", "dlat_4", "dlat_5"].map((id, i) => simulatedMs({ id, outcome: (["acknowledged", "acknowledged", "retryable", "rejected"] as const)[i] ?? "acknowledged" }))
+      .sort((a, b) => a - b);
+    expect(s.response_time_ms).toMatchObject({ typical: times[1], p95: times[3], slowest: times[3] });
+
+    const week = summarize([delivery("we_a", [attempt("dlat_7", now - 30 * 3_600_000, "acknowledged")])] as never, "we_a", "7d", now);
+    expect(week.buckets).toHaveLength(7);
+    expect(week.buckets[6]?.start).toBe("2026-12-21T00:00:00.000Z");
+    expect(week.delivered).toBe(1);
+    expect(summarize([], "we_a", "24h", now).response_time_ms).toEqual({ answered: 0 });
+  });
+
+  it("simulates the same response time for the same attempt, and the full timeout for no answer", () => {
+    expect(simulatedMs({ id: "dlat_1", outcome: "acknowledged" })).toBe(simulatedMs({ id: "dlat_1", outcome: "acknowledged" }));
+    for (let i = 0; i < 50; i++) {
+      const ms = simulatedMs({ id: `dlat_${i}`, outcome: "acknowledged" });
+      expect(ms).toBeGreaterThanOrEqual(80);
+      expect(ms).toBeLessThanOrEqual(1480);
+    }
+    expect(simulatedMs({ id: "dlat_1", outcome: "no_answer" })).toBe(15_000);
+  });
+
+  it("serves the summary in TEST only", async () => {
+    await expect(new FixtureWebhooks().summary(caller("LIVE"), MER, `we_${"1".repeat(32)}`, "24h")).rejects.toMatchObject({ code: "LIVE_DATA_UNAVAILABLE" });
   });
 
   it("serves TEST only", async () => {

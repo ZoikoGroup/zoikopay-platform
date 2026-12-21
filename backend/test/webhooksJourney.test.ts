@@ -89,6 +89,10 @@ describe("webhooks for a self-registered merchant (no demo account)", () => {
     expect(events[0]).toMatchObject({ id: sent.body.data.event_id, type: "webhook_endpoint.test", simulated: true, delivery_count: 1 });
     const deliveries = (await t.get(`${base}/webhook_endpoints/${endpoint}/deliveries`)).body.data.data;
     expect(deliveries[0]).toMatchObject({ id: sent.body.data.delivery_id, kind: "test", status: "acknowledged" });
+    // The endpoint page's charts count that one attempt, delivered, with a simulated response time.
+    const summary = (await t.get(`${base}/webhook_endpoints/${endpoint}/delivery_summary`)).body.data;
+    expect(summary).toMatchObject({ window: "24h", simulated: true, delivered: 1, refused: 0, no_answer: 0, response_time_ms: { answered: 1 } });
+    expect(summary.buckets.at(-1)).toMatchObject({ delivered: 1 });
 
     // Nothing reached the network, and LIVE stays refused.
     expect(fetchSpy.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("my-shop"))).toEqual([]);

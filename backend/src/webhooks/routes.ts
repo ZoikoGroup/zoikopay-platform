@@ -9,7 +9,7 @@ import { stepUpFresh } from "../screens/store.js";
 import type { Services } from "../services/context.js";
 import { recheckEmail } from "../services/onboarding.js";
 import { AppError, errors } from "../types/errors.js";
-import type { Caller, Operation, WebhookRequest, WebhooksBackend } from "./backend.js";
+import { SUMMARY_WINDOWS, type Caller, type Operation, type SummaryWindow, type WebhookRequest, type WebhooksBackend } from "./backend.js";
 
 /**
  * Merchant webhooks in the console (OPEN_QUESTIONS Q45, phase 3). The paths
@@ -29,6 +29,11 @@ import type { Caller, Operation, WebhookRequest, WebhooksBackend } from "./backe
  *   re-entry within 5 minutes (step-up), as the other console screens.
  * The Developer Hub's old webhook records (ZP-BRW-013) and their TEST sender
  * stay in the backend until ADR 0009; the console no longer shows them.
+ *
+ * One read-only route is the console's own, not the contract's: an endpoint's
+ * delivery summary for its charts (GET …/webhook_endpoints/:id/delivery_summary,
+ * Q45 45.L13). It has the same checks as viewing; where the backend cannot give
+ * it (the gateway, until the public API has it) it answers 404 "Not available yet".
  */
 export const MANAGE_PERSONAS: readonly Persona[] = ["MDEV", "MOWN"];
 
@@ -215,6 +220,29 @@ export function webhookRoutes(s: Services, backend: WebhooksBackend): Router {
     const method = route.method.toLowerCase() as "get" | "post" | "patch" | "delete";
     r[method](route.path, view, handler);
   }
+
+  r.get(`${E}/delivery_summary`, view, async (req, res, next) => {
+    try {
+      const p = principalOf(req);
+      const { merchant_id: merchantId = "", endpoint_id: endpointId = "" } = req.params as Record<string, string>;
+      if (!ID.merchant_id.test(merchantId) || !ID.endpoint_id.test(endpointId)) return next(notFound());
+      if (!webhookMerchants(s, p).some((m) => m.id === merchantId)) {
+        s.audit.append({ actorSub: p.sub, actorUsername: p.username, environment: p.environment, requestId: req.requestId,
+          action: "webhooks.getWebhookDeliverySummary", outcome: "DENIED", detail: { reason: "merchant not in scope" } });
+        return next(notFound());
+      }
+      const window = req.query.window ?? "24h";
+      if (typeof window !== "string" || !(SUMMARY_WINDOWS as readonly string[]).includes(window)) return next(invalidQuery("window"));
+      if (!backend.summary) {
+        return next(new AppError(404, "NOT_FOUND", "Not available yet",
+          "Delivery charts need a delivery summary from Zoiko Pay's webhook API (OPEN_QUESTIONS Q45 45.L13)."));
+      }
+      const out = await backend.summary({ principal: p, user: sessionUser(req), requestId: req.requestId }, merchantId, endpointId, window as SummaryWindow);
+      ok(req, res, out, source);
+    } catch (err) {
+      next(err);
+    }
+  });
   return r;
 }
 

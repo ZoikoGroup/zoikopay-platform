@@ -16,7 +16,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { FIXTURE_IDS } from "../database/fixtures.js";
 import { AppError, errors } from "../types/errors.js";
-import type { Caller, WebhookRequest, WebhookResult, WebhooksBackend } from "./backend.js";
+import type { Caller, DeliverySummary, SummaryCounts, SummaryWindow, WebhookRequest, WebhookResult, WebhooksBackend } from "./backend.js";
 import {
   API_VERSION, AVAILABLE_EVENTS, CATALOG, checkUrl, eventTypeList, SCHEMA_VERSION, TEST_EVENT_TYPE, URL_REFUSED,
   type AttemptOutcome, type DeliveryStatus, type EndpointStatus, type SecretState, type WireAttempt, type WireBulkResend,
@@ -68,6 +68,62 @@ const conflict = (detail: string) => new AppError(409, "INVALID_STATE", "Not pos
 const invalid = (detail: string, path?: string) =>
   new AppError(422, "VALIDATION_FAILED", "Check the request", detail, path ? [{ path, message: detail }] : undefined);
 
+/** The Go sender's whole-attempt timeout (internal/notify/app/sender.go DefaultTotalTimeout): no answer within it is "no answer". */
+const TIMEOUT_MS = 15_000;
+
+/**
+ * How long a simulated attempt took, in ms: repeatable from its ID, so a page
+ * shows the same times after a reload. Acknowledged answers mostly take a few
+ * hundred ms with a slow tail (up to about 1.5 s); refusals are quick; no answer
+ * takes the full timeout. Simulated, and labelled so on the screens.
+ */
+export function simulatedMs(a: Pick<Attempt, "id" | "outcome">): number {
+  const u = parseInt(createHash("sha256").update(a.id).digest("hex").slice(0, 8), 16) / 0x1_0000_0000;
+  switch (a.outcome) {
+    case "acknowledged": return 80 + Math.round(1400 * u ** 3);
+    case "retryable": return 30 + Math.round(150 * u);
+    case "no_answer": return TIMEOUT_MS;
+    case "egress_blocked": return 0;
+    default: return 40 + Math.round(200 * u);
+  }
+}
+
+/** The chart's three groups. A timeout is "no answer yet", never "refused" ("unknown is not failed"). */
+const groupOf = (outcome: AttemptOutcome): keyof SummaryCounts =>
+  outcome === "acknowledged" ? "delivered" : outcome === "no_answer" ? "no_answer" : "refused";
+/** Only an answer has a response time: no answer and a blocked address are counted, not timed. */
+const answered = (outcome: AttemptOutcome) => outcome !== "no_answer" && outcome !== "egress_blocked";
+/** Nearest-rank percentile of sorted values. */
+const percentile = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+
+/** An endpoint's attempts over 24 hourly or 7 daily UTC buckets, ending with the current one. */
+export function summarize(deliveries: Delivery[], endpointId: string, window: SummaryWindow, now: number): DeliverySummary {
+  const step = window === "24h" ? HOUR : DAY;
+  const count = window === "24h" ? 24 : 7;
+  const end = Math.floor(now / step) * step + step;
+  const from = end - count * step;
+  const buckets = Array.from({ length: count }, (_, i) => ({ start: iso(from + i * step), delivered: 0, refused: 0, no_answer: 0 }));
+  const totals: SummaryCounts = { delivered: 0, refused: 0, no_answer: 0 };
+  const times: number[] = [];
+  for (const d of deliveries) {
+    if (d.endpointId !== endpointId) continue;
+    for (const a of d.attempts) {
+      if (a.at < from || a.at >= end) continue;
+      const group = groupOf(a.outcome);
+      const bucket = buckets[Math.floor((a.at - from) / step)];
+      if (bucket) bucket[group] += 1;
+      totals[group] += 1;
+      if (answered(a.outcome)) times.push(simulatedMs(a));
+    }
+  }
+  times.sort((x, y) => x - y);
+  return {
+    object: "webhook_delivery_summary", endpoint_id: endpointId, window, from: iso(from), to: iso(end), simulated: true, ...totals, buckets,
+    response_time_ms: { answered: times.length, ...(times.length ? { typical: percentile(times, 0.5), p95: percentile(times, 0.95), slowest: times[times.length - 1] } : {}) },
+    timeout_ms: TIMEOUT_MS,
+  };
+}
+
 /** What the simulated endpoint answers, from the host's first label. Never a network call. */
 function simulatedAnswer(host: string): Pick<Attempt, "outcome" | "httpStatus" | "transportError"> {
   const first = host.split(".")[0] ?? "";
@@ -109,6 +165,14 @@ export class FixtureWebhooks implements WebhooksBackend {
       return out;
     }
     return this.run(m, merchantId, req);
+  }
+
+  /** The endpoint page's delivery summary (console-only, Q45 45.L13), over the simulated attempts. */
+  async summary(caller: Caller, merchantId: string, endpointId: string, window: SummaryWindow): Promise<DeliverySummary> {
+    if (caller.principal.environment !== "TEST") throw errors.liveUnavailable();
+    const m = this.merchant(merchantId);
+    const e = this.endpoint(m, endpointId);
+    return summarize(m.deliveries, e.id, window, this.now());
   }
 
   private run(m: Merchant, merchantId: string, req: WebhookRequest): WebhookResult {
@@ -586,7 +650,7 @@ function wireDelivery(d: Delivery, withAttempts: boolean): WireDelivery {
 function wireAttempt(a: Attempt): WireAttempt {
   return {
     id: a.id, object: "webhook_attempt", attempt_number: a.n, ...(a.keyId ? { signing_secret_id: a.keyId, signed_at: iso(a.at) } : {}),
-    started_at: iso(a.at), finished_at: iso(a.at + (a.outcome === "no_answer" ? 10_000 : 180)), outcome: a.outcome,
+    started_at: iso(a.at), finished_at: iso(a.at + simulatedMs(a)), outcome: a.outcome,
     ...(a.httpStatus ? { http_status: a.httpStatus } : {}), ...(a.transportError ? { transport_error: a.transportError } : {}),
   };
 }

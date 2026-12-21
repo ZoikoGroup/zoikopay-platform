@@ -348,3 +348,55 @@ describe("merchant webhooks: configuration", () => {
     expect((await request(t.app).get("/api/v1/webhooks/context").set("Cookie", t.loginAs("merchant.dev"))).status).toBe(404);
   });
 });
+
+describe("merchant webhooks: delivery summary (console-only, Q45 45.L13)", () => {
+  const ordersOf = async (t: ReturnType<typeof setup>) =>
+    (await t.as("merchant.ops").get(`${base()}/webhook_endpoints`)).body.data.data.find((e: { description?: string }) => e.description === "Order service").id as string;
+  type Counts = { delivered: number; refused: number; no_answer: number };
+
+  it("gives anyone who may view the endpoint its attempts by hour or day, and response times of answers only", async () => {
+    const t = setup();
+    const orders = await ordersOf(t);
+    const day = await t.as("merchant.ops").get(`${base()}/webhook_endpoints/${orders}/delivery_summary`);
+    expect(day.status).toBe(200);
+    expect(day.body.meta.source).toBe("fixture");
+    const s = day.body.data;
+    expect(s).toMatchObject({ object: "webhook_delivery_summary", endpoint_id: orders, window: "24h", simulated: true, timeout_ms: 15_000 });
+    expect(s.buckets).toHaveLength(24);
+    expect(Date.parse(s.buckets[1].start) - Date.parse(s.buckets[0].start)).toBe(3_600_000);
+    const sum = (k: keyof Counts) => s.buckets.reduce((n: number, b: Counts) => n + b[k], 0);
+    for (const k of ["delivered", "refused", "no_answer"] as const) expect(sum(k), k).toBe(s[k]);
+    // The seeded Order service has a delivery with no answer yet in the last day: it is not counted as refused.
+    expect(s.no_answer).toBeGreaterThan(0);
+    expect(s.delivered).toBeGreaterThan(0);
+    const rt = s.response_time_ms;
+    expect(rt.answered).toBe(s.delivered + s.refused);
+    expect(rt.typical).toBeLessThanOrEqual(rt.p95);
+    expect(rt.p95).toBeLessThanOrEqual(rt.slowest);
+    expect(rt.slowest).toBeLessThan(s.timeout_ms);
+    expectNoUrlOrSecret(day);
+
+    const week = (await t.as("merchant.dev").get(`${base()}/webhook_endpoints/${orders}/delivery_summary?window=7d`)).body.data;
+    expect(week.buckets).toHaveLength(7);
+    expect(week.delivered + week.refused + week.no_answer).toBeGreaterThan(s.delivered + s.refused + s.no_answer);
+    expect((await t.as("merchant.dev").get(`${base()}/webhook_endpoints/${orders}/delivery_summary?window=30d`)).status).toBe(422);
+  });
+
+  it("is denied by default: Developers area, the caller's merchants and real IDs only", async () => {
+    const t = setup();
+    const orders = await ordersOf(t);
+    expect((await t.as("merchant.viewer").get(`${base()}/webhook_endpoints/${orders}/delivery_summary`)).status).toBe(403);
+    expect((await t.as("merchant.owner").get(`${base(M.alderBooks)}/webhook_endpoints/${orders}/delivery_summary`)).status).toBe(404);
+    expect(t.services.audit.list({ outcome: "DENIED" }).some((e) => e.action === "webhooks.getWebhookDeliverySummary")).toBe(true);
+    expect((await t.as("merchant.dev").get(`${base()}/webhook_endpoints/we_nope/delivery_summary`)).status).toBe(404);
+    expect((await t.as("merchant.dev").get(`${base()}/webhook_endpoints/we_${"0".repeat(32)}/delivery_summary`)).status).toBe(404);
+  });
+
+  it("says it is not available yet when the console uses Zoiko Pay's API, which has no summary", async () => {
+    const t = makeTestApp({ config: { webhooksBackend: "gateway" } });
+    const res = await request(t.app).get(`${base()}/webhook_endpoints/we_${"1".repeat(32)}/delivery_summary`).set("Cookie", t.loginAs("merchant.dev"));
+    expect(res.status).toBe(404);
+    expect(res.body.title).toBe("Not available yet");
+    expect(res.body.detail).toMatch(/Q45 45.L13/);
+  });
+});
