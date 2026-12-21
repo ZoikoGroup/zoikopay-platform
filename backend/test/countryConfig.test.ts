@@ -6,7 +6,14 @@ import {cipher} from '../src/onboarding/repository.js';
 function blankProfile(){return profileSchema.parse({country:'IN',entity:'SOLE_PROPRIETOR',gstApplies:false,address:{},operatingAddress:null,people:[{id:randomUUID(),address:{},roles:['REPRESENTATIVE','OWNER'],ownership:100}],support:{address:null,showPhone:false},bank:{},capabilities:[],pep:null,complexOwnership:null,category:'',extras:{fraud:'BASELINE',tax:false,climate:false}});}
 import {countries} from '../src/onboarding/countries.js';
 describe('global collection policy',()=>{
- for(const country of ['US','GB','CA'])for(const entity of entityTypes)it(`${country} ${entity}: evidence is collection-only and cannot enable submission`,()=>{
+ for(const country of ['US','GB'])for(const entity of entityTypes)it(`${country} ${entity}: TEST sandbox policy allows submission once complete (Q42 42.22)`,()=>{
+  const p=profileSchema.parse({...blankProfile(),country,entity,bank:{holder:'Fictional',account:'12345678',ifsc:'',name:'Test bank'}});
+  expect(requirements(p).length).toBeGreaterThan(0);expect(supportsVerification(p)).toBe(true);expect(countryConfig(country).submission).toBe(true);
+  expect(issues(p,true).some(i=>i.path==='country')).toBe(false);expect(issues(p,true).length).toBeGreaterThan(0);
+  expect(requirements(p).every(r=>r.basis===country+'_SANDBOX_ONBOARDING_1')).toBe(true);
+  expect(requirements(p).some(r=>r.key.startsWith('PAN:'))).toBe(false);
+ });
+ for(const country of ['CA'])for(const entity of entityTypes)it(`${country} ${entity}: evidence is collection-only and cannot enable submission`,()=>{
   const p=profileSchema.parse({...blankProfile(),country,entity,bank:{holder:'Fictional',account:'12345678',ifsc:'',name:'Test bank'}});
   expect(requirements(p).length).toBeGreaterThan(0);expect(supportsVerification(p)).toBe(false);
   expect(issues(p,true).some(i=>i.path==='country')).toBe(true);

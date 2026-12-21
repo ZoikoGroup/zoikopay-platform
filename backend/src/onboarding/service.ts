@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Principal } from '../authorization/principal.js';
 import { AppError, errors } from '../types/errors.js';
-import { profileSchema, issues, supportsVerification, requirements, reusable, POLICY, TERMS, onboardingSteps, type Profile } from './policy.js';
+import { profileSchema, issues, supportsVerification, requirements, reusable, policyFor, TERMS, onboardingSteps, type Profile } from './policy.js';
 import type { Repository } from './repository.js';
 import { hash } from './repository.js';
 import { decode, digest, scan } from './documents.js';
@@ -165,7 +165,7 @@ export class OnboardingService {
                 if (!a.legalEntity)
                     throw errors.forbidden();
                 notify(a, 'application.created');
-                return { app: a, event: { name: 'application.created', detail: { policy: supportsVerification(a.profile) ? POLICY : 'UNSUPPORTED_COUNTRY_DRAFT_1' } } };
+                return { app: a, event: { name: 'application.created', detail: { policy: supportsVerification(a.profile) ? policyFor(a.profile) : 'UNSUPPORTED_COUNTRY_DRAFT_1' } } };
             }
             if (!current)
                 throw errors.notFound('Application');
@@ -200,7 +200,7 @@ export class OnboardingService {
                     a.consent = undefined;
                     a.recommendation = undefined;
                 }
-                detail = { step: b.step, policy: supportsVerification(a.profile) ? POLICY : 'UNSUPPORTED_COUNTRY_DRAFT_1' };
+                detail = { step: b.step, policy: supportsVerification(a.profile) ? policyFor(a.profile) : 'UNSUPPORTED_COUNTRY_DRAFT_1' };
             }
             else if (action === 'upload') {
                 mutable(a);
@@ -282,7 +282,7 @@ export class OnboardingService {
                 a.recommendation = undefined;
                 a.reviewAssignment = undefined;
                 a.checks = requirements(a.profile).flatMap(r => r.checks.map(kind => ({ id: randomUUID(), slot: r.key, kind, state: 'UNAVAILABLE' as const, source: 'NOT_CONNECTED' as const, reason: b.externalConsent === true ? 'Authorised provider access is not configured.' : 'External verification consent is required.', binding: a.binding ?? '', attempts: 0 })));
-                detail = { policy: POLICY, terms: TERMS, binding: a.binding, securityMethods: security.methods };
+                detail = { policy: policyFor(a.profile), terms: TERMS, binding: a.binding, securityMethods: security.methods };
             }
             else if (action === 'notification_read') {
                 const notification = a.notifications?.find(n => n.id === b.notification);

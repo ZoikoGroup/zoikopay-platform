@@ -108,7 +108,7 @@ it('shows the six reference business labels and an unavailable extras stage', as
  expect(within(nav).queryByRole('button',{name:'Tax details'})).toBeNull();
 });
 
-it.each([['US','Employer Identification Number (EIN)','12-3456789'],['GB','Unique Taxpayer Reference (UTR)','1234567890'],['CA','Business number (BN)','123456789'],['DE','Business tax identification number','FICTIONAL-TAX']])('saves and resumes %s tax identifiers separately from PAN',async (country,label,value)=>{
+it.each([['CA','Business number (BN)','123456789'],['DE','Business tax identification number','FICTIONAL-TAX']])('saves and resumes %s tax identifiers separately from PAN',async (country,label,value)=>{
  app.profile.country=country; await open('tax');
  expect(screen.queryByLabelText(/^PAN/)).toBeNull();
  fireEvent.change(screen.getByLabelText(label+' (Optional)'),{target:{value}});
@@ -150,7 +150,7 @@ it('keeps home address before phone and retains country-specific identity requir
 });
 
 it('blocks unsupported country submission even with no returned field issues',async()=>{
- app.profile.country='US';app.issues=[];await open('review');
+ app.profile.country='CA';app.issues=[];await open('review');
  expect(screen.getByRole('button',{name:'Agree and submit'})).toBeDisabled();
  expect(screen.getByText(/Your draft is saved. Submission is unavailable/)).toBeVisible();
 });
@@ -194,7 +194,7 @@ it.each([['US','ABA routing number'],['GB','Sort Code'],['CA','Institution numbe
 
 it('collects US details: state of incorporation, account type, state dropdown and ZIP code',async()=>{
  app.profile.country='US';app.profile.entity='COMPANY';await open('tax');
- fireEvent.change(screen.getByLabelText('State of incorporation or organization (Optional)'),{target:{value:'Delaware'}});
+ fireEvent.change(screen.getByLabelText('State of incorporation or organization *'),{target:{value:'Delaware'}});
  fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
  await waitFor(()=>expect(app.profile.stateOfFormation).toBe('Delaware'));
  cleanup();await open('bank');
@@ -213,7 +213,7 @@ it('collects UK details: Ltd/PLC/LLP cards, CRN and VAT, postcode and county, PS
  expect(screen.getByRole('button',{name:'Private limited company (Ltd)'})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(screen.getByRole('button',{name:'Public limited company (PLC)'}));
  cleanup();await open('tax');
- fireEvent.change(screen.getByLabelText('Company Registration Number (CRN) (Optional)'),{target:{value:'12345678'}});
+ fireEvent.change(screen.getByLabelText('Company Registration Number (CRN) *'),{target:{value:'12345678'}});
  fireEvent.change(screen.getByLabelText('VAT number (Optional)'),{target:{value:'GB123456789'}});
  fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
  await waitFor(()=>expect(app.profile.vatNumber).toBe('GB123456789'));

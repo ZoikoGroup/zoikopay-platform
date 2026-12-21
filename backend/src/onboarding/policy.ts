@@ -4,6 +4,9 @@ import { countryTax } from './countryTax.js';
 import { countries } from './countries.js';
 import { z } from 'zod';
 export const POLICY = 'IN_SANDBOX_ONBOARDING_1';
+/** TEST sandbox submission for the US and UK, like India (lead approval, OPEN_QUESTIONS Q42 42.22). No provider is connected. */
+export const LOCAL_POLICIES: Record<string, string> = { US: 'US_SANDBOX_ONBOARDING_1', GB: 'GB_SANDBOX_ONBOARDING_1' };
+export const policyFor = (p: Pick<Profile, 'country'>) => LOCAL_POLICIES[p.country] ?? POLICY;
 export const TERMS = 'ZOIKO_SANDBOX_TERMS_1';
 export const entityTypes = ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'] as const;
 const text = (n = 500) => z.string().trim().max(n).default('');
@@ -25,13 +28,14 @@ export interface Requirement {
     }[];
 }
 export const businessProof = ['REGISTRATION', 'UDYAM', 'SHOP_LICENSE', 'TAX_RETURN', 'GST_CERTIFICATE', 'IEC_LICENSE', 'UTILITY_BILL'];
-export const supportsVerification = (p: Profile) => p.country === 'IN' && !['SINGLE_MEMBER_LLC','MULTI_MEMBER_LLC'].includes(p.businessStructure ?? '');
+export const supportsVerification = (p: Profile) => Boolean(LOCAL_POLICIES[p.country]) || p.country === 'IN' && !['SINGLE_MEMBER_LLC','MULTI_MEMBER_LLC'].includes(p.businessStructure ?? '');
 export function requirements(p: Profile): Requirement[] {
-    if (!supportsVerification(p)) {
+    if (!supportsVerification(p) || LOCAL_POLICIES[p.country]) {
         if (!countryConfig(p.country).collection || p.country === 'IN') return [];
-        // Internal draft collection checklist, not an approved jurisdictional CDD policy.
+        // US and UK: their TEST sandbox policy. Others: an internal draft collection checklist, not an approved jurisdictional CDD policy.
         const rows: Requirement[] = [];
-        const add = (kind:string, subject:string, name:string, types:string[], checks:string[]) => rows.push({key:kind+':'+subject,subject,name,types,checks,basis:countryConfig(p.country).version+':DRAFT_COLLECTION'});
+        const basis = LOCAL_POLICIES[p.country] ?? countryConfig(p.country).version+':DRAFT_COLLECTION';
+        const add = (kind:string, subject:string, name:string, types:string[], checks:string[]) => rows.push({key:kind+':'+subject,subject,name,types,checks,basis});
         const us = p.country === 'US', uk = p.country === 'GB';
         if (!isIndividual(p)) add('BUSINESS','business',us?'Articles of incorporation or organization':uk?'Certificate of incorporation':'Business registration certificate',us?['FORMATION_DOCUMENT','REGISTRATION']:uk?['CERT_INCORPORATION','REGISTRATION']:['REGISTRATION'],['BUSINESS']);
         if (uk && ['COMPANY','LLP'].includes(p.entity)) add('CONSTITUTION','business',p.entity==='LLP'?'LLP agreement':'Articles of association',['ARTICLES_OF_ASSOCIATION','CONSTITUTION'],['BUSINESS']);
@@ -89,7 +93,7 @@ export function issues(p: Profile, submission = false): Issue[] {
         if (person.phone && !/^\+[1-9][0-9]{7,14}$/.test(person.phone)) out.push({path:`people.${i}.phone`,message:'Enter a valid phone number with country code.'});
         if (submission && person.owns25Percent !== undefined && person.owns25Percent !== (person.ownership >= 25)) out.push({path:`people.${i}.ownership`,message:'Update the ownership percentage or declaration so they agree.'});
     });
-    if (!supportsVerification(p)) {
+    if (!supportsVerification(p) || LOCAL_POLICIES[p.country]) {
         const config = countryConfig(p.country);
         const check = (value:string|undefined,path:string,pattern:RegExp,label:string) => {if(value && !pattern.test(value))out.push({path,message:'Enter a valid '+label+'. Format is not verification.'});};
         check(p.phone,'phone',/^\+[1-9][0-9]{7,14}$/,'international phone number');
@@ -105,9 +109,9 @@ export function issues(p: Profile, submission = false): Issue[] {
         });
         const value = p.taxIdentifiers?.[p.country] ?? '';
         if (value && !countryTax(p.country).pattern.test(value)) out.push({path:'taxIdentifiers.' + p.country,message:'Enter a valid ' + countryTax(p.country).label + '. Format is not verification.'});
-        // US and UK: everything an application there needs, listed on Review. Still draft only (no approved local policy or provider).
+        // US and UK: everything an application there needs, listed on Review and checked on submit.
         if (submission) for (const i of localIssues(p, true)) if (!out.some(o => o.path === i.path)) out.push(i);
-        if (submission) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
+        if (submission && !supportsVerification(p)) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
         return out;
     }
     const need = (v: unknown, path: string, message: string) => { if (submission && (!v || typeof v === 'string' && !v.trim()))
@@ -349,11 +353,13 @@ export function reusable(p: Profile, from: Requirement, to: Requirement) {
 
 /** Versioned sandbox journey. Legacy step names remain readable, but extras are not required. */
 export const onboardingSteps = ['businessType', 'businessStructure', 'tax', 'business', 'representative', 'owners', 'products', 'bank', 'public', 'descriptor', 'documents', 'security', 'extras', 'fraud', 'taxExtra', 'climate', 'review'] as const;
-export const countryPolicies = countries.map(country => ({ ...country, draftAvailable: true, available: country.code === 'IN', collection: countryConfig(country.code).collection, collectionVersion: countryConfig(country.code).version, provider: countryConfig(country.code).provider, policy: country.code === 'IN' ? POLICY : null }));
-export function issuesForStep(p: Profile, step: string): Issue[] {
-    const all = issues(p, supportsVerification(p)); // Unsupported jurisdictions can navigate and save drafts only.
-    // US and UK drafts: show format mistakes (postcode, phone, account digits) on each step; required fields wait for Review.
-    if (!supportsVerification(p)) for (const i of localIssues(p, false)) if (!all.some(o => o.path === i.path)) all.push(i);
+export const countryPolicies = countries.map(country => ({ ...country, draftAvailable: true, available: country.code === 'IN' || Boolean(LOCAL_POLICIES[country.code]), collection: countryConfig(country.code).collection, collectionVersion: countryConfig(country.code).version, provider: countryConfig(country.code).provider, policy: country.code === 'IN' ? POLICY : LOCAL_POLICIES[country.code] ?? null }));
+/** `complete`: also count required US/UK fields, for the progress ticks (Continue only blocks on formats there). */
+export function issuesForStep(p: Profile, step: string, complete = false): Issue[] {
+    const local = Boolean(LOCAL_POLICIES[p.country]);
+    const all = issues(p, supportsVerification(p) && (!local || complete)); // Unsupported jurisdictions can navigate and save drafts only.
+    // US and UK: format mistakes (postcode, phone, account digits) show on each step; required fields are listed on Review.
+    if (local || !supportsVerification(p)) for (const i of localIssues(p, false)) if (!all.some(o => o.path === i.path)) all.push(i);
     const prefixes: Record<string, string[]> = { businessType: ['country','entity'], businessStructure: ['entity'], tax: ['pan','gstin','legalName','registration','taxIdentifiers','stateOfFormation','vatNumber','udyam'], business: ['address','operatingAddress','phone','website'], owners: ['people','beneficiaryClass','pscConfirmed'], representative: ['people'], products: ['category','description','capabilities','declarations','sourceOfFunds'], bank: ['bank'], public: ['support'], descriptor: ['descriptor','shortDescriptor'] };
     return all.filter(i => {
         if (!((prefixes[step] ?? []).some(prefix => i.path === prefix || i.path.startsWith(prefix + '.')))) return false;

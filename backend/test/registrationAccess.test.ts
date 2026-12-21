@@ -44,7 +44,7 @@ it('lists the complete country catalogue without granting unsupported verificati
  const {countryPolicies}=await import('../src/onboarding/policy.js');
  expect(countryPolicies).toHaveLength(249);
  expect(new Set(countryPolicies.map(c=>c.code)).size).toBe(249);
- expect(countryPolicies.filter(c=>c.available).map(c=>c.code)).toEqual(['IN']);
+ expect(countryPolicies.filter(c=>c.available).map(c=>c.code)).toEqual(['IN','GB','US']);
  for(const code of ['IN','US','GB','CA','AU','DE','ZA','NZ','JP','BR']) expect(countryPolicies.some(c=>c.code===code)).toBe(true);
- expect(countryPolicies.filter(c=>c.code!=='IN').every(c=>c.policy===null)).toBe(true);
+ expect(countryPolicies.filter(c=>!['IN','US','GB'].includes(c.code)).every(c=>c.policy===null)).toBe(true);
 });

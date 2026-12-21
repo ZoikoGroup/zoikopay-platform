@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { issues, issuesForStep, localIssues, profileSchema, requirements, supportsVerification, usIssues, type Profile } from '../src/onboarding/policy.js';
 
-/** United States and United Kingdom onboarding (TEST draft collection). Fictional values only. */
+/** United States and United Kingdom onboarding: TEST sandbox submission like India (Q42 42.22). Fictional values only. */
 function usProfile(entity: Profile['entity'] = 'COMPANY'): Profile {
   const address = { line1: '1 Fictional Way', line2: '', city: 'Test City', region: 'Delaware', postal: '19801' };
   return profileSchema.parse({
@@ -18,19 +18,21 @@ function usProfile(entity: Profile['entity'] = 'COMPANY'): Profile {
   });
 }
 
-describe('US onboarding collection (draft only)', () => {
-  it('a complete US company has no US issues, but submission stays off', () => {
+describe('US onboarding (TEST submission)', () => {
+  it('a complete US company has no issues and can be submitted in TEST', () => {
     const p = usProfile();
     expect(usIssues(p, true)).toEqual([]);
-    expect(supportsVerification(p)).toBe(false);
-    expect(issues(p, true).map((i) => i.path)).toEqual(['country']);
+    expect(supportsVerification(p)).toBe(true);
+    expect(issues(p, true)).toEqual([]);
   });
 
   it('lists what a US application still needs on Review', () => {
     const p = usProfile();
     p.taxIdentifiers = {}; p.stateOfFormation = ''; p.bank.aba = ''; delete p.bank.accountType; p.people[0]!.roles = ['REPRESENTATIVE', 'OWNER'];
     const paths = issues(p, true).map((i) => i.path);
-    for (const path of ['taxIdentifiers.US', 'stateOfFormation', 'bank.aba', 'bank.accountType', 'people', 'country']) expect(paths).toContain(path);
+    for (const path of ['taxIdentifiers.US', 'stateOfFormation', 'bank.aba', 'bank.accountType', 'people']) expect(paths).toContain(path);
+    expect(issuesForStep(p, 'tax')).toEqual([]); // Continue only blocks on formats...
+    expect(issuesForStep(p, 'tax', true).map((i) => i.path)).toContain('stateOfFormation'); // ...but the step is not ticked done.
   });
 
   it('checks US formats on each step without blocking empty drafts', () => {
@@ -64,7 +66,7 @@ describe('US onboarding collection (draft only)', () => {
     expect(r.find((x) => x.key === 'BUSINESS:business')?.types).toContain('FORMATION_DOCUMENT');
     expect(r.find((x) => x.key === 'BANK:business')?.types).toContain('VOIDED_CHECK');
     expect(r.find((x) => x.key.startsWith('IDENTITY:'))?.types).toEqual(['DRIVING_LICENSE']);
-    expect(r.every((x) => x.basis === 'GLOBAL_COLLECTION_1:DRAFT_COLLECTION')).toBe(true);
+    expect(r.every((x) => x.basis === 'US_SANDBOX_ONBOARDING_1')).toBe(true);
   });
 });
 
@@ -81,19 +83,19 @@ function ukProfile(entity: Profile['entity'] = 'COMPANY'): Profile {
   });
 }
 
-describe('UK onboarding collection (draft only)', () => {
-  it('a complete UK limited company has no UK issues, but submission stays off', () => {
+describe('UK onboarding (TEST submission)', () => {
+  it('a complete UK limited company has no issues and can be submitted in TEST', () => {
     const p = ukProfile();
     expect(localIssues(p, true)).toEqual([]);
-    expect(supportsVerification(p)).toBe(false);
-    expect(issues(p, true).map((i) => i.path)).toEqual(['country']);
+    expect(supportsVerification(p)).toBe(true);
+    expect(issues(p, true)).toEqual([]);
   });
 
   it('lists what a UK application still needs on Review: UTR, CRN, sort code, directors, PSC', () => {
     const p = ukProfile();
     p.taxIdentifiers = {}; p.registration = ''; p.bank.sortCode = ''; p.pscConfirmed = false; p.people[0]!.roles = ['REPRESENTATIVE'];
     const paths = issues(p, true).map((i) => i.path);
-    for (const path of ['taxIdentifiers.GB', 'registration', 'bank.sortCode', 'pscConfirmed', 'people', 'country']) expect(paths).toContain(path);
+    for (const path of ['taxIdentifiers.GB', 'registration', 'bank.sortCode', 'pscConfirmed', 'people']) expect(paths).toContain(path);
   });
 
   it('checks UK formats on each step: postcode, +44 phone, CRN, VAT, 8-digit account', () => {
@@ -121,6 +123,6 @@ describe('UK onboarding collection (draft only)', () => {
     expect(r.find((x) => x.key === 'TAX:business')?.types).toContain('HMRC_LETTER');
     expect(r.some((x) => x.key === 'VAT:business')).toBe(true);
     expect(r.find((x) => x.key === 'ADDRESS:business')?.types).toContain('COUNCIL_TAX_BILL');
-    expect(r.every((x) => x.basis === 'GLOBAL_COLLECTION_1:DRAFT_COLLECTION')).toBe(true);
+    expect(r.every((x) => x.basis === 'GB_SANDBOX_ONBOARDING_1')).toBe(true);
   });
 });
