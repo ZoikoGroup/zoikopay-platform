@@ -6,12 +6,1067 @@
 package governanceapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"time"
+
+	"github.com/oapi-codegen/runtime"
 )
+
+// Defines values for WebhookAttemptObject.
+const (
+	WebhookAttemptObjectWebhookAttempt WebhookAttemptObject = "webhook_attempt"
+)
+
+// Valid indicates whether the value is a known member of the WebhookAttemptObject enum.
+func (e WebhookAttemptObject) Valid() bool {
+	switch e {
+	case WebhookAttemptObjectWebhookAttempt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookAttemptTransportError.
+const (
+	Connect WebhookAttemptTransportError = "connect"
+	Timeout WebhookAttemptTransportError = "timeout"
+	Tls     WebhookAttemptTransportError = "tls"
+	Unsafe  WebhookAttemptTransportError = "unsafe"
+)
+
+// Valid indicates whether the value is a known member of the WebhookAttemptTransportError enum.
+func (e WebhookAttemptTransportError) Valid() bool {
+	switch e {
+	case Connect:
+		return true
+	case Timeout:
+		return true
+	case Tls:
+		return true
+	case Unsafe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookAttemptOutcome.
+const (
+	WebhookAttemptOutcomeAcknowledged    WebhookAttemptOutcome = "acknowledged"
+	WebhookAttemptOutcomeEgressBlocked   WebhookAttemptOutcome = "egress_blocked"
+	WebhookAttemptOutcomeNoAnswer        WebhookAttemptOutcome = "no_answer"
+	WebhookAttemptOutcomeRedirectRefused WebhookAttemptOutcome = "redirect_refused"
+	WebhookAttemptOutcomeRejected        WebhookAttemptOutcome = "rejected"
+	WebhookAttemptOutcomeRetryable       WebhookAttemptOutcome = "retryable"
+)
+
+// Valid indicates whether the value is a known member of the WebhookAttemptOutcome enum.
+func (e WebhookAttemptOutcome) Valid() bool {
+	switch e {
+	case WebhookAttemptOutcomeAcknowledged:
+		return true
+	case WebhookAttemptOutcomeEgressBlocked:
+		return true
+	case WebhookAttemptOutcomeNoAnswer:
+		return true
+	case WebhookAttemptOutcomeRedirectRefused:
+		return true
+	case WebhookAttemptOutcomeRejected:
+		return true
+	case WebhookAttemptOutcomeRetryable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookBulkResendObject.
+const (
+	WebhookBulkResendObjectWebhookBulkResend WebhookBulkResendObject = "webhook_bulk_resend"
+)
+
+// Valid indicates whether the value is a known member of the WebhookBulkResendObject enum.
+func (e WebhookBulkResendObject) Valid() bool {
+	switch e {
+	case WebhookBulkResendObjectWebhookBulkResend:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookDeliveryKind.
+const (
+	WebhookDeliveryKindEvent  WebhookDeliveryKind = "event"
+	WebhookDeliveryKindResend WebhookDeliveryKind = "resend"
+	WebhookDeliveryKindTest   WebhookDeliveryKind = "test"
+)
+
+// Valid indicates whether the value is a known member of the WebhookDeliveryKind enum.
+func (e WebhookDeliveryKind) Valid() bool {
+	switch e {
+	case WebhookDeliveryKindEvent:
+		return true
+	case WebhookDeliveryKindResend:
+		return true
+	case WebhookDeliveryKindTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookDeliveryObject.
+const (
+	WebhookDeliveryObjectWebhookDelivery WebhookDeliveryObject = "webhook_delivery"
+)
+
+// Valid indicates whether the value is a known member of the WebhookDeliveryObject enum.
+func (e WebhookDeliveryObject) Valid() bool {
+	switch e {
+	case WebhookDeliveryObjectWebhookDelivery:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookDeliveryListObject.
+const (
+	WebhookDeliveryListObjectList WebhookDeliveryListObject = "list"
+)
+
+// Valid indicates whether the value is a known member of the WebhookDeliveryListObject enum.
+func (e WebhookDeliveryListObject) Valid() bool {
+	switch e {
+	case WebhookDeliveryListObjectList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookDeliveryStatus.
+const (
+	WebhookDeliveryStatusAcknowledged   WebhookDeliveryStatus = "acknowledged"
+	WebhookDeliveryStatusExhausted      WebhookDeliveryStatus = "exhausted"
+	WebhookDeliveryStatusHeld           WebhookDeliveryStatus = "held"
+	WebhookDeliveryStatusLeased         WebhookDeliveryStatus = "leased"
+	WebhookDeliveryStatusQuarantined    WebhookDeliveryStatus = "quarantined"
+	WebhookDeliveryStatusQueued         WebhookDeliveryStatus = "queued"
+	WebhookDeliveryStatusRetryScheduled WebhookDeliveryStatus = "retry_scheduled"
+)
+
+// Valid indicates whether the value is a known member of the WebhookDeliveryStatus enum.
+func (e WebhookDeliveryStatus) Valid() bool {
+	switch e {
+	case WebhookDeliveryStatusAcknowledged:
+		return true
+	case WebhookDeliveryStatusExhausted:
+		return true
+	case WebhookDeliveryStatusHeld:
+		return true
+	case WebhookDeliveryStatusLeased:
+		return true
+	case WebhookDeliveryStatusQuarantined:
+		return true
+	case WebhookDeliveryStatusQueued:
+		return true
+	case WebhookDeliveryStatusRetryScheduled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEndpointEnvironment.
+const (
+	WebhookEndpointEnvironmentLive WebhookEndpointEnvironment = "live"
+	WebhookEndpointEnvironmentTest WebhookEndpointEnvironment = "test"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEndpointEnvironment enum.
+func (e WebhookEndpointEnvironment) Valid() bool {
+	switch e {
+	case WebhookEndpointEnvironmentLive:
+		return true
+	case WebhookEndpointEnvironmentTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEndpointObject.
+const (
+	WebhookEndpointObjectWebhookEndpoint WebhookEndpointObject = "webhook_endpoint"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEndpointObject enum.
+func (e WebhookEndpointObject) Valid() bool {
+	switch e {
+	case WebhookEndpointObjectWebhookEndpoint:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEndpointCreatedObject.
+const (
+	WebhookEndpointCreatedObjectWebhookEndpointCreated WebhookEndpointCreatedObject = "webhook_endpoint_created"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEndpointCreatedObject enum.
+func (e WebhookEndpointCreatedObject) Valid() bool {
+	switch e {
+	case WebhookEndpointCreatedObjectWebhookEndpointCreated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEndpointListObject.
+const (
+	WebhookEndpointListObjectList WebhookEndpointListObject = "list"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEndpointListObject enum.
+func (e WebhookEndpointListObject) Valid() bool {
+	switch e {
+	case WebhookEndpointListObjectList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEndpointStatus.
+const (
+	WebhookEndpointStatusActive              WebhookEndpointStatus = "active"
+	WebhookEndpointStatusDisabled            WebhookEndpointStatus = "disabled"
+	WebhookEndpointStatusPendingVerification WebhookEndpointStatus = "pending_verification"
+	WebhookEndpointStatusRevoked             WebhookEndpointStatus = "revoked"
+	WebhookEndpointStatusSuspended           WebhookEndpointStatus = "suspended"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEndpointStatus enum.
+func (e WebhookEndpointStatus) Valid() bool {
+	switch e {
+	case WebhookEndpointStatusActive:
+		return true
+	case WebhookEndpointStatusDisabled:
+		return true
+	case WebhookEndpointStatusPendingVerification:
+		return true
+	case WebhookEndpointStatusRevoked:
+		return true
+	case WebhookEndpointStatusSuspended:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEventEnvironment.
+const (
+	WebhookEventEnvironmentLive WebhookEventEnvironment = "live"
+	WebhookEventEnvironmentTest WebhookEventEnvironment = "test"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEventEnvironment enum.
+func (e WebhookEventEnvironment) Valid() bool {
+	switch e {
+	case WebhookEventEnvironmentLive:
+		return true
+	case WebhookEventEnvironmentTest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEventObject.
+const (
+	WebhookEventObjectEvent WebhookEventObject = "event"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEventObject enum.
+func (e WebhookEventObject) Valid() bool {
+	switch e {
+	case WebhookEventObjectEvent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEventListObject.
+const (
+	WebhookEventListObjectList WebhookEventListObject = "list"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEventListObject enum.
+func (e WebhookEventListObject) Valid() bool {
+	switch e {
+	case WebhookEventListObjectList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEventTypeObject.
+const (
+	WebhookEventTypeObjectWebhookEventType WebhookEventTypeObject = "webhook_event_type"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEventTypeObject enum.
+func (e WebhookEventTypeObject) Valid() bool {
+	switch e {
+	case WebhookEventTypeObjectWebhookEventType:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookEventTypeListObject.
+const (
+	WebhookEventTypeListObjectList WebhookEventTypeListObject = "list"
+)
+
+// Valid indicates whether the value is a known member of the WebhookEventTypeListObject enum.
+func (e WebhookEventTypeListObject) Valid() bool {
+	switch e {
+	case WebhookEventTypeListObjectList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookResendObject.
+const (
+	WebhookResendObjectWebhookResend WebhookResendObject = "webhook_resend"
+)
+
+// Valid indicates whether the value is a known member of the WebhookResendObject enum.
+func (e WebhookResendObject) Valid() bool {
+	switch e {
+	case WebhookResendObjectWebhookResend:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookSecretRollMode.
+const (
+	Emergency WebhookSecretRollMode = "emergency"
+	Planned   WebhookSecretRollMode = "planned"
+)
+
+// Valid indicates whether the value is a known member of the WebhookSecretRollMode enum.
+func (e WebhookSecretRollMode) Valid() bool {
+	switch e {
+	case Emergency:
+		return true
+	case Planned:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookSigningSecretObject.
+const (
+	WebhookSigningSecretObjectWebhookSigningSecret WebhookSigningSecretObject = "webhook_signing_secret"
+)
+
+// Valid indicates whether the value is a known member of the WebhookSigningSecretObject enum.
+func (e WebhookSigningSecretObject) Valid() bool {
+	switch e {
+	case WebhookSigningSecretObjectWebhookSigningSecret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookSigningSecretIssuedObject.
+const (
+	WebhookSigningSecretIssuedObjectWebhookSigningSecret WebhookSigningSecretIssuedObject = "webhook_signing_secret"
+)
+
+// Valid indicates whether the value is a known member of the WebhookSigningSecretIssuedObject enum.
+func (e WebhookSigningSecretIssuedObject) Valid() bool {
+	switch e {
+	case WebhookSigningSecretIssuedObjectWebhookSigningSecret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookSigningSecretIssuedState.
+const (
+	WebhookSigningSecretIssuedStateActive WebhookSigningSecretIssuedState = "active"
+	WebhookSigningSecretIssuedStateNext   WebhookSigningSecretIssuedState = "next"
+)
+
+// Valid indicates whether the value is a known member of the WebhookSigningSecretIssuedState enum.
+func (e WebhookSigningSecretIssuedState) Valid() bool {
+	switch e {
+	case WebhookSigningSecretIssuedStateActive:
+		return true
+	case WebhookSigningSecretIssuedStateNext:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookSigningSecretListObject.
+const (
+	WebhookSigningSecretListObjectList WebhookSigningSecretListObject = "list"
+)
+
+// Valid indicates whether the value is a known member of the WebhookSigningSecretListObject enum.
+func (e WebhookSigningSecretListObject) Valid() bool {
+	switch e {
+	case WebhookSigningSecretListObjectList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookSigningSecretState.
+const (
+	WebhookSigningSecretStateActive  WebhookSigningSecretState = "active"
+	WebhookSigningSecretStateNext    WebhookSigningSecretState = "next"
+	WebhookSigningSecretStateRetired WebhookSigningSecretState = "retired"
+	WebhookSigningSecretStateRevoked WebhookSigningSecretState = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the WebhookSigningSecretState enum.
+func (e WebhookSigningSecretState) Valid() bool {
+	switch e {
+	case WebhookSigningSecretStateActive:
+		return true
+	case WebhookSigningSecretStateNext:
+		return true
+	case WebhookSigningSecretStateRetired:
+		return true
+	case WebhookSigningSecretStateRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookTestEventObject.
+const (
+	WebhookTestEventObjectWebhookTestEvent WebhookTestEventObject = "webhook_test_event"
+)
+
+// Valid indicates whether the value is a known member of the WebhookTestEventObject enum.
+func (e WebhookTestEventObject) Valid() bool {
+	switch e {
+	case WebhookTestEventObjectWebhookTestEvent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WebhookUrlCheckObject.
+const (
+	WebhookUrlCheckObjectWebhookUrlCheck WebhookUrlCheckObject = "webhook_url_check"
+)
+
+// Valid indicates whether the value is a known member of the WebhookUrlCheckObject enum.
+func (e WebhookUrlCheckObject) Valid() bool {
+	switch e {
+	case WebhookUrlCheckObjectWebhookUrlCheck:
+		return true
+	default:
+		return false
+	}
+}
+
+// Problem defines model for Problem.
+type Problem struct {
+	Code      string  `json:"code"`
+	Detail    *string `json:"detail,omitempty"`
+	RequestId *string `json:"request_id,omitempty"`
+	Retryable *bool   `json:"retryable,omitempty"`
+	Status    int     `json:"status"`
+	Title     string  `json:"title"`
+	TraceId   string  `json:"trace_id"`
+	Type      string  `json:"type"`
+}
+
+// WebhookAttempt defines model for WebhookAttempt.
+type WebhookAttempt struct {
+	AttemptNumber int                  `json:"attempt_number"`
+	ConnectedIp   *string              `json:"connected_ip,omitempty"`
+	FinishedAt    time.Time            `json:"finished_at"`
+	HttpStatus    *int                 `json:"http_status,omitempty"`
+	Id            string               `json:"id"`
+	Object        WebhookAttemptObject `json:"object"`
+
+	// Outcome no_answer (a timeout or reset) is not a failure of the endpoint and is retried (04-07 §9).
+	Outcome         WebhookAttemptOutcome         `json:"outcome"`
+	SignedAt        *time.Time                    `json:"signed_at,omitempty"`
+	SigningSecretId *string                       `json:"signing_secret_id,omitempty"`
+	StartedAt       time.Time                     `json:"started_at"`
+	TransportError  *WebhookAttemptTransportError `json:"transport_error,omitempty"`
+}
+
+// WebhookAttemptObject defines model for WebhookAttempt.Object.
+type WebhookAttemptObject string
+
+// WebhookAttemptTransportError defines model for WebhookAttempt.TransportError.
+type WebhookAttemptTransportError string
+
+// WebhookAttemptOutcome no_answer (a timeout or reset) is not a failure of the endpoint and is retried (04-07 §9).
+type WebhookAttemptOutcome string
+
+// WebhookBulkResend defines model for WebhookBulkResend.
+type WebhookBulkResend struct {
+	Object WebhookBulkResendObject `json:"object"`
+	Queued []WebhookResend         `json:"queued"`
+
+	// Skipped Deliveries in the range that reached the per-event resend cap.
+	Skipped int `json:"skipped"`
+}
+
+// WebhookBulkResendObject defines model for WebhookBulkResend.Object.
+type WebhookBulkResendObject string
+
+// WebhookBulkResendRequest defines model for WebhookBulkResendRequest.
+type WebhookBulkResendRequest struct {
+	EndpointId string    `json:"endpoint_id"`
+	From       time.Time `json:"from"`
+	To         time.Time `json:"to"`
+}
+
+// WebhookDelivery defines model for WebhookDelivery.
+type WebhookDelivery struct {
+	AttemptCount int `json:"attempt_count"`
+
+	// Attempts Present when one delivery is retrieved.
+	Attempts    *[]WebhookAttempt `json:"attempts,omitempty"`
+	CompletedAt *time.Time        `json:"completed_at,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+	EndpointId  string            `json:"endpoint_id"`
+	EventId     string            `json:"event_id"`
+
+	// EventType A public event type (Q45 45.14; names pending 45.L1).
+	EventType *WebhookEventTypeName `json:"event_type,omitempty"`
+	ExpiresAt time.Time             `json:"expires_at"`
+	Id        string                `json:"id"`
+	Kind      WebhookDeliveryKind   `json:"kind"`
+
+	// LastOutcome no_answer (a timeout or reset) is not a failure of the endpoint and is retried (04-07 §9).
+	LastOutcome   *WebhookAttemptOutcome `json:"last_outcome,omitempty"`
+	NextAttemptAt *time.Time             `json:"next_attempt_at,omitempty"`
+	Object        WebhookDeliveryObject  `json:"object"`
+	ResendOf      *string                `json:"resend_of,omitempty"`
+
+	// Status leased is being sent; exhausted gave up after the retries or the 24-hour limit; quarantined was rejected (410 or a refused redirect); held waits for a paused endpoint (Q45 45.16).
+	Status WebhookDeliveryStatus `json:"status"`
+}
+
+// WebhookDeliveryKind defines model for WebhookDelivery.Kind.
+type WebhookDeliveryKind string
+
+// WebhookDeliveryObject defines model for WebhookDelivery.Object.
+type WebhookDeliveryObject string
+
+// WebhookDeliveryList defines model for WebhookDeliveryList.
+type WebhookDeliveryList struct {
+	Data    []WebhookDelivery         `json:"data"`
+	HasMore bool                      `json:"has_more"`
+	Object  WebhookDeliveryListObject `json:"object"`
+}
+
+// WebhookDeliveryListObject defines model for WebhookDeliveryList.Object.
+type WebhookDeliveryListObject string
+
+// WebhookDeliveryStatus leased is being sent; exhausted gave up after the retries or the 24-hour limit; quarantined was rejected (410 or a refused redirect); held waits for a paused endpoint (Q45 45.16).
+type WebhookDeliveryStatus string
+
+// WebhookEnabledEvents Public event types to send; only available types. Test events are sent regardless.
+type WebhookEnabledEvents = []WebhookEventTypeName
+
+// WebhookEndpoint Never carries the full URL or a secret.
+type WebhookEndpoint struct {
+	ApiVersion    string                     `json:"api_version"`
+	CreatedAt     time.Time                  `json:"created_at"`
+	DeletedAt     *time.Time                 `json:"deleted_at,omitempty"`
+	Description   *string                    `json:"description,omitempty"`
+	EnabledEvents []WebhookEventTypeName     `json:"enabled_events"`
+	Environment   WebhookEndpointEnvironment `json:"environment"`
+	Id            string                     `json:"id"`
+
+	// LocalTest True for an http://localhost TEST target.
+	LocalTest  *bool                 `json:"local_test,omitempty"`
+	MerchantId string                `json:"merchant_id"`
+	Object     WebhookEndpointObject `json:"object"`
+
+	// Status pending_verification until a test event is acknowledged; disabled by the merchant; suspended after repeated failures (Q45 45.L3); revoked once deleted. Lower case on the wire (Q29).
+	Status     WebhookEndpointStatus `json:"status"`
+	UpdatedAt  time.Time             `json:"updated_at"`
+	UrlHost    string                `json:"url_host"`
+	Verified   bool                  `json:"verified"`
+	VerifiedAt *time.Time            `json:"verified_at,omitempty"`
+	Version    int64                 `json:"version"`
+}
+
+// WebhookEndpointEnvironment defines model for WebhookEndpoint.Environment.
+type WebhookEndpointEnvironment string
+
+// WebhookEndpointObject defines model for WebhookEndpoint.Object.
+type WebhookEndpointObject string
+
+// WebhookEndpointCreate defines model for WebhookEndpointCreate.
+type WebhookEndpointCreate struct {
+	Description *string `json:"description,omitempty"`
+
+	// EnabledEvents Public event types to send; only available types. Test events are sent regardless.
+	EnabledEvents *WebhookEnabledEvents `json:"enabled_events,omitempty"`
+
+	// Url https only, with no user information or fragment, on an allowed port, and every resolved address public (04-07 §8). http to localhost is accepted only by a TEST deployment configured for local testing.
+	Url WebhookUrl `json:"url"`
+}
+
+// WebhookEndpointCreated defines model for WebhookEndpointCreated.
+type WebhookEndpointCreated struct {
+	// Endpoint Never carries the full URL or a secret.
+	Endpoint WebhookEndpoint              `json:"endpoint"`
+	Object   WebhookEndpointCreatedObject `json:"object"`
+
+	// SigningSecret Present in the first response only, not on an idempotent replay.
+	SigningSecret *WebhookSigningSecretIssued `json:"signing_secret,omitempty"`
+}
+
+// WebhookEndpointCreatedObject defines model for WebhookEndpointCreated.Object.
+type WebhookEndpointCreatedObject string
+
+// WebhookEndpointList defines model for WebhookEndpointList.
+type WebhookEndpointList struct {
+	Data   []WebhookEndpoint         `json:"data"`
+	Object WebhookEndpointListObject `json:"object"`
+}
+
+// WebhookEndpointListObject defines model for WebhookEndpointList.Object.
+type WebhookEndpointListObject string
+
+// WebhookEndpointStatus pending_verification until a test event is acknowledged; disabled by the merchant; suspended after repeated failures (Q45 45.L3); revoked once deleted. Lower case on the wire (Q29).
+type WebhookEndpointStatus string
+
+// WebhookEndpointUpdate Fields to change; absent fields are kept. An empty description removes it.
+type WebhookEndpointUpdate struct {
+	Description *string `json:"description,omitempty"`
+
+	// EnabledEvents Public event types to send; only available types. Test events are sent regardless.
+	EnabledEvents *WebhookEnabledEvents `json:"enabled_events,omitempty"`
+
+	// Url https only, with no user information or fragment, on an allowed port, and every resolved address public (04-07 §8). http to localhost is accepted only by a TEST deployment configured for local testing.
+	Url *WebhookUrl `json:"url,omitempty"`
+}
+
+// WebhookEvent defines model for WebhookEvent.
+type WebhookEvent struct {
+	ApiVersion string `json:"api_version"`
+
+	// Body The exact JSON body that is signed and sent on every attempt and resend: id, type, schema_version, api_version, occurred_at, environment and data {object, id}. data.status is pending 45.L1.
+	Body          map[string]interface{}  `json:"body"`
+	CreatedAt     time.Time               `json:"created_at"`
+	DeliveryCount int                     `json:"delivery_count"`
+	Environment   WebhookEventEnvironment `json:"environment"`
+	Id            string                  `json:"id"`
+	Object        WebhookEventObject      `json:"object"`
+	OccurredAt    time.Time               `json:"occurred_at"`
+	SchemaVersion string                  `json:"schema_version"`
+
+	// Simulated True for test events.
+	Simulated bool `json:"simulated"`
+
+	// Type A public event type (Q45 45.14; names pending 45.L1).
+	Type WebhookEventTypeName `json:"type"`
+}
+
+// WebhookEventEnvironment defines model for WebhookEvent.Environment.
+type WebhookEventEnvironment string
+
+// WebhookEventObject defines model for WebhookEvent.Object.
+type WebhookEventObject string
+
+// WebhookEventList defines model for WebhookEventList.
+type WebhookEventList struct {
+	Data    []WebhookEvent         `json:"data"`
+	HasMore bool                   `json:"has_more"`
+	Object  WebhookEventListObject `json:"object"`
+}
+
+// WebhookEventListObject defines model for WebhookEventList.Object.
+type WebhookEventListObject string
+
+// WebhookEventType defines model for WebhookEventType.
+type WebhookEventType struct {
+	Available bool   `json:"available"`
+	Group     string `json:"group"`
+	Meaning   string `json:"meaning"`
+
+	// Name A public event type (Q45 45.14; names pending 45.L1).
+	Name WebhookEventTypeName `json:"name"`
+
+	// NotMeaning What the event must not be taken to mean.
+	NotMeaning string                 `json:"not_meaning"`
+	Object     WebhookEventTypeObject `json:"object"`
+
+	// ObjectType The object in data.object, such as payment_intent.
+	ObjectType    string `json:"object_type"`
+	SchemaVersion string `json:"schema_version"`
+
+	// UnavailableReason Present when available is false.
+	UnavailableReason *string `json:"unavailable_reason,omitempty"`
+}
+
+// WebhookEventTypeObject defines model for WebhookEventType.Object.
+type WebhookEventTypeObject string
+
+// WebhookEventTypeList defines model for WebhookEventTypeList.
+type WebhookEventTypeList struct {
+	Data   []WebhookEventType         `json:"data"`
+	Object WebhookEventTypeListObject `json:"object"`
+}
+
+// WebhookEventTypeListObject defines model for WebhookEventTypeList.Object.
+type WebhookEventTypeListObject string
+
+// WebhookEventTypeName A public event type (Q45 45.14; names pending 45.L1).
+type WebhookEventTypeName = string
+
+// WebhookResend defines model for WebhookResend.
+type WebhookResend struct {
+	DeliveryId string              `json:"delivery_id"`
+	Object     WebhookResendObject `json:"object"`
+	ResendOf   string              `json:"resend_of"`
+}
+
+// WebhookResendObject defines model for WebhookResend.Object.
+type WebhookResendObject string
+
+// WebhookSecretRoll defines model for WebhookSecretRoll.
+type WebhookSecretRoll struct {
+	// Mode planned keeps the active secret until the next one is confirmed; emergency replaces it at once.
+	Mode WebhookSecretRollMode `json:"mode"`
+
+	// Reason Required for an emergency roll; recorded in the audit log.
+	Reason *string `json:"reason,omitempty"`
+}
+
+// WebhookSecretRollMode planned keeps the active secret until the next one is confirmed; emergency replaces it at once.
+type WebhookSecretRollMode string
+
+// WebhookSigningSecret A signing secret's metadata; never its value.
+type WebhookSigningSecret struct {
+	ActivatedAt *time.Time `json:"activated_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+
+	// ExpiresAt When a next secret is revoked if not confirmed.
+	ExpiresAt *time.Time                 `json:"expires_at,omitempty"`
+	Id        string                     `json:"id"`
+	Object    WebhookSigningSecretObject `json:"object"`
+	RetiredAt *time.Time                 `json:"retired_at,omitempty"`
+	RevokedAt *time.Time                 `json:"revoked_at,omitempty"`
+
+	// State next waits for a confirmed test; retired after a roll; revoked by delete, cancel or emergency roll.
+	State WebhookSigningSecretState `json:"state"`
+}
+
+// WebhookSigningSecretObject defines model for WebhookSigningSecret.Object.
+type WebhookSigningSecretObject string
+
+// WebhookSigningSecretIssued A new signing secret. The value is returned once, here; Zoiko Pay stores it encrypted and never shows it again (Q45 45.12).
+type WebhookSigningSecretIssued struct {
+	EndpointId string                           `json:"endpoint_id"`
+	Id         string                           `json:"id"`
+	Object     WebhookSigningSecretIssuedObject `json:"object"`
+	Secret     string                           `json:"secret"`
+	State      WebhookSigningSecretIssuedState  `json:"state"`
+}
+
+// WebhookSigningSecretIssuedObject defines model for WebhookSigningSecretIssued.Object.
+type WebhookSigningSecretIssuedObject string
+
+// WebhookSigningSecretIssuedState defines model for WebhookSigningSecretIssued.State.
+type WebhookSigningSecretIssuedState string
+
+// WebhookSigningSecretList defines model for WebhookSigningSecretList.
+type WebhookSigningSecretList struct {
+	Data   []WebhookSigningSecret         `json:"data"`
+	Object WebhookSigningSecretListObject `json:"object"`
+}
+
+// WebhookSigningSecretListObject defines model for WebhookSigningSecretList.Object.
+type WebhookSigningSecretListObject string
+
+// WebhookSigningSecretState next waits for a confirmed test; retired after a roll; revoked by delete, cancel or emergency roll.
+type WebhookSigningSecretState string
+
+// WebhookTestEvent defines model for WebhookTestEvent.
+type WebhookTestEvent struct {
+	DeliveryId string                 `json:"delivery_id"`
+	EventId    string                 `json:"event_id"`
+	Object     WebhookTestEventObject `json:"object"`
+}
+
+// WebhookTestEventObject defines model for WebhookTestEvent.Object.
+type WebhookTestEventObject string
+
+// WebhookUrl https only, with no user information or fragment, on an allowed port, and every resolved address public (04-07 §8). http to localhost is accepted only by a TEST deployment configured for local testing.
+type WebhookUrl = string
+
+// WebhookUrlCheck defines model for WebhookUrlCheck.
+type WebhookUrlCheck struct {
+	Allowed bool `json:"allowed"`
+
+	// Host The host that would be shown for the endpoint.
+	Host   *string               `json:"host,omitempty"`
+	Object WebhookUrlCheckObject `json:"object"`
+
+	// Reason Why the URL would be refused; present when allowed is false.
+	Reason *string `json:"reason,omitempty"`
+}
+
+// WebhookUrlCheckObject defines model for WebhookUrlCheck.Object.
+type WebhookUrlCheckObject string
+
+// WebhookUrlCheckRequest defines model for WebhookUrlCheckRequest.
+type WebhookUrlCheckRequest struct {
+	// Url https only, with no user information or fragment, on an allowed port, and every resolved address public (04-07 §8). http to localhost is accepted only by a TEST deployment configured for local testing.
+	Url WebhookUrl `json:"url"`
+}
+
+// IdempotencyKey defines model for IdempotencyKey.
+type IdempotencyKey = string
+
+// MerchantId defines model for MerchantId.
+type MerchantId = string
+
+// WebhookConfirmHost defines model for WebhookConfirmHost.
+type WebhookConfirmHost = string
+
+// WebhookDeliveryId defines model for WebhookDeliveryId.
+type WebhookDeliveryId = string
+
+// WebhookEndpointId defines model for WebhookEndpointId.
+type WebhookEndpointId = string
+
+// WebhookEndpointIfMatch defines model for WebhookEndpointIfMatch.
+type WebhookEndpointIfMatch = string
+
+// WebhookEventId defines model for WebhookEventId.
+type WebhookEventId = string
+
+// WebhookListLimit defines model for WebhookListLimit.
+type WebhookListLimit = int
+
+// WebhookSigningSecretId defines model for WebhookSigningSecretId.
+type WebhookSigningSecretId = string
+
+// WebhookStartingAfter defines model for WebhookStartingAfter.
+type WebhookStartingAfter = string
+
+// Unauthenticated defines model for Unauthenticated.
+type Unauthenticated = Problem
+
+// ListWebhookEventsParams defines parameters for ListWebhookEvents.
+type ListWebhookEventsParams struct {
+	// Limit Page size.
+	Limit *WebhookListLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// StartingAfter The last id of the previous page; the next page starts after it.
+	StartingAfter *WebhookStartingAfter `form:"starting_after,omitempty" json:"starting_after,omitempty"`
+}
+
+// ResendWebhookDeliveriesParams defines parameters for ResendWebhookDeliveries.
+type ResendWebhookDeliveriesParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// ResendWebhookDeliveryParams defines parameters for ResendWebhookDelivery.
+type ResendWebhookDeliveryParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// CreateWebhookEndpointParams defines parameters for CreateWebhookEndpoint.
+type CreateWebhookEndpointParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// ValidateWebhookEndpointUrlParams defines parameters for ValidateWebhookEndpointUrl.
+type ValidateWebhookEndpointUrlParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// DeleteWebhookEndpointParams defines parameters for DeleteWebhookEndpoint.
+type DeleteWebhookEndpointParams struct {
+	// ConfirmHost The endpoint's host, typed by the person deleting it (case and surrounding spaces ignored).
+	ConfirmHost WebhookConfirmHost `form:"confirm_host" json:"confirm_host"`
+}
+
+// UpdateWebhookEndpointParams defines parameters for UpdateWebhookEndpoint.
+type UpdateWebhookEndpointParams struct {
+	// IfMatch The endpoint's ETag; a stale value gets 409 version_conflict.
+	IfMatch WebhookEndpointIfMatch `json:"If-Match"`
+}
+
+// ListWebhookDeliveriesParams defines parameters for ListWebhookDeliveries.
+type ListWebhookDeliveriesParams struct {
+	// Limit Page size.
+	Limit *WebhookListLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// StartingAfter The last id of the previous page; the next page starts after it.
+	StartingAfter *WebhookStartingAfter `form:"starting_after,omitempty" json:"starting_after,omitempty"`
+}
+
+// DisableWebhookEndpointParams defines parameters for DisableWebhookEndpoint.
+type DisableWebhookEndpointParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// EnableWebhookEndpointParams defines parameters for EnableWebhookEndpoint.
+type EnableWebhookEndpointParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// RollWebhookSigningSecretParams defines parameters for RollWebhookSigningSecret.
+type RollWebhookSigningSecretParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// ActivateWebhookSigningSecretParams defines parameters for ActivateWebhookSigningSecret.
+type ActivateWebhookSigningSecretParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// RevokeWebhookSigningSecretParams defines parameters for RevokeWebhookSigningSecret.
+type RevokeWebhookSigningSecretParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// SendWebhookRollTestEventParams defines parameters for SendWebhookRollTestEvent.
+type SendWebhookRollTestEventParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// SendWebhookTestEventParams defines parameters for SendWebhookTestEvent.
+type SendWebhookTestEventParams struct {
+	// IdempotencyKey Client-generated UUID; a retry with the same key and body replays the first result (04-08).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// ResendWebhookDeliveriesJSONRequestBody defines body for ResendWebhookDeliveries for application/json ContentType.
+type ResendWebhookDeliveriesJSONRequestBody = WebhookBulkResendRequest
+
+// CreateWebhookEndpointJSONRequestBody defines body for CreateWebhookEndpoint for application/json ContentType.
+type CreateWebhookEndpointJSONRequestBody = WebhookEndpointCreate
+
+// ValidateWebhookEndpointUrlJSONRequestBody defines body for ValidateWebhookEndpointUrl for application/json ContentType.
+type ValidateWebhookEndpointUrlJSONRequestBody = WebhookUrlCheckRequest
+
+// UpdateWebhookEndpointJSONRequestBody defines body for UpdateWebhookEndpoint for application/json ContentType.
+type UpdateWebhookEndpointJSONRequestBody = WebhookEndpointUpdate
+
+// RollWebhookSigningSecretJSONRequestBody defines body for RollWebhookSigningSecret for application/json ContentType.
+type RollWebhookSigningSecretJSONRequestBody = WebhookSecretRoll
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListWebhookEventTypes The webhook event catalog
+	// (GET /event_types)
+	ListWebhookEventTypes(w http.ResponseWriter, r *http.Request)
+	// ListWebhookEvents The merchant's public events
+	// (GET /merchants/{merchant_id}/events)
+	ListWebhookEvents(w http.ResponseWriter, r *http.Request, merchantId MerchantId, params ListWebhookEventsParams)
+	// GetWebhookEvent Retrieve a public event
+	// (GET /merchants/{merchant_id}/events/{event_id})
+	GetWebhookEvent(w http.ResponseWriter, r *http.Request, merchantId MerchantId, eventId WebhookEventId)
+	// ResendWebhookDeliveries Resend an endpoint's events in a time range
+	// (POST /merchants/{merchant_id}/webhook_deliveries/resend)
+	ResendWebhookDeliveries(w http.ResponseWriter, r *http.Request, merchantId MerchantId, params ResendWebhookDeliveriesParams)
+	// GetWebhookDelivery Retrieve a delivery with its attempts
+	// (GET /merchants/{merchant_id}/webhook_deliveries/{delivery_id})
+	GetWebhookDelivery(w http.ResponseWriter, r *http.Request, merchantId MerchantId, deliveryId WebhookDeliveryId)
+	// ResendWebhookDelivery Resend one delivery
+	// (POST /merchants/{merchant_id}/webhook_deliveries/{delivery_id}/resend)
+	ResendWebhookDelivery(w http.ResponseWriter, r *http.Request, merchantId MerchantId, deliveryId WebhookDeliveryId, params ResendWebhookDeliveryParams)
+	// ListWebhookEndpoints The merchant's webhook endpoints
+	// (GET /merchants/{merchant_id}/webhook_endpoints)
+	ListWebhookEndpoints(w http.ResponseWriter, r *http.Request, merchantId MerchantId)
+	// CreateWebhookEndpoint Register a webhook endpoint
+	// (POST /merchants/{merchant_id}/webhook_endpoints)
+	CreateWebhookEndpoint(w http.ResponseWriter, r *http.Request, merchantId MerchantId, params CreateWebhookEndpointParams)
+	// ValidateWebhookEndpointUrl Check a URL before registering it
+	// (POST /merchants/{merchant_id}/webhook_endpoints/validate)
+	ValidateWebhookEndpointUrl(w http.ResponseWriter, r *http.Request, merchantId MerchantId, params ValidateWebhookEndpointUrlParams)
+	// DeleteWebhookEndpoint Delete a webhook endpoint
+	// (DELETE /merchants/{merchant_id}/webhook_endpoints/{endpoint_id})
+	DeleteWebhookEndpoint(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params DeleteWebhookEndpointParams)
+	// GetWebhookEndpoint Retrieve a webhook endpoint
+	// (GET /merchants/{merchant_id}/webhook_endpoints/{endpoint_id})
+	GetWebhookEndpoint(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId)
+	// UpdateWebhookEndpoint Edit a webhook endpoint
+	// (PATCH /merchants/{merchant_id}/webhook_endpoints/{endpoint_id})
+	UpdateWebhookEndpoint(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params UpdateWebhookEndpointParams)
+	// ListWebhookDeliveries The endpoint's deliveries
+	// (GET /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/deliveries)
+	ListWebhookDeliveries(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params ListWebhookDeliveriesParams)
+	// DisableWebhookEndpoint Pause an endpoint
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/disable)
+	DisableWebhookEndpoint(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params DisableWebhookEndpointParams)
+	// EnableWebhookEndpoint Resume a paused or suspended endpoint
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/enable)
+	EnableWebhookEndpoint(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params EnableWebhookEndpointParams)
+	// ListWebhookSigningSecrets The endpoint's signing secrets
+	// (GET /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets)
+	ListWebhookSigningSecrets(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId)
+	// RollWebhookSigningSecret Roll the signing secret
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets)
+	RollWebhookSigningSecret(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params RollWebhookSigningSecretParams)
+	// ActivateWebhookSigningSecret Switch to the next secret now
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/activate)
+	ActivateWebhookSigningSecret(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, signingSecretId WebhookSigningSecretId, params ActivateWebhookSigningSecretParams)
+	// RevokeWebhookSigningSecret Cancel a next secret
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/revoke)
+	RevokeWebhookSigningSecret(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, signingSecretId WebhookSigningSecretId, params RevokeWebhookSigningSecretParams)
+	// SendWebhookRollTestEvent Send a test event signed with the next secret
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/test_events)
+	SendWebhookRollTestEvent(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, signingSecretId WebhookSigningSecretId, params SendWebhookRollTestEventParams)
+	// SendWebhookTestEvent Send a test event
+	// (POST /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/test_events)
+	SendWebhookTestEvent(w http.ResponseWriter, r *http.Request, merchantId MerchantId, endpointId WebhookEndpointId, params SendWebhookTestEventParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -22,6 +1077,1112 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListWebhookEventTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookEventTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookEventTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWebhookEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebhookEventsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "starting_after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "starting_after", r.URL.Query(), &params.StartingAfter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "starting_after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "starting_after", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookEvents(w, r, merchantId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWebhookEvent operation middleware
+func (siw *ServerInterfaceWrapper) GetWebhookEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "event_id" -------------
+	var eventId WebhookEventId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "event_id", r.PathValue("event_id"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "event_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebhookEvent(w, r, merchantId, eventId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResendWebhookDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ResendWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResendWebhookDeliveriesParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResendWebhookDeliveries(w, r, merchantId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWebhookDelivery operation middleware
+func (siw *ServerInterfaceWrapper) GetWebhookDelivery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "delivery_id" -------------
+	var deliveryId WebhookDeliveryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "delivery_id", r.PathValue("delivery_id"), &deliveryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delivery_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebhookDelivery(w, r, merchantId, deliveryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResendWebhookDelivery operation middleware
+func (siw *ServerInterfaceWrapper) ResendWebhookDelivery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "delivery_id" -------------
+	var deliveryId WebhookDeliveryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "delivery_id", r.PathValue("delivery_id"), &deliveryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delivery_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResendWebhookDeliveryParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResendWebhookDelivery(w, r, merchantId, deliveryId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWebhookEndpoints operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookEndpoints(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookEndpoints(w, r, merchantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) CreateWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWebhookEndpoint(w, r, merchantId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ValidateWebhookEndpointUrl operation middleware
+func (siw *ServerInterfaceWrapper) ValidateWebhookEndpointUrl(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ValidateWebhookEndpointUrlParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ValidateWebhookEndpointUrl(w, r, merchantId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteWebhookEndpointParams
+
+	// ------------- Required query parameter "confirm_host" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "confirm_host", r.URL.Query(), &params.ConfirmHost, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "confirm_host"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "confirm_host", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWebhookEndpoint(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) GetWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWebhookEndpoint(w, r, merchantId, endpointId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch WebhookEndpointIfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWebhookEndpoint(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWebhookDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWebhookDeliveriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "starting_after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "starting_after", r.URL.Query(), &params.StartingAfter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "starting_after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "starting_after", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookDeliveries(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) DisableWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DisableWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableWebhookEndpoint(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnableWebhookEndpoint operation middleware
+func (siw *ServerInterfaceWrapper) EnableWebhookEndpoint(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EnableWebhookEndpointParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnableWebhookEndpoint(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWebhookSigningSecrets operation middleware
+func (siw *ServerInterfaceWrapper) ListWebhookSigningSecrets(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWebhookSigningSecrets(w, r, merchantId, endpointId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RollWebhookSigningSecret operation middleware
+func (siw *ServerInterfaceWrapper) RollWebhookSigningSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RollWebhookSigningSecretParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RollWebhookSigningSecret(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ActivateWebhookSigningSecret operation middleware
+func (siw *ServerInterfaceWrapper) ActivateWebhookSigningSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "signing_secret_id" -------------
+	var signingSecretId WebhookSigningSecretId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "signing_secret_id", r.PathValue("signing_secret_id"), &signingSecretId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "signing_secret_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ActivateWebhookSigningSecretParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ActivateWebhookSigningSecret(w, r, merchantId, endpointId, signingSecretId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeWebhookSigningSecret operation middleware
+func (siw *ServerInterfaceWrapper) RevokeWebhookSigningSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "signing_secret_id" -------------
+	var signingSecretId WebhookSigningSecretId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "signing_secret_id", r.PathValue("signing_secret_id"), &signingSecretId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "signing_secret_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeWebhookSigningSecretParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeWebhookSigningSecret(w, r, merchantId, endpointId, signingSecretId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendWebhookRollTestEvent operation middleware
+func (siw *ServerInterfaceWrapper) SendWebhookRollTestEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "signing_secret_id" -------------
+	var signingSecretId WebhookSigningSecretId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "signing_secret_id", r.PathValue("signing_secret_id"), &signingSecretId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "signing_secret_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SendWebhookRollTestEventParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendWebhookRollTestEvent(w, r, merchantId, endpointId, signingSecretId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendWebhookTestEvent operation middleware
+func (siw *ServerInterfaceWrapper) SendWebhookTestEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "merchant_id" -------------
+	var merchantId MerchantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "merchant_id", r.PathValue("merchant_id"), &merchantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "merchant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "endpoint_id" -------------
+	var endpointId WebhookEndpointId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "endpoint_id", r.PathValue("endpoint_id"), &endpointId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "endpoint_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SendWebhookTestEventParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendWebhookTestEvent(w, r, merchantId, endpointId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 type UnescapedCookieParamError struct {
 	ParamName string
@@ -136,6 +2297,34 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	}
+
+	wrapper := ServerInterfaceWrapper{
+		Handler:            si,
+		HandlerMiddlewares: options.Middlewares,
+		ErrorHandlerFunc:   options.ErrorHandlerFunc,
+	}
+
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/event_types", wrapper.ListWebhookEventTypes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/validate", wrapper.ValidateWebhookEndpointUrl)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints", wrapper.ListWebhookEndpoints)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints", wrapper.CreateWebhookEndpoint)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}", wrapper.DeleteWebhookEndpoint)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}", wrapper.GetWebhookEndpoint)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}", wrapper.UpdateWebhookEndpoint)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/disable", wrapper.DisableWebhookEndpoint)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/enable", wrapper.EnableWebhookEndpoint)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/test_events", wrapper.SendWebhookTestEvent)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets", wrapper.ListWebhookSigningSecrets)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets", wrapper.RollWebhookSigningSecret)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/test_events", wrapper.SendWebhookRollTestEvent)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/activate", wrapper.ActivateWebhookSigningSecret)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/revoke", wrapper.RevokeWebhookSigningSecret)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/deliveries", wrapper.ListWebhookDeliveries)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_deliveries/resend", wrapper.ResendWebhookDeliveries)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_deliveries/{delivery_id}", wrapper.GetWebhookDelivery)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/merchants/{merchant_id}/webhook_deliveries/{delivery_id}/resend", wrapper.ResendWebhookDelivery)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/events", wrapper.ListWebhookEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/merchants/{merchant_id}/events/{event_id}", wrapper.GetWebhookEvent)
 
 	return m
 }

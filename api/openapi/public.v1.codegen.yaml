@@ -4,3 +4,8 @@ output: internal/apigen/publicapi/publicapi.gen.go
 generate:
   models: true
   std-http-server: true
+# The webhook routes are served by D4 governance (governance.v1.yaml) and are
+# not mounted on the gateway until ADR 0009 is accepted; the gateway answers 404.
+output-options:
+  exclude-tags:
+    - webhooks
