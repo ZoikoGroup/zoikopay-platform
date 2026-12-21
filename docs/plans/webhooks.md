@@ -220,7 +220,7 @@ real data is configuration, not a rewrite.
 | 5 | Edit, disable and enable, delete | every transition; a URL change needs verification again; delete keeps history; tenant isolation |
 | 6 | Two-phase roll and emergency roll | both keys accepted during the overlap; NEXT expires; a retired key never signs; step-up refused outside TEST |
 | 7 | Resend, held re-queue (45.16), auto-suspend (D6 placeholders) | resend cap; re-queue inside 24 hours, Gave up after; suspend only when both thresholds are set |
-| 8 | `notify.event_intake` and the relay publisher; `cmd/outbox-relay` relays the payment schema | at least once with dedupe; unknown types park; the relay can only insert |
+| 8 | `notify.event_intake` (envelope, tenant RLS) and `notify.intake_queue` (identifiers only); the relay's intake publisher; `cmd/outbox-relay` relays the payment schema, stamping its own `ZP_ENVIRONMENT` (envelopes carry none) | at least once with dedupe; a mismatched envelope parks in the relay; the relay can only insert. Unknown types park at intake processing (commit 9) |
 | 9 | Event catalog (one table) and projector | names unique and well formed; each available entry has an `api/events` schema; payload golden files; a replay makes one public event; "no endpoint listens" |
 | 10 | OpenAPI contract (`public.v1.yaml`, internal copy in `governance.v1.yaml`) | Spectral; `make check-gen`; examples validate |
 | 11 | D4 webhook API handlers, tested in-process, not mounted | permissions per persona, deny by default, 404 across tenants, idempotency, secrets only in create and roll, audit rows |
