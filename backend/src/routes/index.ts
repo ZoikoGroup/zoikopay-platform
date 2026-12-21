@@ -18,6 +18,8 @@ import type { Services } from "../services/context.js";
 import type { HealthMonitor } from "../services/health.js";
 import { SandboxService } from "../services/sandbox.js";
 import { NotificationService } from "../services/shell.js";
+import { webhookRoutes } from "../webhooks/routes.js";
+import type { WebhooksBackend } from "../webhooks/backend.js";
 
 const limiterProblem = {
   title: "Too many requests", status: 429, code: "RATE_LIMITED", detail: "Slow down and retry shortly.",
@@ -58,7 +60,7 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config, a
  * route declares the permission it needs. Services then apply object-level
  * scope checks; the route guard alone is never the whole decision.
  */
-export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false, screening?: ScreeningAlerts): Router {
+export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false, screening?: ScreeningAlerts, webhooks?: WebhooksBackend): Router {
   const r = Router();
   const c = apiController(s, health, new NotificationService(), new SandboxService());
   const can = (...p: Parameters<typeof requireAny>[1][]) => requireAny(s, ...p);
@@ -121,6 +123,10 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   r.patch("/onboarding/setup", can("overview.view"), o.saveSetup);
   r.post("/onboarding/verification", can("overview.view"), o.submitVerification);
   r.get("/audit", can("area.audits"), c.audit);
+
+  // Merchant webhooks (Q45 phase 3): TEST fixtures until ADR 0009. The Developer Hub
+  // webhook screen (ZP-BRW-013) and its console sender are unchanged until then.
+  if (webhooks) r.use(webhookRoutes(s, webhooks));
 
   // Access: role and delegation administration (02-02 ZP-PER-WF-002). Refused
   // after the area check until Go has grant administration (Q39).

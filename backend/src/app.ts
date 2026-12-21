@@ -29,6 +29,7 @@ import { publicApiRoutes } from "./routes/publicApi.js";
 import { AuditLog } from "./services/audit.js";
 import type { Services } from "./services/context.js";
 import { HealthMonitor } from "./services/health.js";
+import { webhooksBackendFor } from "./webhooks/backend.js";
 
 export const SESSION_COOKIE = "zp_console_sid";
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
@@ -139,7 +140,8 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(originCheck(config.publicOrigin));
 
   app.use("/auth", authRoutes(services, deps.idp, config, accounts));
-  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true, screening));
+  const webhooks = webhooksBackendFor(config, deps.idp, now);
+  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true, screening, webhooks));
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 

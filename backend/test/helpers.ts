@@ -31,6 +31,7 @@ export const testConfig: Config = {
   dataSource: "fixtures",
   soloApprovalLimitMinor: 0, // two people for every approval; solo.test.ts turns the TEST limit on
   webhookDelivery: false, // nothing leaves the process; webhooks.test.ts attaches its own sender
+  webhooksBackend: "fixture", // merchant webhook screens on TEST fixtures (Q45 phase 3); never a network call
 };
 
 /** A fake access token for a user: opaque to the console, which never reads it. */

@@ -233,7 +233,7 @@ real data is configuration, not a rewrite.
 | # | Commit | Waits for | Tests |
 |---|---|---|---|
 | 12 | Gateway to governance with the signed authorization context; mount the routes | ADR 0009 | only listed routes forwarded; tampered, expired or wrong-audience context refused; end to end |
-| 13 | BFF `WebhooksBackend` (fixtures and gateway), routes, permissions | none | permissions per persona; fixtures match the contract; step-up |
+| 13 | BFF `WebhooksBackend` (`backend/src/webhooks/`): TEST fixtures (in memory; never a network call: test events, roll tests and resends are simulated from the host's first label, `reject…` 400, `busy…` 503, `slow…` no answer; no secret or full URL kept, only the host and a URL hash) and a gateway client (the user's own token; 404 until commit 12). `WEBHOOKS_BACKEND` = `fixture` (development default), `gateway` or `off` (production default; fixtures refused). Routes mirror the contract below `/api/v1`, plus `GET /api/v1/webhooks/context`. View: the Developers area; manage: MDEV, MOWN; merchant outside scope 404; step-up for emergency roll, delete and bulk resend | none | permissions per persona; 404 across merchants and tenants; fixtures validated against the OpenAPI schemas (ajv); routes, catalog and refused-URL text equal the contract and Go; secret once, no URL; idempotent replay; no fetch; step-up |
 | 14 | Endpoints list and add-endpoint panel | none | component tests; secret shown once; URL check messages |
 | 15 | Endpoint page: overview, deliveries with the attempt drawer, signing secret, settings | none | roll flow; delete asks for the host to be typed |
 | 16 | Events log and event catalog | none | receiver sample checked against the 04-07 vector; palette and contrast |
