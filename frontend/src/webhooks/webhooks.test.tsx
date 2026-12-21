@@ -117,6 +117,34 @@ describe("a sandbox made at Register", () => {
     expect(verify.closest("form")).toHaveAttribute("method", "post");
     expect(await screen.findByText("No endpoints yet")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add (your first )?endpoint/ })).toBeNull();
+    expect(screen.getByText(/Verify your email first/)).toBeInTheDocument();
+  });
+
+  it("starts an empty list with three steps, the first one the add button, and links to the signature check", async () => {
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, own(true)],
+      [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MOWN"]), at()));
+    const start = await screen.findByRole("region", { name: "No endpoints yet" });
+    const steps = within(start).getAllByRole("listitem");
+    expect(steps.map((s) => s.querySelector("strong")?.textContent)).toEqual(["Add an endpoint", "Check the signature on your server", "Send a test event"]);
+    const [add, check, test] = steps as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(add).getByRole("button", { name: /Add your first endpoint/ })).toBeInTheDocument();
+    expect(within(add).getByText(/signing secret is shown once/)).toBeInTheDocument();
+    expect(within(check).getByRole("link", { name: /See the signature check/ }))
+      .toHaveAttribute("href", `/developers?view=webhook-catalog&merchant=${MER}#check-signature`);
+    expect(test).toHaveTextContent("In TEST nothing is really sent");
+  });
+
+  it("tells a view-only role who can add the first endpoint", async () => {
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, context(false)],
+      [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MOPS"]), at()));
+    expect(await screen.findByText("A developer or the account owner can add one.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add (your first )?endpoint/ })).toBeNull();
   });
 
   it("lets the owner add endpoints once the email is verified, with no business verification", async () => {

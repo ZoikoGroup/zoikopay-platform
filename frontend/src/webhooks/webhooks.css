@@ -74,3 +74,14 @@
 .wh-details summary { cursor: pointer; font-size: var(--fs-sm); color: var(--brand); }
 .wh-details summary:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 2px; }
 .wh-details .wh-code { margin-top: var(--s-2); }
+
+/* The empty endpoints list: three steps to a first verified endpoint. */
+.wh-start { display: grid; justify-items: center; gap: var(--s-3); padding: var(--s-8) var(--s-6); text-align: center; color: var(--text-2); }
+.wh-start h3 { margin: 0; color: var(--text); }
+.wh-start > p { margin: 0; max-width: 480px; font-size: var(--fs-sm); }
+.wh-start-steps { counter-reset: wh-step; list-style: none; margin: var(--s-2) 0 0; padding: 0; display: grid; gap: var(--s-3); width: 100%; max-width: 560px; text-align: left; }
+.wh-start-steps li { counter-increment: wh-step; display: grid; grid-template-columns: 28px 1fr; column-gap: var(--s-3); row-gap: var(--s-1); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-1); font-size: var(--fs-sm); }
+.wh-start-steps li::before { content: counter(wh-step); grid-row: span 3; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-soft); color: var(--brand); font-weight: 600; font-size: var(--fs-xs); }
+.wh-start-steps strong { color: var(--text); }
+.wh-link { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--brand); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.wh-link:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 2px; }

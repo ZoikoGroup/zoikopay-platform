@@ -1,5 +1,6 @@
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { Card } from "../components/Card";
 import { Drawer } from "../components/Overlay";
 import { EmptyState, ErrorState, TableSkeleton } from "../components/States";
@@ -99,8 +100,9 @@ export function EventsLog({ merchant }: { merchant: string }) {
           </label>
         </div>}>
         {error ? <ErrorState error={error} onRetry={() => setTick((t) => t + 1)} /> : !rows ? <TableSkeleton rows={5} /> : !shown.length ? (
-          <EmptyState title={rows.length ? "No event matches" : "No events yet"}>
-            {rows.length ? "Change the event type or the search." : "Events appear here when something happens to your payments, and when you send a test event."}
+          <EmptyState title={rows.length ? "No event matches" : "No events yet"} action={!rows.length &&
+            <Link className="btn btn-sm" to={`?view=webhook-endpoints&merchant=${encodeURIComponent(merchant)}`}>Go to endpoints</Link>}>
+            {rows.length ? "Change the event type or the search." : "Events appear here when something happens to your payments. To see one now, send a test event from an endpoint."}
           </EmptyState>
         ) : (
           <div className="table-wrap">

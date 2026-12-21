@@ -1,5 +1,6 @@
 import { Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { Card } from "../components/Card";
 import { ErrorState, TableSkeleton } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
@@ -39,6 +40,11 @@ export function Catalogue() {
   const q = query.trim().toLowerCase();
   const all = types.data?.data ?? [];
   const shown = all.filter((t) => !q || t.name.includes(q) || t.meaning.toLowerCase().includes(q) || t.group.toLowerCase().includes(q));
+  // The endpoints list's "See the signature check" lands here (#check-signature).
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#check-signature") document.getElementById("check-signature")?.scrollIntoView?.({ block: "start" });
+  }, [hash]);
 
   return (
     <div className="wh-tab">
@@ -68,7 +74,7 @@ export function Catalogue() {
         </ul>
       </Card>
 
-      <Card title="Check the signature on your server" eyebrow={SIGNATURE_PROFILE}>
+      <Card id="check-signature" title="Check the signature on your server" eyebrow={SIGNATURE_PROFILE}>
         <div className="wh-form">
           <p className="muted">
             Every delivery is signed with the endpoint&apos;s signing secret (HMAC-SHA256). Check the signature over the exact raw body before you trust

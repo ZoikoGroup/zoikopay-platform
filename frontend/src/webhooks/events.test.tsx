@@ -65,6 +65,8 @@ describe("webhook events log", () => {
     ]);
     render(withSession(<WebhooksArea />, user(["MDEV"]), at("/developers?view=webhook-events")));
     expect(await screen.findByText("No events yet")).toBeInTheDocument();
+    expect(screen.getByText(/send a test event from an endpoint/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to endpoints" })).toHaveAttribute("href", `/developers?view=webhook-endpoints&merchant=${MER}`);
   });
 });
 
@@ -91,6 +93,20 @@ describe("webhook event catalogue", () => {
     fireEvent.change(screen.getByLabelText("Search event types"), { target: { value: "unknown" } });
     expect(screen.queryByRole("region", { name: "Intent" })).toBeNull();
     expect(screen.getByText("payment_intent.outcome_unknown")).toBeInTheDocument();
+  });
+
+  it("scrolls to the signature check when the empty endpoints list links to it", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, context(true)],
+      [/GET \/api\/v1\/event_types/, { object: "list", data: TYPES }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MOWN"]), at(`/developers?view=webhook-catalog&merchant=${MER}#check-signature`)));
+    const card = await screen.findByRole("region", { name: "Check the signature on your server" });
+    expect(card).toHaveAttribute("id", "check-signature");
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(scroll.mock.contexts[0]).toBe(card);
   });
 
   it("moves between the three views with the tabs", async () => {

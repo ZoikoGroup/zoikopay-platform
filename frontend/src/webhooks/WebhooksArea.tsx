@@ -99,7 +99,7 @@ export function WebhooksArea() {
               ? <EventsLog key={merchant} merchant={merchant} />
               : endpoint
                 ? <EndpointPage key={`${merchant} ${endpoint}`} merchant={merchant} id={endpoint} canManage={canManage} simulated={c.simulated} />
-                : <EndpointsList key={merchant} merchant={merchant} canManage={canManage} simulated={c.simulated} />}
+                : <EndpointsList key={merchant} merchant={merchant} canManage={canManage} simulated={c.simulated} needsEmail={needsEmail} />}
       </div>
     </>
   );

@@ -1,8 +1,8 @@
-import { Plus } from "lucide-react";
+import { ArrowRight, Plus, Webhook } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Card } from "../components/Card";
-import { EmptyState, ErrorState, TableSkeleton } from "../components/States";
+import { ErrorState, TableSkeleton } from "../components/States";
 import { StatusBadge } from "../components/StatusBadge";
 import { useApi } from "../hooks/useApi";
 import { formatRelative } from "../services/format";
@@ -37,8 +37,43 @@ function Health({ merchant, endpoint }: { merchant: string; endpoint: Endpoint }
   );
 }
 
+/**
+ * No endpoints yet: the three steps to a first verified endpoint, with the
+ * working signature check (the event catalogue's receiver sample) one click away.
+ */
+function FirstSteps({ merchant, canManage, needsEmail, simulated, onAdd }: {
+  merchant: string; canManage: boolean; needsEmail: boolean; simulated: boolean; onAdd: () => void;
+}) {
+  return (
+    <section className="wh-start" aria-labelledby="wh-start-title">
+      <div className="state-icon"><Webhook size={18} aria-hidden="true" /></div>
+      <h3 id="wh-start-title">No endpoints yet</h3>
+      <p className="muted">An endpoint is an HTTPS address on your server. Zoiko Pay sends it a signed message when something happens to a payment.</p>
+      <ol className="wh-start-steps">
+        <li>
+          <strong>Add an endpoint</strong>
+          <span>Give its address and choose its events. Its signing secret is shown once: keep it on your server.</span>
+          {canManage
+            ? <span><button className="btn btn-primary btn-sm" onClick={onAdd}><Plus size={14} aria-hidden="true" /> Add your first endpoint</button></span>
+            : <span className="subtle">{needsEmail ? "Verify your email first, with the Verify email button above." : "A developer or the account owner can add one."}</span>}
+        </li>
+        <li>
+          <strong>Check the signature on your server</strong>
+          <span>Copy the Node.js check: it refuses any message that was not signed with your secret, or that is too old.</span>
+          <span><Link className="wh-link" to={`?view=webhook-catalog&merchant=${encodeURIComponent(merchant)}#check-signature`}>See the signature check <ArrowRight size={14} aria-hidden="true" /></Link></span>
+        </li>
+        <li>
+          <strong>Send a test event</strong>
+          <span>Open the endpoint and send a signed test event. Real events start once your server answers it with a 2xx.
+            {simulated && " In TEST nothing is really sent: the answer is simulated."}</span>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
 /** Developers → Webhooks: the merchant's endpoints, by host only (the full URL is never shown or returned). */
-export function EndpointsList({ merchant, canManage, simulated }: { merchant: string; canManage: boolean; simulated: boolean }) {
+export function EndpointsList({ merchant, canManage, simulated, needsEmail = false }: { merchant: string; canManage: boolean; simulated: boolean; needsEmail?: boolean }) {
   const res = useApi((s) => webhooks.endpoints(merchant, s), `wh-endpoints ${merchant}`);
   const [params, setParams] = useSearchParams();
   const open = (id: string) => setParams((p) => { p.set("endpoint", id); p.delete("tab"); return p; });
@@ -68,9 +103,7 @@ export function EndpointsList({ merchant, canManage, simulated }: { merchant: st
         {res.error ? <ErrorState error={res.error} onRetry={res.refetch} />
           : !res.data ? <TableSkeleton rows={3} />
           : !rows.length ? (
-            <EmptyState title="No endpoints yet" action={canManage && <button className="btn btn-sm" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" /> Add your first endpoint</button>}>
-              An endpoint is an HTTPS address on your server. Zoiko Pay sends it a signed message when something happens to a payment.
-            </EmptyState>
+            <FirstSteps merchant={merchant} canManage={canManage} needsEmail={needsEmail} simulated={simulated} onAdd={() => setAdding(true)} />
           ) : (
             <div className="table-wrap">
               <table className="table">
