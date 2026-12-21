@@ -123,8 +123,8 @@ export function QuickCreateMenu() {
 // ---------------------------------------------------------- Developers bar
 const DEV_LINKS: { section: string; links: { label: string; to: string }[] }[] = [
   { section: "Workbench", links: [
-    { label: "Overview", to: "/developers" }, { label: "Webhooks", to: "/developers?view=webhooks" },
-    { label: "Events", to: "/workbench?screen=ZP-STR-032" }, { label: "Logs", to: "/workbench?screen=ZP-STR-033" },
+    { label: "Overview", to: "/developers" }, { label: "Webhooks", to: "/developers?view=webhook-endpoints" },
+    { label: "Events", to: "/developers?view=webhook-events" }, { label: "Logs", to: "/workbench?screen=ZP-STR-033" },
   ] },
   { section: "Build", links: [
     { label: "API keys", to: "/developers?screen=ZP-BRW-013" }, { label: "Test a payment", to: "/payments?screen=ZP-BRW-004" },

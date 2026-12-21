@@ -40,9 +40,11 @@ function Health({ merchant, endpoint }: { merchant: string; endpoint: Endpoint }
 /** Developers → Webhooks: the merchant's endpoints, by host only (the full URL is never shown or returned). */
 export function EndpointsList({ merchant, canManage, simulated }: { merchant: string; canManage: boolean; simulated: boolean }) {
   const res = useApi((s) => webhooks.endpoints(merchant, s), `wh-endpoints ${merchant}`);
-  const [, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const open = (id: string) => setParams((p) => { p.set("endpoint", id); p.delete("tab"); return p; });
-  const [adding, setAdding] = useState(false);
+  const [addingNow, setAdding] = useState(false);
+  // The Setup guide's "Add a webhook endpoint" opens the panel straight away (&add=1).
+  const adding = addingNow || (canManage && params.get("add") === "1");
   const [showDeleted, setShowDeleted] = useState(false);
   const all = res.data?.data ?? [];
   const rows = all.filter((e) => showDeleted || e.status !== "revoked");
@@ -94,7 +96,11 @@ export function EndpointsList({ merchant, canManage, simulated }: { merchant: st
             </div>
           )}
       </Card>
-      {adding && <AddEndpoint merchant={merchant} simulated={simulated} onClose={() => { setAdding(false); res.refetch(); }} />}
+      {adding && <AddEndpoint merchant={merchant} simulated={simulated} onClose={() => {
+        setAdding(false);
+        setParams((p) => { p.delete("add"); return p; }, { replace: true });
+        res.refetch();
+      }} />}
     </>
   );
 }

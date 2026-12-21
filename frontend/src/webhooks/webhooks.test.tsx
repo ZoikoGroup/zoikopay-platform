@@ -124,4 +124,22 @@ describe("a sandbox made at Register", () => {
     expect(await screen.findByRole("button", { name: "Add endpoint" })).toBeInTheDocument();
     expect(screen.queryByText(/Verify your email/)).toBeNull();
   });
+
+  it("opens the add panel from the Setup guide's link (&add=1), only for someone who may add", async () => {
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, own(true)],
+      [/GET \/api\/v1\/event_types/, { object: "list", data: TYPES }],
+      [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
+    ]);
+    const { unmount } = render(withSession(<WebhooksArea />, user(["MOWN"]), at("/developers?view=webhook-endpoints&add=1")));
+    expect(await screen.findByRole("dialog", { name: /Add a webhook endpoint/ })).toBeInTheDocument();
+    unmount();
+    backend([
+      [/GET \/api\/v1\/webhooks\/context/, own(false)],
+      [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
+    ]);
+    render(withSession(<WebhooksArea />, user(["MOWN"]), at("/developers?view=webhook-endpoints&add=1")));
+    expect(await screen.findByText("No endpoints yet")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

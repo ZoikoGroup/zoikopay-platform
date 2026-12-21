@@ -21,7 +21,7 @@ export const STEPS: StepDef[] = [
   { key: "details", label: "Add your contact details", to: "/settings", permission: "overview.view" },
   { key: "bank", label: "Link a bank account", to: "/treasury?screen=ZP-STR-027&create=1", permission: "area.finance" },
   { key: "apikey", label: "Create an API key", to: "/workbench?screen=ZP-STR-034&create=1", permission: "area.developers" },
-  { key: "webhook", label: "Add a webhook endpoint", to: "/developers?screen=ZP-BRW-013&create=1", permission: "area.developers" },
+  { key: "webhook", label: "Add a webhook endpoint", to: "/developers?view=webhook-endpoints&add=1", permission: "area.developers" },
   { key: "product", label: "Create your first product", to: "/commerce?screen=ZP-COM-002&create=1", permission: "area.payment_operations" },
   { key: "payment", label: "Try a test payment", to: "/payments?screen=ZP-BRW-004", permission: "area.payment_operations" },
 ];

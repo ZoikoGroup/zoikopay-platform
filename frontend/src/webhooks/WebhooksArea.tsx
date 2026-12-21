@@ -28,8 +28,10 @@ const VIEWS = [
 /**
  * Developers → Webhooks (OPEN_QUESTIONS Q45 phase 3), reached at
  * /developers?view=webhook-endpoints, webhook-events and webhook-catalog. TEST fixtures until ADR 0009: nothing is
- * sent. The Developer Hub webhook screen (/developers?view=webhooks) and its
- * console sender keep working until then.
+ * sent. This is the console's one webhook screen: the side rail, the
+ * Developers bar and the Setup guide open it, and the old
+ * /developers?view=webhooks address redirects here. The Developer Hub's old
+ * webhook records and their sender stay in the backend until ADR 0009.
  */
 export function WebhooksArea() {
   const [params, setParams] = useSearchParams();
