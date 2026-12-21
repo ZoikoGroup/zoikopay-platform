@@ -75,6 +75,25 @@ until it is approved; the console screens are built first on TEST fixtures that 
 Delivery status in words: Delivered · Retrying (next at …) · **No answer yet** (unknown, neutral colour, never
 red) · Rejected by endpoint · Gave up · Held (endpoint paused or suspended).
 
+### One console journey (user decision 2026-12-21; replaces "sidebar option A")
+
+A real merchant uses the same console as everyone, with a self-registered account and no demo role: Register
+with their own email → dashboard → Verify your email → (Verify your business, optional in TEST) → Developers →
+Webhooks → add an endpoint → send a test event → see it under Events.
+
+- Developers → Webhooks (`/developers?view=webhook-endpoints|webhook-events|webhook-catalog`) is the console's
+  one webhook screen. The side rail, the Developers bar (Webhooks and Events), the dashboard tip and the Setup
+  guide's "Add a webhook endpoint" (which opens the add panel, `&add=1`) all open it. The old
+  `/developers?view=webhooks` address redirects there.
+- The Developer Hub (ZP-BRW-013) no longer shows its old webhook endpoint records, their figure or its "Add
+  webhook endpoint" button, and links to Webhooks. The records and the console sender
+  (`backend/src/services/webhooks.ts`) stay in the backend until commit 18.
+- The Setup guide step ticks when an endpoint is added on the new page, at once.
+- A sandbox made at Register starts with no endpoints or events; the demo merchants keep their sample data.
+- On that sandbox, adding or changing endpoints needs a verified email, as its API keys do (403
+  `EMAIL_NOT_VERIFIED`; the page shows "Verify email"). Business verification is not needed in TEST; LIVE stays
+  refused. Demo accounts and their roles are unchanged.
+
 ### Event catalogue (proposal, pending lead: Q45 45.L1)
 
 Names follow 04-01 (snake_case object, past-tense fact). One public event per verified internal 04-06 fact.
@@ -234,9 +253,12 @@ real data is configuration, not a rewrite.
 |---|---|---|---|
 | 12 | Gateway to governance with the signed authorization context; mount the routes | ADR 0009 | only listed routes forwarded; tampered, expired or wrong-audience context refused; end to end |
 | 13 | BFF `WebhooksBackend` (`backend/src/webhooks/`): TEST fixtures (in memory; never a network call: test events, roll tests and resends are simulated from the host's first label, `reject…` 400, `busy…` 503, `slow…` no answer; no secret or full URL kept, only the host and a URL hash) and a gateway client (the user's own token; 404 until commit 12). `WEBHOOKS_BACKEND` = `fixture` (development default), `gateway` or `off` (production default; fixtures refused). Routes mirror the contract below `/api/v1`, plus `GET /api/v1/webhooks/context`. View: the Developers area; manage: MDEV, MOWN; merchant outside scope 404; step-up for emergency roll, delete and bulk resend | none | permissions per persona; 404 across merchants and tenants; fixtures validated against the OpenAPI schemas (ajv); routes, catalog and refused-URL text equal the contract and Go; secret once, no URL; idempotent replay; no fetch; step-up |
-| 14 | Endpoints list and add-endpoint panel at `/developers?view=webhook-endpoints` (`frontend/src/webhooks/`; the sidebar and the Developer Hub webhook screen are unchanged until ADR 0009). List: host only, description, status in words, events, last delivery, delivered share over 24 h ("No data", never green, without finished deliveries), a banner per suspended endpoint, deleted endpoints on request. Panel: where (URL checked as you type, the rules in words), what (searchable catalogue by group; a group picks today's available events only; unavailable ones greyed with the reason; sample payload), confirm (secret shown once behind "I have stored it", then a test event; Active only after a 2xx). View-only roles see no change buttons | none | component tests; secret shown once and gone after "stored"; URL check messages; unavailable events cannot be chosen; Idempotency-Key per create |
+| 14 | Endpoints list and add-endpoint panel at `/developers?view=webhook-endpoints` (`frontend/src/webhooks/`; first reached by URL only, then made the one webhook screen, see "One console journey" in §3). List: host only, description, status in words, events, last delivery, delivered share over 24 h ("No data", never green, without finished deliveries), a banner per suspended endpoint, deleted endpoints on request. Panel: where (URL checked as you type, the rules in words), what (searchable catalogue by group; a group picks today's available events only; unavailable ones greyed with the reason; sample payload), confirm (secret shown once behind "I have stored it", then a test event; Active only after a 2xx). View-only roles see no change buttons | none | component tests; secret shown once and gone after "stored"; URL check messages; unavailable events cannot be chosen; Idempotency-Key per create |
 | 15 | Endpoint page (`&endpoint=we_…&tab=…`): header Send test event and Pause/Resume; Overview (delivered share, last delivery, verified, API version, events with their meaning); Deliveries (status filter, search by `evt_`/`dlv_`, paging, a drawer with every attempt: time, key ID, HTTP status or "no answer", latency, our classification, the signed header names and the event body; resend of finished event deliveries; range resend with step-up); Signing secret (the keys; planned roll in three steps with the next secret shown once, a test signed with it, then the switch; cancel; revoke retired; emergency roll with a reason and step-up); Settings (edit with If-Match, a new URL needs verification again; delete by typing the host, with step-up) | none | roll flow; emergency roll asks for step-up; attempts in words, "no answer yet" neutral; resend only when allowed; filters; If-Match; delete asks for the host to be typed; view-only roles change nothing |
 | 16 | Tabs Endpoints, Events and Event catalogue (`view=webhook-endpoints`, `webhook-events`, `webhook-catalog`). Events log: every event newest first, "sent to N endpoints" or "no endpoint listens" (neutral), type filter, search by `evt_`, paging, a drawer with the body. Event catalogue: each event with what it means and does not mean, a sample body, unavailable events with the reason; how deliveries work; the headers and a Node.js receiver check for ZP-WH-HMAC-V1 | none | receiver sample run against the 04-07 §6.2 vector and against refused requests; webhooks.css uses tokens only; status tones readable (WCAG 2.2 AA); events log paging and counts in the fixture |
+| 16a | A sandbox made at Register starts empty; managing its webhooks needs a verified email (business verification not needed in TEST) | none | full journey without a demo role: register, refused before the email is verified, endpoint, test event, events log, LIVE refused; demo merchants keep their sample data |
+| 16b | Developers → Webhooks is the one webhook screen: side rail, Developers bar, dashboard tip and Setup guide links; the old address redirects; the Developer Hub hides its old webhook records and button | none | links, redirect, Developer Hub without webhook rows, figure, button or record drawer; demo walkthrough step |
+| 16c | The Setup guide's webhook step ticks from the new page, at once | none | progress from `webhooks.createWebhookEndpoint`; guide updates without a page change |
 | 17 | Real data locally; listener checks `ZP-WH-HMAC-V1` | ADR 0009 | `npm run test:e2e` against the stack |
 | 18 | Retire the console sender | ADR 0009 | no references remain |
 
