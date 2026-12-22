@@ -29,10 +29,10 @@ beforeEach(() => { vi.resetAllMocks(); app = fixture(); vi.spyOn(window, 'confir
 else if (path.includes('/upload'))
     app = { ...app, version: app.version + 1, documents: [{ id: 'doc_fixture', slot: b.slot, type: b.type, filename: b.filename, scan: 'CLEAN', active: true }] }; return { data: structuredClone(app), meta: {} } as never; }); });
 describe('actual merchant onboarding component with explicit fictional API fixtures', () => {
-    it('shows business structure for the default unregistered business', async () => { await open(); const section = screen.getByRole('region', { name: 'Business structure' }); expect(within(section).getAllByRole('button')).toHaveLength(4); expect(within(section).getByRole('button', { name: 'Single-member LLC' })).toBeEnabled(); });
-    it('shows structures below business types on the same page for registered businesses', async () => { app.profile.entity = 'COMPANY'; await open(); const section = screen.getByRole('region', { name: 'Business structure' }); expect(within(section).getByRole('button', { name: 'Partnership' })).toBeVisible(); expect(within(section).getByRole('button', { name: /^Single-member LLC/ })).toBeEnabled(); fireEvent.click(within(section).getByRole('button', { name: 'Partnership' })); expect(within(section).getByRole('button', { name: 'Partnership' })).toHaveAttribute('aria-pressed', 'true'); expect(screen.getByRole('heading', { name: 'Set up your business profile' })).toBeVisible(); });
-    it('shows selectable LLC draft cards without changing existing entity values until selected', async () => { app.profile.entity = 'COMPANY'; await open('businessStructure'); expect(screen.getByRole('button', { name: /^Single-member LLC/ })).toBeEnabled(); expect(screen.getByRole('button', { name: /^Multi-member LLC/ })).toBeEnabled(); expect(screen.getByRole('button', { name: 'Private corporation' })).toHaveAttribute('aria-pressed', 'true'); expect(app.profile.entity).toBe('COMPANY'); });
-    it.each(['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'] as const)('preserves existing %s drafts without marking verification passed', async entity => { app.profile.entity = entity; await open('businessStructure'); expect(app.profile.entity).toBe(entity); expect(screen.queryByText('Verified', { exact: true })).toBeNull(); expect(screen.getByRole('button', { name:'Single-member LLC' })).toBeEnabled(); });
+    it('shows business structure for the default unregistered business', async () => { app.profile.country = 'US'; await open(); const section = screen.getByRole('region', { name: 'Business structure' }); expect(within(section).getAllByRole('button')).toHaveLength(4); expect(within(section).getByRole('button', { name: 'Single-member LLC' })).toBeEnabled(); });
+    it('shows structures below business types on the same page for registered businesses', async () => { app.profile.country = 'US'; app.profile.entity = 'COMPANY'; await open(); const section = screen.getByRole('region', { name: 'Business structure' }); expect(within(section).getByRole('button', { name: 'Partnership' })).toBeVisible(); expect(within(section).getByRole('button', { name: /^Single-member LLC/ })).toBeEnabled(); fireEvent.click(within(section).getByRole('button', { name: 'Partnership' })); expect(within(section).getByRole('button', { name: 'Partnership' })).toHaveAttribute('aria-pressed', 'true'); expect(screen.getByRole('heading', { name: 'Set up your business profile' })).toBeVisible(); });
+    it('shows selectable LLC draft cards without changing existing entity values until selected', async () => { app.profile.country = 'US'; app.profile.entity = 'COMPANY'; await open('businessStructure'); expect(screen.getByRole('button', { name: /^Single-member LLC/ })).toBeEnabled(); expect(screen.getByRole('button', { name: /^Multi-member LLC/ })).toBeEnabled(); expect(screen.getByRole('button', { name: 'Private corporation' })).toHaveAttribute('aria-pressed', 'true'); expect(app.profile.entity).toBe('COMPANY'); });
+    it.each(['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'] as const)('preserves existing %s drafts without marking verification passed', async entity => { app.profile.country = 'US'; app.profile.entity = entity; await open('businessStructure'); expect(app.profile.entity).toBe(entity); expect(screen.queryByText('Verified', { exact: true })).toBeNull(); expect(screen.getByRole('button', { name:'Single-member LLC' })).toBeEnabled(); });
     it('saves edits through the API and resumes the saved substep after remount', async () => { app.step = 'tax'; const view = mount(); fireEvent.click(await screen.findByRole('button', { name: 'Untitled draft · DRAFT' })); const name = await screen.findByLabelText('Legal business name *'); fireEvent.change(name, { target: { value: 'Fictional Shoes' } }); fireEvent.click(screen.getByRole('button', { name: 'Save draft' })); await waitFor(() => expect(app.profile.legalName).toBe('Fictional Shoes')); expect(app.step).toBe('tax'); view.unmount(); mount(); fireEvent.click(await screen.findByRole('button', { name: 'Fictional Shoes · DRAFT' })); expect(await screen.findByLabelText('Legal business name *')).toHaveValue('Fictional Shoes'); });
     it('opens one document requirement and returns to its checklist after an upload', async () => { await open('documents'); fireEvent.click(await screen.findByRole('button', { name: /Business PAN.*Missing/ })); expect(screen.getByLabelText('Document type')).toHaveValue('PAN_CARD'); expect(within(screen.getByLabelText('Document type')).getAllByRole('option')).toHaveLength(1); fireEvent.click(screen.getByRole('checkbox', { name: /approved fictional sandbox evidence/ })); const bytes = new Uint8Array([137, 80, 78, 71]); const file = new File([bytes], 'fictional-pan.png', { type: 'image/png' }); Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.buffer }); fireEvent.change(screen.getByLabelText('Upload Document'), { target: { files: [file] } }); expect(await screen.findByRole('button', { name: /Business PAN.*fictional-pan.png.*Uploaded/ })).toBeVisible(); expect(screen.queryByLabelText('Upload Document')).toBeNull(); expect(app.documents[0]?.type).toBe('PAN_CARD'); });
     it('retains entered fields after a failed save', async () => { await open('tax'); const input = await screen.findByLabelText('Legal business name *'); fireEvent.change(input, { target: { value: 'Fictional retained edit' } }); vi.mocked(request).mockRejectedValue(new Error('Offline — retry')); fireEvent.click(screen.getByRole('button', { name: 'Save draft' })); expect(await screen.findByRole('alert')).toHaveTextContent('Offline'); expect(input).toHaveValue('Fictional retained edit'); });
@@ -129,7 +129,7 @@ it('offers all countries and continues to a country-specific tax draft',async()=
 });
 
 it.each([['Single-member LLC','SINGLE_MEMBER_LLC'],['Multi-member LLC','MULTI_MEMBER_LLC'],['Partnership','PARTNERSHIP'],['Private corporation','PRIVATE_CORPORATION']])('selects, saves and resumes %s',async(name,value)=>{
- await open();fireEvent.click(screen.getByRole('button',{name}));
+ app.profile.country='US'; await open();fireEvent.click(screen.getByRole('button',{name}));
  expect(screen.getByRole('button',{name})).toHaveAttribute('aria-pressed','true');
  fireEvent.click(screen.getByRole('button',{name:'Save draft'}));await waitFor(()=>expect(app.profile.businessStructure).toBe(value));
  cleanup();await open();expect(screen.getByRole('button',{name})).toHaveAttribute('aria-pressed','true');
@@ -377,4 +377,38 @@ it('finds an open draft even when it is outside the first queue page',async()=>{
  vi.mocked(http.get).mockImplementation(async (...args)=>args[0].includes('/application-queue?')?{data:{items:Array.from({length:20},(_,i)=>({id:'closed-'+i,legalName:'Closed '+i,state:'REJECTED',version:1})),nextCursor:'older-page'},meta:{}} as never:original(...args));
  mount();const resume=await screen.findByRole('button',{name:'Continue registration'});await waitFor(()=>expect(resume).toBeEnabled());fireEvent.click(resume);
  await screen.findByRole('main');expect(request).not.toHaveBeenCalled();expect(vi.mocked(http.get).mock.calls.some(([path])=>path.includes('/applications/'+id))).toBe(true);
+});
+
+it('India shows its own business structures, not US LLC cards',async()=>{
+ await open(); const section=screen.getByRole('region',{name:'Business structure'});
+ for(const name of ['Private limited company','Public limited company','One person company (OPC)','Limited liability partnership (LLP)','Partnership firm','Sole proprietorship']) expect(within(section).getByRole('button',{name})).toBeEnabled();
+ expect(within(section).queryByRole('button',{name:'Single-member LLC'})).toBeNull();
+ expect(within(section).getByRole('button',{name:'Sole proprietorship'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(within(section).getByRole('button',{name:'One person company (OPC)'}));
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile).toMatchObject({entity:'COMPANY',businessStructure:'IN_OPC'}));
+});
+it('Start over clears an unfinished draft and keeps the same application',async()=>{
+ app.profile.legalName='Old Cloths Pvt Ltd'; app.profile.pan='ABCPV1234D';
+ mount(); fireEvent.click(await screen.findByRole('button',{name:'Start over'}));
+ await waitFor(()=>expect(app.profile.legalName).toBe(''));
+ expect(app.profile.pan).toBe(''); expect(app.step).toBe('businessType'); expect(app.id).toBe(id);
+ expect(await screen.findByText('Started over. Your registration is empty.')).toBeVisible();
+});
+it('Start over asks first and does nothing when cancelled',async()=>{
+ vi.mocked(window.confirm).mockReturnValue(false); app.profile.legalName='Old Cloths Pvt Ltd';
+ mount(); fireEvent.click(await screen.findByRole('button',{name:'Start over'}));
+ expect(app.profile.legalName).toBe('Old Cloths Pvt Ltd'); expect(request).not.toHaveBeenCalled();
+});
+it('a save refused for a field on another step lists it, links to that step and still lets the person move',async()=>{
+ const { ApiError }=await vi.importActual<typeof import('../services/http')>('../services/http');
+ vi.mocked(request).mockRejectedValue(new ApiError(400,'VALIDATION_FAILED','Correct the highlighted fields',undefined,[{path:'pan',message:'Enter PAN in the format ABCPV1234D. Format is not verification.'}]));
+ app.profile.pan='BAD'; await open('businessType');
+ fireEvent.click(screen.getByRole('button',{name:'Partnership firm'}));
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ const list=await screen.findByText('Complete these details to continue'); const box=list.closest('.onboarding-validation') as HTMLElement;
+ expect(within(box).getByText(/Enter PAN in the format/)).toBeVisible();
+ fireEvent.click(within(box).getByRole('button',{name:/^Fix in /}));
+ await waitFor(()=>expect(screen.queryByRole('region',{name:'Business structure'})).toBeNull());
+ expect(document.getElementById('pan-error')).toHaveTextContent(/Enter PAN in the format/);
 });

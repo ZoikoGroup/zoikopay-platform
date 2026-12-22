@@ -126,3 +126,12 @@ describe('UK onboarding (TEST submission)', () => {
     expect(r.every((x) => x.basis === 'GB_SANDBOX_ONBOARDING_1')).toBe(true);
   });
 });
+
+describe('India business structures', () => {
+  it.each(['IN_PRIVATE_LIMITED', 'IN_PUBLIC_LIMITED', 'IN_OPC', 'IN_LLP', 'IN_SOLE_PROPRIETOR'] as const)('accepts %s and keeps India submission available', value => {
+    const base = profileSchema.parse({ ...usProfile(), country: 'IN', taxIdentifiers: undefined, stateOfFormation: undefined });
+    const p = profileSchema.parse({ ...base, businessStructure: value });
+    expect(p.businessStructure).toBe(value);
+    expect(supportsVerification(p)).toBe(true);
+  });
+});
