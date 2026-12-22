@@ -120,7 +120,7 @@ it.each([['CA','Business number (BN)','123456789'],['DE','Business tax identific
 });
 
 it('offers all countries and continues to a country-specific tax draft',async()=>{
- await open(); const location=screen.getByLabelText('Business location'); expect(within(location).getAllByRole('option')).toHaveLength(249);
+ await open(); const location=screen.getByLabelText('Business location'); expect(location).toHaveValue('India'); expect(document.querySelectorAll('#business-location-options option')).toHaveLength(249);
  fireEvent.change(location,{target:{value:'US'}});fireEvent.click(screen.getByRole('button',{name:'Continue'}));
  expect(await screen.findByRole('heading',{name:'Business tax records'})).toBeVisible();
  expect(screen.getByLabelText('Employer Identification Number (EIN) (Optional)')).toBeVisible();
@@ -421,4 +421,13 @@ it('a restarted registration asks for the business location first, then shows th
  fireEvent.click(screen.getByRole('button',{name:'Continue'})); expect(await screen.findByText('Choose your business location.')).toBeVisible();
  fireEvent.change(location,{target:{value:'GB'}});
  expect(within(screen.getByRole('region',{name:'Business structure'})).getByRole('button',{name:'Private limited company (Ltd)'})).toBeVisible();
+});
+
+it('lets the person type a business location and pick it from the suggestions',async()=>{
+ await open(); const location=screen.getByLabelText('Business location');
+ fireEvent.change(location,{target:{value:'United K'}}); expect(app.profile.country).toBe('IN'); expect(location).toHaveValue('United K');
+ fireEvent.change(location,{target:{value:'United Kingdom'}}); expect(location).toHaveValue('United Kingdom');
+ expect(within(screen.getByRole('region',{name:'Business structure'})).getByRole('button',{name:'Private limited company (Ltd)'})).toBeVisible();
+ fireEvent.change(location,{target:{value:'Narnia'}}); expect(screen.getByText('No country matches “Narnia”.')).toBeVisible();
+ fireEvent.blur(location); expect(location).toHaveValue('United Kingdom');
 });
