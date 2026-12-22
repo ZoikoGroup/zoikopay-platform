@@ -412,3 +412,13 @@ it('a save refused for a field on another step lists it, links to that step and 
  await waitFor(()=>expect(screen.queryByRole('region',{name:'Business structure'})).toBeNull());
  expect(document.getElementById('pan-error')).toHaveTextContent(/Enter PAN in the format/);
 });
+
+it('a restarted registration asks for the business location first, then shows that country\'s business types',async()=>{
+ app.profile.legalName='Old Cloths Pvt Ltd';
+ mount(); fireEvent.click(await screen.findByRole('button',{name:'Start over'}));
+ const location=await screen.findByLabelText('Business location'); expect(location).toHaveValue('');
+ expect(screen.queryByRole('region',{name:'Business structure'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Continue'})); expect(await screen.findByText('Choose your business location.')).toBeVisible();
+ fireEvent.change(location,{target:{value:'GB'}});
+ expect(within(screen.getByRole('region',{name:'Business structure'})).getByRole('button',{name:'Private limited company (Ltd)'})).toBeVisible();
+});
