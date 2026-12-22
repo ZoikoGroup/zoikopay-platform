@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupProgressChanged } from "../hooks/useSetupGuide";
 import { SetupGuide } from "../layouts/ShellExtras";
 import { me, withSession } from "../test/fixtures";
+import { Dialog, Drawer } from "./Overlay";
 import { NextStepCard, SandboxToday } from "./SandboxHome";
 import { SetupGuidePanel } from "./SetupGuidePanel";
 
@@ -149,6 +153,75 @@ describe("Setup guide top bar: Edit, Expand, Close", () => {
     expect(screen.queryByRole("complementary", { name: "Setup guide" })).toBeNull();
     fireEvent.click(headerButton());
     expect(await panel()).toBeInTheDocument();
+  });
+});
+
+describe("the Setup guide never covers a side panel's or dialog's buttons", () => {
+  /** A page with a side panel (like Add a webhook endpoint) and a confirmation dialog, beside the guide. */
+  function Page() {
+    const [open, setOpen] = useState<"panel" | "dialog" | null>(null);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen("panel")}>Open side panel</button>
+        <button type="button" onClick={() => setOpen("dialog")}>Open dialog</button>
+        {open === "panel" && (
+          <Drawer title="Add a webhook endpoint" onClose={() => setOpen(null)} footer={<button type="button">Next</button>}>
+            <p>Where</p>
+          </Drawer>
+        )}
+        {open === "dialog" && <Dialog title="Delete this endpoint?" onClose={() => setOpen(null)} footer={<button type="button">Delete</button>} />}
+        <SetupGuidePanel />
+      </>
+    );
+  }
+  const pill = () => document.querySelector(".zp-guide-pill");
+
+  it("the pill steps aside while a side panel is open and comes back when it closes", async () => {
+    stub({});
+    localStorage.setItem("zp.console.setupGuidePanel", "min");
+    render(withSession(<Page />, owner));
+    await vi.waitFor(() => expect(pill()).toHaveTextContent(/^Setup guide \d+\/\d+$/));
+
+    fireEvent.click(screen.getByRole("button", { name: "Open side panel" }));
+    expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(pill()).toBeNull());
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() => expect(pill()).not.toBeNull());
+    expect(localStorage.getItem("zp.console.setupGuidePanel")).toBe("min");
+  });
+
+  it("the open guide steps aside for a dialog and comes back open, with its groups as they were", async () => {
+    stub({ onboarding: onboarding({ emailVerified: true }) });
+    localStorage.setItem("zp.console.setupGuidePanel", "open");
+    render(withSession(<Page />, owner));
+    const p = await panel();
+    const group = within(p).getByRole("button", { name: /Verify your account/ });
+    fireEvent.click(group); // close the first group, so we can see it stays closed
+    expect(group).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByRole("complementary", { name: "Setup guide" })).toBeNull());
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    const back = await panel();
+    expect(within(back).getByRole("button", { name: /Verify your account/ })).toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem("zp.console.setupGuidePanel")).toBe("open");
+  });
+
+  it("sits below the dimmed background, side panels and dialogs, so a panel always covers it (CSS)", () => {
+    const css = readFileSync(join(__dirname, "../styles/components.css"), "utf8");
+    const z = (selector: string) => {
+      const rule = new RegExp(`(?:^|\\n)${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+      const value = /z-index:\s*(\d+)/.exec(rule)?.[1];
+      expect(value, `${selector} has a z-index`).toBeDefined();
+      return Number(value);
+    };
+    const lowestModal = Math.min(z(".overlay"), z(".drawer"), z(".dialog"));
+    expect(z(".zp-guide-float")).toBeLessThan(lowestModal);
+    expect(z(".zp-guide-pill")).toBeLessThan(lowestModal);
   });
 });
 

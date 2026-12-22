@@ -1428,7 +1428,7 @@ a.list-row:hover {
 
 /* Setup guide: a floating panel at the bottom right (or a pill when minimised). */
 .zp-guide-float {
-  position: fixed; right: 20px; bottom: 20px; z-index: 120; width: 340px; max-height: min(560px, calc(100vh - 120px)); overflow-y: auto;
+  position: fixed; right: 20px; bottom: 20px; z-index: 55; width: 340px; max-height: min(560px, calc(100vh - 120px)); overflow-y: auto;
   display: grid; gap: 10px; align-content: start; padding: 16px 18px; background: var(--surface-1);
   border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 16px 40px rgba(3, 27, 54, 0.18);
 }
@@ -1467,7 +1467,7 @@ a.list-row:hover {
 .zp-tip-wrap:hover .zp-tip, .zp-guide-locked:focus-visible + .zp-tip { visibility: visible; opacity: 1; }
 .zp-guide-more { font-size: var(--fs-xs); }
 .zp-guide-pill {
-  position: fixed; right: 20px; bottom: 20px; z-index: 120; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
+  position: fixed; right: 20px; bottom: 20px; z-index: 55; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text); font: inherit; font-weight: 600;
   box-shadow: 0 8px 24px rgba(3, 27, 54, 0.16); cursor: pointer;
 }

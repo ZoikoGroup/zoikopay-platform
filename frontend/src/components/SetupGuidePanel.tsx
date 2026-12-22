@@ -48,9 +48,26 @@ function readMode(): Mode | undefined {
   return v === "open" || v === "min" || v === "closed" ? v : undefined;
 }
 
+/**
+ * True while a side panel or dialog is open (anything marked aria-modal="true": Drawer, Dialog,
+ * the setup panel). The guide steps aside then, so it never covers that panel's buttons.
+ */
+function useModalOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const check = () => setOpen(!!document.querySelector('[aria-modal="true"]'));
+    check();
+    const watch = new MutationObserver(check);
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal"] });
+    return () => watch.disconnect();
+  }, []);
+  return open;
+}
+
 export function SetupGuidePanel() {
   const { pathname } = useLocation();
   const guide = useSetupGuide();
+  const modal = useModalOpen();
   // First visit: open on the dashboard, minimised elsewhere.
   const [mode, setMode] = useState<Mode>(() => readMode() ?? (pathname === "/" ? "open" : "min"));
   const [wide, setWide] = useState(() => read(WIDE_KEY) === "1");
@@ -76,7 +93,8 @@ export function SetupGuidePanel() {
     setWide(on);
   };
 
-  if (!guide.groups.length || mode === "closed") return null;
+  // Hidden, not closed: minimised, open, Edit and the open groups come back as they were.
+  if (!guide.groups.length || mode === "closed" || modal) return null;
   if (mode === "min") {
     return (
       <button type="button" className="zp-guide-pill" onClick={() => show("open")}>
