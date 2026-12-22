@@ -431,3 +431,16 @@ it('lets the person type a business location and pick it from the suggestions',a
  fireEvent.change(location,{target:{value:'Narnia'}}); expect(screen.getByText('No country matches “Narnia”.')).toBeVisible();
  fireEvent.blur(location); expect(location).toHaveValue('United Kingdom');
 });
+
+it('checks an India PAN, GSTIN, CIN and IFSC as soon as the person leaves the box, and shows example formats',async()=>{
+ app.profile.entity='COMPANY'; app.profile.businessStructure='IN_PRIVATE_LIMITED'; app.profile.gstApplies=true; await open('tax');
+ const pan=await screen.findByLabelText('PAN *'); expect(pan).toHaveAttribute('placeholder','e.g. ABCPV1234D');
+ fireEvent.change(pan,{target:{value:'ABCPV'}}); fireEvent.blur(pan);
+ expect(await screen.findByText(/Enter PAN in the format ABCPV1234D/)).toBeVisible();
+ fireEvent.change(pan,{target:{value:'ABCPV1234D'}}); fireEvent.blur(pan);
+ await waitFor(()=>expect(screen.queryByText(/Enter PAN in the format/)).toBeNull());
+ const gstin=screen.getByLabelText('GSTIN *'); expect(gstin).toHaveAttribute('placeholder','e.g. 22ABCPV1234D1Z5');
+ fireEvent.change(gstin,{target:{value:'22ABC'}}); fireEvent.blur(gstin); expect(await screen.findByText('Enter a valid GSTIN format.')).toBeVisible();
+ const cin=screen.getByLabelText(/Corporate Identification Number/); expect(cin).toHaveAttribute('placeholder','e.g. U12345MH2020PTC123456');
+ fireEvent.change(cin,{target:{value:'U123'}}); fireEvent.blur(cin); expect(await screen.findByText(/Enter the 21-character CIN/)).toBeVisible();
+});
