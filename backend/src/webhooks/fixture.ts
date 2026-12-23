@@ -18,7 +18,7 @@ import { FIXTURE_IDS } from "../database/fixtures.js";
 import { AppError, errors } from "../types/errors.js";
 import type { Caller, DeliverySummary, SummaryCounts, SummaryWindow, WebhookRequest, WebhookResult, WebhooksBackend } from "./backend.js";
 import {
-  API_VERSION, AVAILABLE_EVENTS, CATALOG, checkUrl, eventTypeList, SCHEMA_VERSION, TEST_EVENT_TYPE, URL_REFUSED,
+  API_VERSION, AVAILABLE_EVENTS, CATALOG, checkUrl, eventTypeList, SCHEMA_VERSION, TEST_EVENT_TYPE, urlRefusal,
   type AttemptOutcome, type DeliveryStatus, type EndpointStatus, type SecretState, type WireAttempt, type WireBulkResend,
   type WireDelivery, type WireEndpoint, type WireEndpointCreated, type WireEvent, type WireResend, type WireSecret,
   type WireSecretIssued, type WireTestEvent,
@@ -179,8 +179,9 @@ export class FixtureWebhooks implements WebhooksBackend {
     const p = req.params;
     switch (req.op) {
       case "validateWebhookEndpointUrl": {
-        const host = checkUrl(urlOf(req.body));
-        return { status: 200, body: host ? { object: "webhook_url_check", allowed: true, host } : { object: "webhook_url_check", allowed: false, reason: URL_REFUSED } };
+        const url = urlOf(req.body);
+        const host = checkUrl(url);
+        return { status: 200, body: host ? { object: "webhook_url_check", allowed: true, host } : { object: "webhook_url_check", allowed: false, reason: urlRefusal(url) } };
       }
       case "createWebhookEndpoint": return this.create(m, merchantId, req.body);
       case "listWebhookEndpoints":
@@ -230,7 +231,7 @@ export class FixtureWebhooks implements WebhooksBackend {
   private create(m: Merchant, merchantId: string, body: unknown): WebhookResult {
     const b = body as { url: string; description?: string; enabled_events?: string[] };
     const host = checkUrl(b.url);
-    if (!host) throw invalid(URL_REFUSED, "url");
+    if (!host) throw invalid(urlRefusal(b.url), "url");
     const hash = urlHash(b.url);
     if (m.endpoints.some((e) => e.status !== "revoked" && e.urlHash === hash)) {
       throw conflict("An endpoint with this URL already exists for this merchant.");
@@ -264,7 +265,7 @@ export class FixtureWebhooks implements WebhooksBackend {
     }
     if (b.url !== undefined) {
       const host = checkUrl(b.url);
-      if (!host) throw invalid(URL_REFUSED, "url");
+      if (!host) throw invalid(urlRefusal(b.url), "url");
       const hash = urlHash(b.url);
       if (hash !== e.urlHash) {
         if (m.endpoints.some((x) => x !== e && x.status !== "revoked" && x.urlHash === hash)) {

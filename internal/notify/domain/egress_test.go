@@ -48,6 +48,34 @@ func TestCheckURL(t *testing.T) {
 	}
 }
 
+// A reserved name is refused before any lookup and says which name it was, so
+// the merchant can be told; every other refusal carries no such detail.
+func TestReservedHostNamesAreNamed(t *testing.T) {
+	p := EgressPolicy{}
+	reserved := map[string]ReservedHostError{
+		"https://shop.example.test/hook":    {Suffix: "test"},
+		"https://shop.example/hook":         {Suffix: "example"},
+		"https://printer.local/":            {Suffix: "local"},
+		"https://metadata.google.internal/": {Suffix: "internal"},
+		"https://router.home.arpa/":         {Suffix: "home.arpa"},
+		"https://home.arpa/":                {Suffix: "home.arpa", Exact: true},
+		"https://hidden.onion/":             {Suffix: "onion"},
+	}
+	for raw, want := range reserved {
+		_, err := p.CheckURL(raw)
+		var got ReservedHostError
+		if !errors.Is(err, ErrUnsafeURL) || !errors.As(err, &got) || got != want {
+			t.Errorf("%s: %v (%+v); want %+v", raw, err, got, want)
+		}
+	}
+	for _, raw := range []string{"http://shop.example.com/", "https://10.0.0.5/", "https://intranet/", "https://2130706433/", "https://shop.example.com:8443/"} {
+		var got ReservedHostError
+		if _, err := p.CheckURL(raw); !errors.Is(err, ErrUnsafeURL) || errors.As(err, &got) {
+			t.Errorf("%s: %v; want a refusal that names no reserved host", raw, err)
+		}
+	}
+}
+
 func TestCheckURLPortsAndLocalFlag(t *testing.T) {
 	if _, err := (EgressPolicy{Ports: []uint16{443, 8443}}).CheckURL("https://hooks.shop.example.com:8443/"); err != nil {
 		t.Fatalf("allowlisted port: %v", err)

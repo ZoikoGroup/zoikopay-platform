@@ -14,6 +14,7 @@ import (
 
 	"github.com/zoiko/zoikopay/internal/apigen/governanceapi"
 	"github.com/zoiko/zoikopay/internal/notify/app"
+	"github.com/zoiko/zoikopay/internal/notify/domain"
 	"github.com/zoiko/zoikopay/internal/platform/apierror"
 	"github.com/zoiko/zoikopay/internal/platform/audit"
 	"github.com/zoiko/zoikopay/internal/platform/authz"
@@ -211,7 +212,7 @@ func (h *Handler) fail(w stdhttp.ResponseWriter, r *stdhttp.Request, c call, err
 		audit.Describe(r.Context(), c.action, c.resType, c.resID, "")
 		httpauth.WriteProblem(w, r, apierror.New(apierror.ResourceNotFound, detailNotFound))
 	case errors.Is(err, app.ErrUnsafeURL):
-		httpauth.WriteProblem(w, r, apierror.Validation(urlRefused, apierror.FieldError{Field: "url", Reason: "not_allowed"}))
+		httpauth.WriteProblem(w, r, apierror.Validation(refusedReason(err), apierror.FieldError{Field: "url", Reason: "not_allowed"}))
 	case errors.Is(err, app.ErrConfirmation):
 		httpauth.WriteProblem(w, r, apierror.Validation("confirm_host must be the endpoint's host.",
 			apierror.FieldError{Field: "confirm_host", Reason: "mismatch"}))
@@ -257,6 +258,21 @@ func (h *Handler) unavailable(w stdhttp.ResponseWriter, r *stdhttp.Request, msg 
 // an address resolved to.
 const urlRefused = "The URL is not allowed: use https on an allowed port, with no credentials or fragment, " +
 	"on a host whose every address is public."
+
+// refusedReason is the public reason for a refused URL. A reserved name (.test,
+// .example, .local, .internal and the like) is decided from the URL alone,
+// before any lookup, so it is named; every other refusal keeps urlRefused.
+func refusedReason(err error) string {
+	var rh domain.ReservedHostError
+	if !errors.As(err, &rh) {
+		return urlRefused
+	}
+	what := "names ending in ." + rh.Suffix + " are reserved and never reach"
+	if rh.Exact {
+		what = rh.Suffix + " is a reserved name and never reaches"
+	}
+	return "The URL is not allowed: " + what + " the public internet. Use your server's public host name."
+}
 
 // publicReason is the use-case message without its error-chain prefix. Use
 // cases name the field and the rule only, never a secret or a URL.

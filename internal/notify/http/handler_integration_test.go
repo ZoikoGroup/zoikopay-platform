@@ -371,6 +371,21 @@ func TestWebhookAPI(t *testing.T) {
 		if r.body["allowed"] != false || r.str("reason") == "" || strings.Contains(r.raw, "10.0.0.1") {
 			t.Errorf("validate: %s", r.safe())
 		}
+		if !strings.HasSuffix(r.str("reason"), "on a host whose every address is public.") {
+			t.Errorf("validate: an address refusal gives the generic reason: %s", r.safe())
+		}
+		// A reserved name is decided from the URL alone, so the reason names it.
+		// The same URL as the test server's, on a reserved name: only the host is wrong.
+		reservedURL := func(suffix string) string { return strings.Replace(e.hookURL, "hooks.example.com", "hooks.shop."+suffix, 1) }
+		r = e.do(t, "dev", "POST", m+"/webhook_endpoints/validate", `{"url":"`+reservedURL("test")+`"}`, "Idempotency-Key", newKey())
+		if r.status != 200 || r.body["allowed"] != false || !strings.Contains(r.str("reason"), "names ending in .test are reserved") {
+			t.Errorf("validate a reserved name: %d %s", r.status, r.safe())
+		}
+		r = create(t, "dev", body(reservedURL("example")))
+		want(t, r, 422, "validation_error")
+		if !strings.Contains(r.str("detail"), "names ending in .example are reserved") {
+			t.Errorf("create with a reserved name: %s", r.safe())
+		}
 		r = e.do(t, "dev", "POST", m+"/webhook_endpoints/validate", `{"url":"`+e.hookURL+`"}`, "Idempotency-Key", newKey())
 		if r.status != 200 || r.body["allowed"] != true || r.str("host") != "hooks.example.com" {
 			t.Errorf("validate: %d %s", r.status, r.safe())

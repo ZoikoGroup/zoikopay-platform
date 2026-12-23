@@ -116,6 +116,24 @@ const BLOCKED_SUFFIXES = ["localhost", "local", "localdomain", "internal", "intr
  * address checks run in Go only; TEST fixtures never resolve or call a host.
  */
 export function checkUrl(raw: string): string | undefined {
+  const r = urlRules(raw);
+  return r && "host" in r ? r.host : undefined;
+}
+
+/**
+ * Why a URL is refused, as internal/notify/http/handler.go says it. A reserved
+ * name (.test, .example, .local, .internal and the like) is decided from the
+ * URL alone, before any lookup, so it is named; every other refusal keeps
+ * URL_REFUSED.
+ */
+export function urlRefusal(raw: string): string {
+  const r = urlRules(raw);
+  if (!r || !("reserved" in r)) return URL_REFUSED;
+  const what = r.exact ? `${r.reserved} is a reserved name and never reaches` : `names ending in .${r.reserved} are reserved and never reach`;
+  return `The URL is not allowed: ${what} the public internet. Use your server's public host name.`;
+}
+
+function urlRules(raw: string): { host: string } | { reserved: string; exact: boolean } | undefined {
   if (raw.length < 9 || raw.length > 2048 || /\s/.test(raw)) return undefined;
   let u: URL;
   try { u = new URL(raw); } catch { return undefined; }
@@ -128,6 +146,7 @@ export function checkUrl(raw: string): string | undefined {
   if (labels.some((l) => !l || l.length > 63 || l.startsWith("-") || l.endsWith("-") || !/^[a-z0-9-]+$/.test(l))) return undefined;
   const last = labels[labels.length - 1] ?? "";
   if (last.startsWith("0x") || /^[0-9]+$/.test(last)) return undefined;
-  if (BLOCKED_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) return undefined;
-  return host;
+  const reserved = BLOCKED_SUFFIXES.find((s) => host === s || host.endsWith(`.${s}`));
+  if (reserved) return { reserved, exact: host === reserved };
+  return { host };
 }

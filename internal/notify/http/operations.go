@@ -78,7 +78,7 @@ func (h *Handler) ValidateWebhookEndpointUrl(w stdhttp.ResponseWriter, r *stdhtt
 	case err == nil:
 		out.Host = &host
 	case errors.Is(err, app.ErrUnsafeURL):
-		reason := urlRefused
+		reason := refusedReason(err)
 		out.Allowed, out.Reason = false, &reason
 	default:
 		h.fail(w, r, c, err)

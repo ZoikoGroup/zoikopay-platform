@@ -16,6 +16,17 @@ var (
 	ErrUnsafeAddress = errors.New("webhook address is not allowed")
 )
 
+// ReservedHostError: the host is a special-use or internal name (RFC 6761,
+// RFC 6762, RFC 8375, RFC 7686). It is decided from the URL alone, before any
+// DNS lookup, so it may be named to the merchant: it says nothing about what a
+// name resolves to. Every other refusal keeps one generic public reason.
+type ReservedHostError struct {
+	Suffix string // the reserved name, for example "test" or "home.arpa"
+	Exact  bool   // the host is the reserved name itself, not a name under it
+}
+
+func (e ReservedHostError) Error() string { return "special-use or internal host name (" + e.Suffix + ")" }
+
 // EgressPolicy decides which webhook URLs and addresses may be called. It is
 // applied when an endpoint is saved and again before every attempt.
 type EgressPolicy struct {
@@ -90,7 +101,7 @@ func (p EgressPolicy) CheckURL(raw string) (Target, error) {
 		return bad("port " + strconv.Itoa(int(port)) + " is not allowed")
 	}
 	if err := checkHostName(host); err != nil {
-		return bad(err.Error())
+		return Target{}, fmt.Errorf("%w: %w", ErrUnsafeURL, err)
 	}
 	return Target{URL: normalize(u, scheme), Host: host, Port: port}, nil
 }
@@ -150,7 +161,7 @@ func checkHostName(host string) error {
 	}
 	for _, s := range blockedSuffixes {
 		if host == s || strings.HasSuffix(host, "."+s) {
-			return errors.New("special-use or internal host name")
+			return ReservedHostError{Suffix: s, Exact: host == s}
 		}
 	}
 	return nil

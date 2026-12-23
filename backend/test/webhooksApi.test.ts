@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { FIXTURE_IDS } from "../src/database/fixtures.js";
+import { URL_REFUSED } from "../src/webhooks/contract.js";
 import { makeTestApp, ORIGIN, signIn, stepUp } from "./helpers.js";
 
 /**
@@ -138,8 +139,18 @@ describe("merchant webhooks: endpoints", () => {
       expect(check.status, url).toBe(200);
       expect(check.body.data.allowed, url).toBe(false);
       expect(check.body.data.reason).toMatch(/^The URL is not allowed/);
+      // Only a reserved name, decided from the URL alone, is named; every other refusal is generic.
+      const reserved = /\.(internal|example)\//.exec(url)?.[1];
+      expect(check.body.data.reason, url).toBe(reserved
+        ? `The URL is not allowed: names ending in .${reserved} are reserved and never reach the public internet. Use your server's public host name.`
+        : URL_REFUSED);
       expect((await dev.post(`${base()}/webhook_endpoints`, { url })).status, url).toBe(422);
     }
+    const exact = await dev.post(`${base()}/webhook_endpoints/validate`, { url: "https://home.arpa/x" });
+    expect(exact.body.data.reason).toBe("The URL is not allowed: home.arpa is a reserved name and never reaches the public internet. Use your server's public host name.");
+    const testName = await dev.post(`${base()}/webhook_endpoints`, { url: "https://hooks.shop.test/x" });
+    expect(testName.status).toBe(422);
+    expect(JSON.stringify(testName.body)).toContain("names ending in .test are reserved");
     const good = await dev.post(`${base()}/webhook_endpoints/validate`, { url: "https://hooks.shop-one.com/in" });
     expect(good.body.data).toEqual({ object: "webhook_url_check", allowed: true, host: "hooks.shop-one.com" });
     expect((await dev.post(`${base()}/webhook_endpoints`, { url: "https://a.shop-one.com/", enabled_events: ["refund.confirmed"] })).status).toBe(422);
