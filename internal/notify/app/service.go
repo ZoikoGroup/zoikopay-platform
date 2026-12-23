@@ -443,6 +443,19 @@ func (s *Service) realign(ctx context.Context, q *store.Queries, deliveryID stri
 	return nil
 }
 
+// deliveryHeaders are the headers of one delivery attempt (04-07 §5, §6.1): the body's
+// media type, the signature over this attempt's timestamp, and the IDs it binds.
+func deliveryHeaders(ts int64, keyID, sig, eventID, deliveryID, endpointID string) http.Header {
+	h := http.Header{}
+	h.Set("Content-Type", domain.ContentType)
+	h.Set("User-Agent", "ZoikoPay-Webhooks/1")
+	h.Set(domain.HeaderSignature, domain.SignatureHeader(ts, keyID, sig))
+	h.Set(domain.HeaderEventID, eventID)
+	h.Set(domain.HeaderDeliveryID, deliveryID)
+	h.Set(domain.HeaderEndpointID, endpointID)
+	return h
+}
+
 // attempt signs with a fresh timestamp and sends, outside any transaction.
 func (s *Service) attempt(ctx context.Context, j *job) (res Result, signedAt, started, finished time.Time, err error) {
 	tenant, epID := j.scope.TenantID, j.endpoint.PublicID
@@ -464,13 +477,7 @@ func (s *Service) attempt(ctx context.Context, j *job) (res Result, signedAt, st
 	if err != nil {
 		return Result{}, signedAt, started, finished, fmt.Errorf("sign: %w", err)
 	}
-	h := http.Header{}
-	h.Set("Content-Type", "application/json")
-	h.Set("User-Agent", "ZoikoPay-Webhooks/1")
-	h.Set(domain.HeaderSignature, domain.SignatureHeader(ts, j.key.PublicID, sig))
-	h.Set(domain.HeaderEventID, j.event.PublicID)
-	h.Set(domain.HeaderDeliveryID, j.delivery.PublicID)
-	h.Set(domain.HeaderEndpointID, epID)
+	h := deliveryHeaders(ts, j.key.PublicID, sig, j.event.PublicID, j.delivery.PublicID, epID)
 
 	started = s.now().UTC()
 	res = s.sender.Send(ctx, s.cfg.Policy(j.scope.Environment), Request{URL: string(url), Header: h, Body: j.event.Payload})

@@ -72,6 +72,9 @@ func (r *receiver) handle(w http.ResponseWriter, req *http.Request) {
 	if req.Header.Get(domain.HeaderEndpointID) != r.endpoint {
 		r.bad = append(r.bad, "wrong endpoint header")
 	}
+	if ct := req.Header.Get("Content-Type"); ct != domain.ContentType {
+		r.bad = append(r.bad, "Content-Type "+ct) // 04-07 §5: application/json; charset=utf-8
+	}
 	r.seen = append(r.seen, req.Header.Clone())
 	r.mu.Unlock()
 	w.WriteHeader(int(r.status.Load()))

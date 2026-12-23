@@ -24,6 +24,9 @@ const (
 	HeaderEndpointID = "ZoikoPay-Endpoint-Id"
 )
 
+// ContentType is the media type of every delivery body (04-07 §5: application/json; charset=utf-8).
+const ContentType = "application/json; charset=utf-8"
+
 // SignatureTolerance is how far a receiver accepts the signed timestamp from its own clock (45.2, 04-07 DEC-05).
 const SignatureTolerance = 300 * time.Second
 
