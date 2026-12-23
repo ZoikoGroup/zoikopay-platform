@@ -25,7 +25,9 @@ type ReservedHostError struct {
 	Exact  bool   // the host is the reserved name itself, not a name under it
 }
 
-func (e ReservedHostError) Error() string { return "special-use or internal host name (" + e.Suffix + ")" }
+func (e ReservedHostError) Error() string {
+	return "special-use or internal host name (" + e.Suffix + ")"
+}
 
 // EgressPolicy decides which webhook URLs and addresses may be called. It is
 // applied when an endpoint is saved and again before every attempt.

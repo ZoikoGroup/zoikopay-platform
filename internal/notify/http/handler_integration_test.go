@@ -376,7 +376,9 @@ func TestWebhookAPI(t *testing.T) {
 		}
 		// A reserved name is decided from the URL alone, so the reason names it.
 		// The same URL as the test server's, on a reserved name: only the host is wrong.
-		reservedURL := func(suffix string) string { return strings.Replace(e.hookURL, "hooks.example.com", "hooks.shop."+suffix, 1) }
+		reservedURL := func(suffix string) string {
+			return strings.Replace(e.hookURL, "hooks.example.com", "hooks.shop."+suffix, 1)
+		}
 		r = e.do(t, "dev", "POST", m+"/webhook_endpoints/validate", `{"url":"`+reservedURL("test")+`"}`, "Idempotency-Key", newKey())
 		if r.status != 200 || r.body["allowed"] != false || !strings.Contains(r.str("reason"), "names ending in .test are reserved") {
 			t.Errorf("validate a reserved name: %d %s", r.status, r.safe())
