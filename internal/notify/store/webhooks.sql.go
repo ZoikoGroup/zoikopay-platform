@@ -10,6 +10,27 @@ import (
 	"time"
 )
 
+const countLiveLeases = `-- name: CountLiveLeases :one
+SELECT count(*) FROM notify.webhook_deliveries
+WHERE endpoint_id = $1 AND status IN ('LEASED','IN_FLIGHT') AND lease_until_utc > $2
+  AND delivery_id <> $3
+`
+
+type CountLiveLeasesParams struct {
+	EndpointID string
+	Now        *time.Time
+	DeliveryID string
+}
+
+// The endpoint's other deliveries that are leased or in flight under a lease
+// that has not run out (index webhook_deliveries_in_flight).
+func (q *Queries) CountLiveLeases(ctx context.Context, arg CountLiveLeasesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveLeases, arg.EndpointID, arg.Now, arg.DeliveryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countResends = `-- name: CountResends :one
 SELECT count(*) FROM notify.webhook_deliveries
 WHERE endpoint_id = $1 AND event_id = $2 AND kind = 'RESEND'
@@ -1691,6 +1712,17 @@ func (q *Queries) ListSubscriptions(ctx context.Context, endpointID string) ([]N
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockEndpointLeasing = `-- name: LockEndpointLeasing :exec
+SELECT pg_advisory_xact_lock(hashtextextended('notify.webhook_endpoint_leasing:' || $1::text, 0))
+`
+
+// Serializes leasing for one endpoint until the transaction ends, so its
+// in-flight cap (45.17) is counted and kept by one dispatcher at a time.
+func (q *Queries) LockEndpointLeasing(ctx context.Context, endpointID string) error {
+	_, err := q.db.Exec(ctx, lockEndpointLeasing, endpointID)
+	return err
 }
 
 const lockLeasedDelivery = `-- name: LockLeasedDelivery :one

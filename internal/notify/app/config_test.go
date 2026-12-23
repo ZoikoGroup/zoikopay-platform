@@ -22,6 +22,12 @@ func TestConfigDefaults(t *testing.T) {
 		c.AllowLocalHTTP || c.TestSchedule != nil || c.SuspendAfterFailures != 0 || c.SuspendAfter != 0 {
 		t.Errorf("defaults = %+v", c)
 	}
+	if c.InFlightCap() != 2 || (Config{}).InFlightCap() != 2 {
+		t.Errorf("in-flight cap %d (unset %d); want 2 per endpoint (45.17)", c.InFlightCap(), (Config{}).InFlightCap())
+	}
+	if c, err := ConfigFromEnv(env(map[string]string{EnvMaxInFlight: "5"})); err != nil || c.InFlightCap() != 5 {
+		t.Errorf("%s=5: cap %d, %v", EnvMaxInFlight, c.InFlightCap(), err)
+	}
 	if p := c.Policy("TEST"); p.AllowLocalHTTP || len(p.Ports) != 0 {
 		t.Errorf("default policy %+v; want https on 443 only, no local URLs", p)
 	}
@@ -61,6 +67,10 @@ func TestConfigRefusesBadValues(t *testing.T) {
 		"local flag not a bool":     {EnvAllowLocalHTTP: "yes please"},
 		"bad API version":           {EnvAPIVersion: "v1"},
 		"zero batch":                {EnvBatch: "0"},
+		"no attempts in flight":     {EnvMaxInFlight: "0"},
+		"negative in flight":        {EnvMaxInFlight: "-1"},
+		"too many in flight":        {EnvMaxInFlight: "101"},
+		"in flight not a number":    {EnvMaxInFlight: "two"},
 		"negative suspend count":    {EnvSuspendFailures: "-1"},
 		"negative suspend time":     {EnvSuspendAfter: "-1h"},
 	} {

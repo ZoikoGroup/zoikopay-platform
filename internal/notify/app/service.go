@@ -288,6 +288,9 @@ type Stats struct {
 	// Abandoned counts attempts another worker started and never finished:
 	// recorded as no answer once their lease ran out, then retried (45.G3).
 	Abandoned int
+	// Deferred counts due deliveries put off a moment, without a lease or an
+	// attempt, because their endpoint had its cap of attempts in flight (45.17).
+	Deferred int
 }
 
 // RunOnce sends every due delivery once. Several dispatchers may run at the
@@ -366,6 +369,13 @@ func (s *Service) lease(ctx context.Context, worker string, d store.DueScheduleR
 	var j *job
 	err := db.InTenantTx(ctx, s.pool, scope, func(tx pgx.Tx) error {
 		q := store.New(tx)
+		full, err := s.atCap(ctx, q, d.DeliveryID, now)
+		if err != nil || full {
+			if full {
+				st.Deferred++
+			}
+			return err
+		}
 		dl, err := q.LeaseDelivery(ctx, store.LeaseDeliveryParams{
 			LeaseOwner: worker, LeaseUntilUtc: now.Add(s.cfg.LeaseFor), Now: now, DeliveryID: d.DeliveryID,
 		})
@@ -422,6 +432,46 @@ func (s *Service) lease(ctx context.Context, worker string, d store.DueScheduleR
 		return nil, fmt.Errorf("lease: %w", err)
 	}
 	return j, nil
+}
+
+// capWait is how long a delivery waits when its endpoint is at its cap.
+const capWait = 2 * time.Second
+
+// atCap reports whether a due delivery's endpoint already has as many
+// attempts leased or in flight as it may (45.17; 04-07 §8 bounded per-endpoint
+// concurrency, WH-INV-18). If so, the delivery is due again capWait later,
+// without a lease, a new fence or an attempt. Otherwise the endpoint stays
+// locked for leasing until this transaction ends, so two dispatchers cannot
+// both take its last place. A delivery that is not due, or past its 24-hour
+// limit (settled without a send), is not held back.
+func (s *Service) atCap(ctx context.Context, q *store.Queries, deliveryID string, now time.Time) (bool, error) {
+	dl, err := q.GetDelivery(ctx, deliveryID)
+	if err != nil {
+		return false, err
+	}
+	if !leasable(dl, now) || !now.Before(dl.ExpiresAtUtc) {
+		return false, nil
+	}
+	if err := q.LockEndpointLeasing(ctx, dl.EndpointID); err != nil {
+		return false, err
+	}
+	live, err := q.CountLiveLeases(ctx, store.CountLiveLeasesParams{EndpointID: dl.EndpointID, Now: &now, DeliveryID: dl.DeliveryID})
+	if err != nil || live < int64(s.cfg.InFlightCap()) {
+		return false, err
+	}
+	return true, q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: now.Add(capWait), DeliveryID: deliveryID})
+}
+
+// leasable reports whether LeaseDelivery would take dl now: due, or leased
+// under a lease that ran out.
+func leasable(dl store.NotifyWebhookDelivery, now time.Time) bool {
+	switch domain.DeliveryStatus(dl.Status) {
+	case domain.DeliveryQueued, domain.DeliveryRetryScheduled:
+		return dl.NextDueAtUtc != nil && !dl.NextDueAtUtc.After(now)
+	case domain.DeliveryLeased:
+		return dl.LeaseUntilUtc != nil && !dl.LeaseUntilUtc.After(now)
+	}
+	return false
 }
 
 // settle ends a leased delivery without an attempt (expired, or held because

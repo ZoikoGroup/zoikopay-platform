@@ -30,6 +30,11 @@ type Config struct {
 	LeaseFor time.Duration
 	// Batch is how many due deliveries one RunOnce looks at.
 	Batch int
+	// MaxInFlight is the most attempts one endpoint may have leased or in
+	// flight at once, across all dispatchers (04-07 §8 bounded per-endpoint
+	// concurrency, WH-INV-18; 45.17). Zero means DefaultMaxInFlight, a
+	// developer default until the NFR amendment (04-07 §14) sets the number.
+	MaxInFlight int
 	// RollOverlap is how long a NEXT signing key may wait to be confirmed
 	// before it is revoked (45.3; 04-07 DEC-06). Zero means DefaultRollOverlap.
 	RollOverlap time.Duration
@@ -46,6 +51,10 @@ const (
 	DefaultAPIVersion = "2026-12-19"
 	DefaultLeaseFor   = 60 * time.Second
 	DefaultBatch      = 50
+	// DefaultMaxInFlight: two attempts at once per endpoint (45.17).
+	DefaultMaxInFlight = 2
+	// MaxMaxInFlight bounds the setting.
+	MaxMaxInFlight = 100
 	// DefaultRollOverlap: a NEXT key not confirmed within a day is revoked.
 	DefaultRollOverlap = 24 * time.Hour
 )
@@ -71,6 +80,9 @@ func (c Config) Validate() error {
 	if c.RollOverlap < 0 {
 		return fmt.Errorf("%w: the roll overlap cannot be negative", ErrConfig)
 	}
+	if c.MaxInFlight < 0 || c.MaxInFlight > MaxMaxInFlight {
+		return fmt.Errorf("%w: attempts in flight per endpoint must be 1 to %d", ErrConfig, MaxMaxInFlight)
+	}
 	if c.SuspendAfterFailures < 0 || c.SuspendAfter < 0 {
 		return fmt.Errorf("%w: suspend thresholds cannot be negative", ErrConfig)
 	}
@@ -83,6 +95,14 @@ func (c Config) Overlap() time.Duration {
 		return DefaultRollOverlap
 	}
 	return c.RollOverlap
+}
+
+// InFlightCap returns the most attempts one endpoint may have in flight.
+func (c Config) InFlightCap() int {
+	if c.MaxInFlight == 0 {
+		return DefaultMaxInFlight
+	}
+	return c.MaxInFlight
 }
 
 // Schedule returns the retry schedule for an environment: the fast TEST
@@ -110,6 +130,7 @@ const (
 	EnvTestTTL         = "ZP_WEBHOOK_TEST_TTL"
 	EnvLeaseFor        = "ZP_WEBHOOK_LEASE"
 	EnvBatch           = "ZP_WEBHOOK_BATCH"
+	EnvMaxInFlight     = "ZP_WEBHOOK_MAX_IN_FLIGHT"
 	EnvRollOverlap     = "ZP_WEBHOOK_ROLL_OVERLAP"
 	EnvSuspendFailures = "ZP_WEBHOOK_SUSPEND_AFTER_FAILURES"
 	EnvSuspendAfter    = "ZP_WEBHOOK_SUSPEND_AFTER"
@@ -117,7 +138,7 @@ const (
 
 // ConfigFromEnv reads the configuration; unset values take the defaults.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
-	c := Config{APIVersion: DefaultAPIVersion, LeaseFor: DefaultLeaseFor, Batch: DefaultBatch}
+	c := Config{APIVersion: DefaultAPIVersion, LeaseFor: DefaultLeaseFor, Batch: DefaultBatch, MaxInFlight: DefaultMaxInFlight}
 	var err error
 	if v := getenv(EnvAPIVersion); v != "" {
 		c.APIVersion = v
@@ -157,6 +178,11 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if v := getenv(EnvBatch); v != "" {
 		if c.Batch, err = strconv.Atoi(v); err != nil {
 			return Config{}, fmt.Errorf("%w: %s: %w", ErrConfig, EnvBatch, err)
+		}
+	}
+	if v := getenv(EnvMaxInFlight); v != "" {
+		if c.MaxInFlight, err = strconv.Atoi(v); err != nil || c.MaxInFlight == 0 {
+			return Config{}, fmt.Errorf("%w: %s must be a whole number from 1 to %d", ErrConfig, EnvMaxInFlight, MaxMaxInFlight)
 		}
 	}
 	if v := getenv(EnvRollOverlap); v != "" {

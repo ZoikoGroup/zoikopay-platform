@@ -107,6 +107,18 @@ FROM (
 WHERE d.delivery_id = due.delivery_id
 RETURNING d.*;
 
+-- name: LockEndpointLeasing :exec
+-- Serializes leasing for one endpoint until the transaction ends, so its
+-- in-flight cap (45.17) is counted and kept by one dispatcher at a time.
+SELECT pg_advisory_xact_lock(hashtextextended('notify.webhook_endpoint_leasing:' || @endpoint_id::text, 0));
+
+-- name: CountLiveLeases :one
+-- The endpoint's other deliveries that are leased or in flight under a lease
+-- that has not run out (index webhook_deliveries_in_flight).
+SELECT count(*) FROM notify.webhook_deliveries
+WHERE endpoint_id = @endpoint_id AND status IN ('LEASED','IN_FLIGHT') AND lease_until_utc > @now
+  AND delivery_id <> @delivery_id;
+
 -- name: LockLeasedDelivery :one
 -- The delivery while this dispatcher still holds a live lease on it (the
 -- current fence, not run out), locked until the attempt's start is written.

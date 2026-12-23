@@ -586,6 +586,106 @@ func TestWebhookDispatcher(t *testing.T) {
 		}
 	})
 
+	t.Run("one endpoint has at most two attempts in flight at once (45.17)", func(t *testing.T) {
+		m := w.merchant(t, "TEST") // MaxInFlight unset: the default cap of 2
+		c, err := m.svc.CreateEndpoint(ctx, NewEndpoint{Scope: m.scope, MerchantID: m.id, URL: m.h.url, Events: []string{"payment_intent.created"}})
+		if err != nil {
+			t.Fatalf("create endpoint: %v", err)
+		}
+		m.rcv.mu.Lock()
+		m.rcv.endpoint, m.rcv.secrets[c.KeyID] = c.EndpointID, []byte(c.Secret)
+		m.rcv.mu.Unlock()
+		m.test(t, ctx, c.EndpointID)
+		run(t, ctx, m.svc, "w0") // verified
+		for range 5 {
+			w.relayEvent(t, m, "com.zoiko.pay.payment.intent.created.v1", nil)
+		}
+		if st, err := m.svc.ProcessIntake(ctx); err != nil || st.Deliveries != 5 {
+			t.Fatalf("intake %+v, %v; want five deliveries", st, err)
+		}
+		// The held requests must outlast the third dispatcher's pass, so the
+		// dispatchers here wait up to 20 s for an answer (the harness: 3 s).
+		patient := *m.h.sender
+		patient.TotalTimeout = 20 * time.Second
+		svc, err := New(w.gov, w.sealer, &patient, m.svc.cfg, WithClock(m.clk.Now), WithRand(func() float64 { return 0 }))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The endpoint holds each request until released and records the
+		// most it had at once.
+		release, arrived := make(chan struct{}), make(chan struct{}, 10)
+		var once sync.Once
+		free := func() { once.Do(func() { close(release) }) }
+		defer free()
+		var now, most atomic.Int32
+		hold := func(http.ResponseWriter, *http.Request) bool {
+			n := now.Add(1)
+			for {
+				top := most.Load()
+				if n <= top || most.CompareAndSwap(top, n) {
+					break
+				}
+			}
+			arrived <- struct{}{}
+			select {
+			case <-release:
+			case <-time.After(15 * time.Second): // never hang the suite
+			}
+			now.Add(-1)
+			return false // then answered as usual
+		}
+		m.rcv.hook.Store(&hold)
+
+		// Two dispatchers each take a delivery and wait on the endpoint.
+		done := make(chan Stats, 2)
+		for _, worker := range []string{"w1", "w2"} {
+			go func() {
+				st, err := svc.RunOnce(ctx, worker)
+				if err != nil {
+					t.Errorf("%s: %v", worker, err)
+				}
+				done <- st
+			}()
+			<-arrived
+		}
+		// A third finds the endpoint at its cap: the other three wait,
+		// with no lease, fence or attempt.
+		third := run(t, ctx, svc, "w3")
+		inFlight, waiting := 0, 0
+		for _, id := range w.eventDeliveries(t, c.EndpointID) {
+			switch d := w.delivery(t, id); {
+			case d.Status == "IN_FLIGHT":
+				inFlight++
+			case d.Status == "QUEUED" && d.Fence == 0 && d.Attempts == 0:
+				waiting++
+			}
+		}
+		sending := now.Load()
+		free()
+		st1, st2 := <-done, <-done
+		if third != (Stats{Deferred: 3}) || sending != 2 || inFlight != 2 || waiting != 3 {
+			t.Fatalf("third dispatcher %+v with %d requests open, %d in flight, %d waiting; want 3 deferred, 2 in flight, 3 waiting",
+				third, sending, inFlight, waiting)
+		}
+
+		// Once the endpoint answers, everything is delivered, never more
+		// than two at a time.
+		m.clk.Advance(capWait)
+		last := run(t, ctx, svc, "w4")
+		if sent := st1.Sent + st2.Sent + last.Sent; sent != 5 {
+			t.Errorf("sent %d (%+v, %+v, %+v); want 5", sent, st1, st2, last)
+		}
+		for _, id := range w.eventDeliveries(t, c.EndpointID) {
+			if d := w.delivery(t, id); d.Status != "ACKNOWLEDGED" || d.Attempts != 1 {
+				t.Errorf("delivery %s %+v; want ACKNOWLEDGED on its one attempt", id, d)
+			}
+		}
+		if got := most.Load(); got != 2 {
+			t.Errorf("the endpoint had %d requests at once; want at most 2, and 2 reached", got)
+		}
+	})
+
 	t.Run("unsafe DNS answers are refused at registration and at send", func(t *testing.T) {
 		m := w.merchant(t, "TEST")
 		m.h.resolver.set([]netip.Addr{netip.MustParseAddr("10.1.2.3")})
