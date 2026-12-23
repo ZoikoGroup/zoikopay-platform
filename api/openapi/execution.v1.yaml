@@ -16,11 +16,20 @@ info:
     identifier: LicenseRef-Proprietary
 servers:
   - url: http://localhost:8081
+security:
+  - d1_service_mtls: []
+    d1_service_assertion: []
 tags:
   - name: payment_intents
     description: Payment intent lifecycle (06-01).
+  - name: refunds
+    description: Payment refund lifecycle (06-01 §8.3; re_ prefix).
   - name: operations
     description: Effectful operation receipts.
+  - name: mandates
+    description: >-
+      TEST-only recurring payment mandates (mdt_...): the customer's stored-credential consent for
+      merchant-initiated payments on a saved payment method (pm_...), kept separate from the vault token.
 paths:
   /v1/payment_intents:
     post:
@@ -166,6 +175,132 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/Problem'}
+  /v1/payment_intents/{payment_intent_id}/refunds:
+    post:
+      operationId: createRefund
+      tags: [refunds]
+      summary: Create a refund for a captured payment intent
+      description: >-
+        Creates a bounded refund aggregate (re_...) linked to a captured payment intent
+        with an independent economic_effect_id (06-01 §8.3; ADR 0009 §2.5).
+        Phase 0 freezes this contract; runtime execution is enabled in Phase 1.
+      parameters:
+        - $ref: '#/components/parameters/PaymentIntentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateRefundRequest'}
+      responses:
+        '202':
+          description: Refund accepted for asynchronous connector execution.
+          headers:
+            Location:
+              description: URL of the refund resource.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refund'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/refunds/{refund_id}:
+    get:
+      operationId: getRefund
+      tags: [refunds]
+      summary: Get a refund
+      description: Returns refund status, captured parent reference, and economic effect reference.
+      parameters:
+        - $ref: '#/components/parameters/RefundId'
+      responses:
+        '200':
+          description: Refund.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refund'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/mandates:
+    post:
+      operationId: createMandate
+      tags: [mandates]
+      summary: Create a recurring payment mandate
+      description: >-
+        Records the customer's consent to merchant-initiated charges on a saved, active payment method
+        (pm_...). TEST environment only. No payment is created and no provider is contacted.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMandateRequest'}
+      responses:
+        '201':
+          description: Mandate created.
+          headers:
+            Location:
+              description: URL of the new mandate.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Mandate'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/mandates/{mandate_id}:
+    get:
+      operationId: getMandate
+      tags: [mandates]
+      summary: Get a mandate
+      description: Current scoped mandate including the consent text; other tenants' mandates are a masked 404.
+      parameters:
+        - $ref: '#/components/parameters/MandateId'
+      responses:
+        '200':
+          description: Mandate.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Mandate'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/mandates/{mandate_id}/revoke:
+    post:
+      operationId: revokeMandate
+      tags: [mandates]
+      summary: Revoke a mandate
+      description: >-
+        Revokes the mandate; no further merchant-initiated intents may be created under it, and intents
+        created under it but not yet confirmed can no longer be confirmed (409 operation_state_conflict). Idempotent:
+        revoking a revoked mandate returns it unchanged.
+      parameters:
+        - $ref: '#/components/parameters/MandateId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Mandate revoked.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Mandate'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
   /v1/operations/{operation_id}:
     get:
       operationId: getOperation
@@ -187,6 +322,20 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
 components:
+  securitySchemes:
+    d1_service_mtls:
+      type: mutualTLS
+      description: >-
+        Mandatory workload mTLS 1.3 client certificate pinned to the D1 gateway
+        SPIFFE identity (OPEN_QUESTIONS Q34; ADR 0009 §2.4).
+    d1_service_assertion:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Short-lived EdDSA/ES256 signed internal service assertion carrying verified
+        (env, tenant_id, merchant_id, cell_id, legal_entity_id, principal_id,
+        client_id, grant_version, request_id, correlation_id) claims.
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -200,6 +349,18 @@ components:
       required: true
       description: Payment intent id (pi_...).
       schema: {type: string, pattern: '^pi_[0-9a-f]{32}$'}
+    MandateId:
+      name: mandate_id
+      in: path
+      required: true
+      description: Mandate id (mdt_...).
+      schema: {type: string, pattern: '^mdt_[0-9a-f]{32}$'}
+    RefundId:
+      name: refund_id
+      in: path
+      required: true
+      description: Refund id (re_...).
+      schema: {type: string, pattern: '^re_[0-9a-f]{32}$'}
   responses:
     Problem:
       description: RFC 9457 problem details (04-01 §8).
@@ -222,7 +383,38 @@ components:
       pattern: '^[1-9][0-9]{0,14}$'
     Currency:
       type: string
-      enum: [EUR, GBP, USD]
+      enum: [EUR, GBP, INR, USD]
+    CreateRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [amount_minor, reason]
+      properties:
+        amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        reason:
+          type: string
+          enum: [duplicate, fraudulent, requested_by_customer, expired_uncaptured_reversal, other]
+        merchant_reference: {type: string, minLength: 1, maxLength: 128}
+        expected_revision: {type: integer, minimum: 1}
+    Refund:
+      type: object
+      required: [id, object, payment_intent_id, amount_minor, currency, status, reason,
+        economic_effect_id, created_at, updated_at]
+      properties:
+        id: {type: string, pattern: '^re_[0-9a-f]{32}$'}
+        object: {type: string, enum: [refund]}
+        payment_intent_id: {type: string, pattern: '^pi_[0-9a-f]{32}$'}
+        amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        status:
+          type: string
+          enum: [requested, processing, succeeded, failed, unknown]
+        reason:
+          type: string
+          enum: [duplicate, fraudulent, requested_by_customer, expired_uncaptured_reversal, other]
+        merchant_reference: {type: string}
+        economic_effect_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     CreatePaymentIntentRequest:
       type: object
       additionalProperties: false
@@ -234,6 +426,13 @@ components:
         payment_method_token: {type: string, minLength: 1, maxLength: 256, description: Vault token reference; never card data.}
         merchant_reference: {type: string, minLength: 1, maxLength: 128}
         expires_at: {type: string, format: date-time}
+        mandate_id:
+          type: string
+          pattern: '^mdt_[0-9a-f]{32}$'
+          description: >-
+            Merchant-initiated charge under an active mandate (TEST only). payment_method_token must equal
+            the mandate's payment_method, currency must equal its currency, and amount_minor must not exceed
+            its max_amount_minor.
     ConfirmRequest:
       type: object
       additionalProperties: false
@@ -256,7 +455,7 @@ components:
       type: object
       required: [id, object, status, amount_minor, currency, capture_method, amount_authorized_minor,
         amount_captured_minor, amount_capturable_minor, latest_operation_id, operation_resolution, next_action,
-        cancellation_requested, revision, created_at, updated_at]
+        cancellation_requested, revision, mandate_id, initiator, created_at, updated_at]
       properties:
         id: {type: string}
         object: {type: string, enum: [payment_intent]}
@@ -289,8 +488,65 @@ components:
         cancellation_requested: {type: boolean}
         revision: {type: integer}
         expires_at: {type: string, format: date-time}
+        mandate_id:
+          type: [string, 'null']
+          description: Mandate the intent was created under (mdt_...), or null for a customer-present intent.
+        initiator:
+          type: string
+          enum: [customer, merchant]
+          readOnly: true
+          description: >-
+            Who initiated the charge: merchant for an intent created under a mandate (merchant-initiated,
+            no customer present), customer otherwise. Derived from mandate_id; cannot be set.
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    CreateMandateRequest:
+      type: object
+      additionalProperties: false
+      required: [payment_method, customer_reference, currency, max_amount_minor, interval, description,
+        consent_text, consented_at]
+      properties:
+        payment_method:
+          type: string
+          pattern: '^pm_[0-9a-f]{32}$'
+          description: Saved, active, reusable vault payment method of this merchant. Never card data.
+        customer_reference: {type: string, minLength: 1, maxLength: 120}
+        currency: {$ref: '#/components/schemas/Currency'}
+        max_amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        interval: {type: string, enum: [month, year]}
+        description: {type: string, minLength: 1, maxLength: 200}
+        consent_text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: The exact terms the customer accepted; stored with its SHA-256.
+        consented_at:
+          type: string
+          format: date-time
+          description: When the customer consented (RFC 3339); not in the future.
+    Mandate:
+      type: object
+      required: [id, object, status, payment_method, customer_reference, currency, max_amount_minor, interval,
+        description, consented_at, created_at, revoked_at, livemode]
+      properties:
+        id: {type: string, pattern: '^mdt_[0-9a-f]{32}$'}
+        object: {type: string, enum: [mandate]}
+        status: {type: string, enum: [active, revoked]}
+        payment_method: {type: string, pattern: '^pm_[0-9a-f]{32}$'}
+        customer_reference: {type: string}
+        currency: {$ref: '#/components/schemas/Currency'}
+        max_amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        interval: {type: string, enum: [month, year]}
+        description: {type: string}
+        consent_text:
+          type: string
+          description: Returned by GET /v1/mandates/{mandate_id} only.
+        consented_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        livemode: {type: boolean, enum: [false]}
     PaymentIntentPage:
       type: object
       required: [data, has_more, next_cursor]
@@ -306,7 +562,7 @@ components:
       properties:
         id: {type: string}
         object: {type: string, enum: [operation]}
-        kind: {type: string, enum: [confirm, capture, void]}
+        kind: {type: string, enum: [confirm, capture, void, refund]}
         resolution: {type: string, enum: [pending, unknown, certain_positive, certain_negative, conflicted]}
         payment_intent_id: {type: string}
         amount_minor: {type: string}

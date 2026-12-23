@@ -2,8 +2,13 @@ import type { AccountAdmin } from '../integrations/accounts.js';
 import { passkeyRoutes, PasskeyStore } from '../security/passkeys.js';
 import { securityEnrollmentController } from '../controllers/securityEnrollmentController.js';
 import { onboardingRoutes } from '../onboarding/routes.js';
+import { paymentIntegrationDashboardRoutes } from '../payments/routes.js';
+import { financeDashboardRoutes } from '../payments/financeRoutes.js';
+import type { FinanceLedgerService } from '../payments/financeClient.js';
+import type { PaymentIntegrationService } from '../payments/store.js';
 import { AppError } from '../types/errors.js';
 import type { OnboardingService } from '../onboarding/service.js';
+import type { VerificationEventProcessor } from '../onboarding/webhookProcessor.js';
 import type { Config } from "../config.js";
 import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -56,7 +61,7 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config, a
  * route declares the permission it needs. Services then apply object-level
  * scope checks; the route guard alone is never the whole decision.
  */
-export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false): Router {
+export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false, webhookProcessor?: VerificationEventProcessor, paymentIntegration?: PaymentIntegrationService, financeLedger?: FinanceLedgerService): Router {
   const r = Router();
   const c = apiController(s, health, new NotificationService(), new SandboxService());
   const can = (...p: Parameters<typeof requireAny>[1][]) => requireAny(s, ...p);
@@ -135,6 +140,8 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   r.post("/exceptional-access/:id/actions/:action", can("area.exceptional"), c.xaAction);
   r.get("/exceptional-access/:id/payments", can("area.exceptional"), c.xaPayments);
   r.get("/exceptional-access/:id/payments/:paymentId", can("area.exceptional"), c.xaPayment);
-  r.use('/onboarding', onboardingRoutes(onboarding));
+  r.use('/onboarding', onboardingRoutes(onboarding, webhookProcessor));
+  if (paymentIntegration) r.use('/payment-integration', paymentIntegrationDashboardRoutes(paymentIntegration, s.data));
+  if (financeLedger) r.use('/finance', financeDashboardRoutes(financeLedger, s.data));
   return r;
 }

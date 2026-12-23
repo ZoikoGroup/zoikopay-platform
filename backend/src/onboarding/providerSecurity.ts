@@ -20,6 +20,21 @@ export async function privateCredential(path: string): Promise<string> {
     } finally { await file.close(); }
 }
 
+/** Read a private, service-owned JSON configuration file (multi-line allowed). Same ownership and mode rules as credentials. */
+export async function privateConfigFile(path: string, limit = 65536): Promise<unknown> {
+    if (!path.startsWith('/')) throw new Error('Absolute configuration path required');
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+        const stat = await file.stat();
+        if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()) || stat.size > limit)
+            throw new Error('Configuration must be a private service-owned regular file');
+        const buffer = Buffer.alloc(limit + 1);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        if (bytesRead > limit) throw new Error('Configuration exceeds limit');
+        return JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')) as unknown;
+    } finally { await file.close(); }
+}
+
 /** Sumsub signs the exact timestamp + uppercase method + path/query + raw body. */
 export function sumsubHeaders(token: string, secret: string, method: string, path: string, body = '', now = Date.now()) {
     if (!token.startsWith('sbx:') || secret.length < 16 || !path.startsWith('/resources/') || /[\r\n#]/.test(path))
@@ -33,14 +48,42 @@ export function sumsubHeaders(token: string, secret: string, method: string, pat
     };
 }
 
+export const SUMSUB_EVENT_TYPES = [
+    'applicantCreated',
+    'applicantPending',
+    'applicantReviewed',
+    'applicantOnHold',
+    'applicantActionPending',
+    'applicantActionReviewed',
+    'applicantActionOnHold',
+    'applicantPersonalInfoChanged',
+    'applicantDeleted',
+    'applicantReset',
+    'applicantWorkflowCompleted',
+    'applicantLevelChanged',
+] as const;
+export type SumsubWebhookEventType = typeof SUMSUB_EVENT_TYPES[number];
+
 const callbackSchema = z.object({
     applicantId: z.string().min(1).max(200),
     externalUserId: z.string().min(1).max(200),
     type: z.string().min(1).max(100),
-    sandboxMode: z.literal(true),
+    sandboxMode: z.boolean(),
+    correlationId: z.string().max(200).optional(),
     reviewStatus: z.string().max(100).optional(),
-    reviewResult: z.object({ reviewAnswer: z.enum(['GREEN', 'RED']) }).passthrough().optional(),
+    createdAtMs: z.string().max(64).optional(),
+    createdAt: z.string().max(64).optional(),
+    reviewResult: z.object({
+        reviewAnswer: z.enum(['GREEN', 'RED']),
+        reviewRejectType: z.enum(['RETRY', 'FINAL']).optional(),
+        rejectLabels: z.array(z.string().max(100)).max(100).optional(),
+        moderationComment: z.string().max(1000).optional(),
+        clientComment: z.string().max(1000).optional(),
+    }).passthrough().optional(),
 }).passthrough();
+
+/** Raised only after a valid signature, when the event is not from Sandbox mode. Callers must disable the integration. */
+export class NonSandboxEventError extends Error { constructor(readonly externalUserId: string) { super('Non-sandbox provider event refused'); } }
 
 /** Authentication is not authorization: caller must bind applicantId to a persisted job and inquire current status. */
 export function authenticateSumsubCallback(raw: Buffer, headers: Record<string, string>, secret: string) {
@@ -53,10 +96,133 @@ export function authenticateSumsubCallback(raw: Buffer, headers: Record<string, 
     if (!/^[a-fA-F0-9]+$/.test(supplied) || supplied.length !== expected.length * 2 || !timingSafeEqual(Buffer.from(supplied, 'hex'), expected))
         throw new Error('Invalid callback signature');
     const parsed = callbackSchema.parse(JSON.parse(raw.toString('utf8')));
+    // A correctly signed event from a non-sandbox applicant means the configured credentials are not sandbox-only.
+    if (parsed.sandboxMode !== true) throw new NonSandboxEventError(parsed.externalUserId);
     return { applicantId: parsed.applicantId, externalUserId: parsed.externalUserId, eventType: parsed.type,
         // A callback cannot satisfy all individual checks or establish document/evidence binding.
         outcome: 'PENDING' as const, requiresAuthoritativeRefresh: true as const,
         eventDigest: createHmac('sha256', secret).update(raw).digest('hex') };
+}
+
+export interface ParsedSumsubWebhook {
+    applicantId: string;
+    externalUserId: string;
+    eventType: SumsubWebhookEventType;
+    correlationId?: string;
+    reviewStatus?: string;
+    reviewAnswer?: 'GREEN' | 'RED';
+    reviewRejectType?: 'RETRY' | 'FINAL';
+    rejectLabels: string[];
+    timestampMs: number;
+    eventDigest: string;
+}
+
+/** Strict Sumsub webhook verification + documented event-type & timestamp validation for the centralized webhook endpoint. */
+export function verifySumsubWebhook(raw: Buffer, headers: Record<string, string>, secret: string, now = Date.now()): ParsedSumsubWebhook {
+    const base = authenticateSumsubCallback(raw, headers, secret);
+    const parsed = callbackSchema.parse(JSON.parse(raw.toString('utf8')));
+    if (!(SUMSUB_EVENT_TYPES as readonly string[]).includes(parsed.type)) {
+        throw new Error('Unsupported Sumsub webhook event type');
+    }
+    const stamp = parsed.createdAtMs ?? parsed.createdAt ?? '';
+    const utc = /Z$|[+-]\d\d:\d\d$/.test(stamp) ? stamp : stamp.replace(' ', 'T') + 'Z';
+    const timestampMs = Date.parse(utc);
+    if (!Number.isFinite(timestampMs) || timestampMs > now + 300000 || timestampMs < now - 86400000) {
+        throw new Error('Sumsub webhook timestamp outside accepted window');
+    }
+    return {
+        applicantId: base.applicantId,
+        externalUserId: base.externalUserId,
+        eventType: parsed.type as SumsubWebhookEventType,
+        correlationId: parsed.correlationId,
+        reviewStatus: parsed.reviewStatus,
+        reviewAnswer: parsed.reviewResult?.reviewAnswer,
+        reviewRejectType: parsed.reviewResult?.reviewRejectType,
+        rejectLabels: parsed.reviewResult?.rejectLabels ?? [],
+        timestampMs,
+        eventDigest: base.eventDigest,
+    };
+}
+
+/** Raised only after valid signature when a Trulioo callback carries Live mode against a sandbox runtime. */
+export class NonSandboxTruliooEventError extends Error {
+    constructor(readonly reference: string) { super('Non-sandbox Trulioo event refused'); }
+}
+
+const truliooCallbackSchema = z.object({
+    TransactionID: z.string().min(1).max(128).optional(),
+    TransactionRecordID: z.string().min(1).max(128).optional(),
+    CustomerReferenceID: z.string().min(1).max(128).optional(),
+    Status: z.string().max(64).optional(),
+    VerificationType: z.string().max(32).optional(),
+    UploadedDt: z.string().max(64).optional(),
+    Errors: z.array(z.object({ Code: z.union([z.string(), z.number()]).optional() }).passthrough()).optional(),
+    Record: z.object({
+        TransactionRecordID: z.string().min(1).max(128).optional(),
+        RecordStatus: z.string().max(64).optional(),
+        Errors: z.array(z.object({ Code: z.union([z.string(), z.number()]).optional() }).passthrough()).optional(),
+    }).passthrough().optional(),
+}).passthrough();
+
+export interface VerifiedTruliooCallback {
+    transactionRecordId?: string;
+    transactionId?: string;
+    customerReferenceId?: string;
+    status?: string;
+    recordStatus?: string;
+    verificationType?: string;
+    timestampMs: number;
+    eventDigest: string;
+    rawObject: Record<string, unknown>;
+}
+
+/**
+ * Trulioo Normalized API v3 webhook signature verification:
+ * `x-trulioo-signature` = hex HMAC-SHA256 of the exact raw request body bytes using the shared webhook secret.
+ */
+export function authenticateTruliooCallback(raw: Buffer, headers: Record<string, string>, secret: string, now = Date.now()): VerifiedTruliooCallback {
+    if (!raw.length || raw.length > 262144 || secret.length < 16) throw new Error('Invalid Trulioo callback');
+    const supplied = (headers['x-trulioo-signature'] ?? '').trim();
+    const expected = createHmac('sha256', secret).update(raw).digest();
+    if (!/^[a-fA-F0-9]{64}$/.test(supplied) || !timingSafeEqual(Buffer.from(supplied, 'hex'), expected)) {
+        throw new Error('Invalid Trulioo callback signature');
+    }
+    const rawObject = JSON.parse(raw.toString('utf8')) as Record<string, unknown>;
+    const parsed = truliooCallbackSchema.parse(rawObject);
+    const transactionRecordId = parsed.Record?.TransactionRecordID ?? parsed.TransactionRecordID;
+    const transactionId = parsed.TransactionID;
+    if (!transactionRecordId && !transactionId && !parsed.CustomerReferenceID) {
+        throw new Error('Trulioo callback missing transaction reference');
+    }
+    if (parsed.VerificationType && parsed.VerificationType !== 'Demo') {
+        throw new NonSandboxTruliooEventError(transactionRecordId ?? transactionId ?? parsed.CustomerReferenceID ?? 'unknown');
+    }
+    const tsHeader = headers['x-trulioo-timestamp'];
+    let timestampMs = now;
+    if (tsHeader) {
+        const parsedTs = /^\d{10}$/.test(tsHeader) ? Number(tsHeader) * 1000 : /^\d{13}$/.test(tsHeader) ? Number(tsHeader) : Date.parse(tsHeader);
+        if (!Number.isFinite(parsedTs) || Math.abs(parsedTs - now) > 300000) {
+            throw new Error('Trulioo callback timestamp outside accepted window');
+        }
+        timestampMs = parsedTs;
+    } else if (parsed.UploadedDt) {
+        const parsedDt = Date.parse(parsed.UploadedDt);
+        if (Number.isFinite(parsedDt)) {
+            if (parsedDt > now + 300000 || parsedDt < now - 86400000) throw new Error('Trulioo callback timestamp outside accepted window');
+            timestampMs = parsedDt;
+        }
+    }
+    return {
+        transactionRecordId,
+        transactionId,
+        customerReferenceId: parsed.CustomerReferenceID,
+        status: parsed.Status,
+        recordStatus: parsed.Record?.RecordStatus,
+        verificationType: parsed.VerificationType,
+        timestampMs,
+        eventDigest: createHmac('sha256', secret).update(raw).digest('hex'),
+        rawObject,
+    };
 }
 
 /** Strict transport: fixed host, no redirect credential disclosure, bounded response, timeout; no blind POST retries. */

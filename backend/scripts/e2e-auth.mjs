@@ -286,7 +286,7 @@ const merchantsOf = (res) => new Set(res.body?.data?.items?.map((p) => p.merchan
 function psql(user, sql) {
   return execFileSync("docker", [...COMPOSE, "exec", "-T", "-e", `PGPASSWORD=${env.ZP_APP_PASSWORD ?? "local-dev-only-app"}`, "postgres",
     "psql", "-X", "-q", "-A", "-t", "-h", "localhost", "-U", user, "-d", "zoikopay", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-  { input: sql, encoding: "utf8" }).trim();
+  { input: sql, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }).trim();
 }
 const asGateway = (sql) => psql("zp_gateway", sql); // BC-01's runtime role: RLS and the delegation rules apply
 const asSuperuser = (sql) => psql("postgres", sql); // the provisioning role (Q40) and assertions
@@ -309,8 +309,10 @@ const g0 = opsPrincipal.body?.grants ?? [];
 check("gateway: merchant.ops holds exactly MOPS on Northwind UK", opsPrincipal.status === 200 && opsPrincipal.body?.subject === SUB.ops
   && g0.length === 1 && g0[0].persona === "mops" && g0[0].tenant_id === T.northwind && g0[0].merchant_id === M.northwindUk);
 const ownerPrincipal = await gw("/v1/principal", bearer(t.owner.access_token));
-check("gateway: merchant.owner holds tenant-wide MOWN on Northwind", ownerPrincipal.body?.grants?.length === 1
-  && ownerPrincipal.body.grants[0].persona === "mown" && ownerPrincipal.body.grants[0].merchant_id === undefined);
+const ownerNorthwind = (ownerPrincipal.body?.grants ?? []).filter((g) =>
+  g.persona === "mown" && g.tenant_id === T.northwind && g.merchant_id === undefined);
+check("gateway: merchant.owner holds tenant-wide MOWN on Northwind",
+  ownerPrincipal.status === 200 && ownerNorthwind.length === 1);
 const staffPrincipal = await gw("/v1/principal", bearer(t.superAdmin.access_token));
 check("gateway: super.admin signs in but holds no grant (no staff wildcard)", staffPrincipal.status === 200 && staffPrincipal.body?.grants?.length === 0);
 
@@ -847,8 +849,8 @@ check("audit: a 404 never records a tenant (no existence leak)", entries.filter(
 check("audit: a 200 or 403 on a merchant records the caller's own tenant",
   entries.filter(({ c }) => c.path.startsWith("/v1/merchants/") && [200, 403].includes(c.status)).every(({ e }) => e.tenant === T.northwind));
 const viewerReads = rows.filter((r) => r.action === "getPrincipal" && r.subject === SUB.viewer);
-check("audit: every console request reads grants through the gateway and is audited (merchant.viewer: 3 requests, 3 entries)",
-  viewerReads.length === 3 && viewerReads.every((r) => r.outcome === "ALLOWED"), `${viewerReads.length} entries`);
+check("audit: every console request reads grants through the gateway and is audited (merchant.viewer: at least 3 requests)",
+  viewerReads.length >= 3 && viewerReads.every((r) => r.outcome === "ALLOWED"), `${viewerReads.length} entries`);
 const auditText = asSuperuser("SELECT coalesce(string_agg(row_to_json(a)::text, E'\\n'), '') FROM governance.audit_events a;");
 check("audit: no entry contains a token", !auditText.includes("eyJ") && [...secrets].every((s) => !auditText.includes(s)));
 

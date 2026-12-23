@@ -1,0 +1,23 @@
+{
+  "environment": "sandbox",
+  "clientIdFile": "/etc/zoikopay/sandbox/cashfree.client-id",
+  "clientSecretFile": "/etc/zoikopay/sandbox/cashfree.client-secret",
+  "tenants": [
+    "<APPROVED_SANDBOX_TENANT_ID>"
+  ],
+  "approvedFictionalApplications": [
+    "<APPROVED_FICTIONAL_APPLICATION_UUID>"
+  ],
+  "policyApprovalReference": "<COMPLIANCE_POLICY_APPROVAL_REF_MIN_10_CHARS>",
+  "checks": [
+    "PAN",
+    "GST",
+    "BUSINESS",
+    "BANK"
+  ],
+  "apiVersion": "<CONFIRMED_YYYY-MM-DD>",
+  "ipAllowlistConfirmed": {
+    "confirmedBy": "<OPERATOR_NAME>",
+    "confirmedAt": "<YYYY-MM-DD>"
+  }
+}

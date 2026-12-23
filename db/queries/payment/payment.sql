@@ -6,11 +6,13 @@
 INSERT INTO payment.payment_intents (
     intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference,
     amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref,
-    intent_status, status_reason_code, aggregate_version, policy_version, expires_at_utc, created_at_utc, updated_at_utc)
+    intent_status, status_reason_code, aggregate_version, policy_version, expires_at_utc, created_at_utc, updated_at_utc,
+    mandate_id)
 VALUES (
     @intent_id, @public_id, @environment, @tenant_id, @merchant_id, @cell_id, @legal_entity_id, sqlc.narg(merchant_reference),
     @amount_requested_minor, @currency, @currency_spec_version, @capture_method, @payment_method_token_ref,
-    @intent_status, sqlc.narg(status_reason_code), @aggregate_version, @policy_version, sqlc.narg(expires_at_utc), @created_at_utc, @created_at_utc);
+    @intent_status, sqlc.narg(status_reason_code), @aggregate_version, @policy_version, sqlc.narg(expires_at_utc), @created_at_utc, @created_at_utc,
+    sqlc.narg(mandate_id));
 
 -- name: LockIntentByPublicID :one
 SELECT * FROM payment.payment_intents
@@ -132,3 +134,82 @@ SELECT kind, ref_id, environment, tenant_id, cell_id, legal_entity_id, due_at_ut
 WHERE kind = @kind AND done_at_utc IS NULL AND due_at_utc <= @due_before
 ORDER BY due_at_utc
 LIMIT @batch_size;
+
+
+-- name: CommittedRefundedMinor :one
+SELECT coalesce(sum(amount_minor), 0)::bigint AS total
+FROM payment.refunds
+WHERE intent_id = @intent_id AND status IN ('REQUESTED','PROCESSING','SUCCEEDED','UNKNOWN');
+
+-- name: InsertRefund :exec
+INSERT INTO payment.refunds (
+    refund_id, public_id, intent_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id,
+    operation_id, economic_effect_id, amount_minor, currency, reason, merchant_reference,
+    status, aggregate_version, status_reason_code, created_at_utc, updated_at_utc, resolved_at_utc)
+VALUES (
+    @refund_id, @public_id, @intent_id, @environment, @tenant_id, @merchant_id, @cell_id, @legal_entity_id,
+    @operation_id, @economic_effect_id, @amount_minor, @currency, @reason, sqlc.narg(merchant_reference),
+    @status, @aggregate_version, sqlc.narg(status_reason_code), @created_at_utc, @updated_at_utc, sqlc.narg(resolved_at_utc));
+
+-- name: GetRefundByPublicID :one
+SELECT * FROM payment.refunds
+WHERE public_id = @public_id AND merchant_id = @merchant_id AND environment = @environment;
+
+-- name: GetRefundByOperation :one
+SELECT * FROM payment.refunds WHERE operation_id = @operation_id FOR UPDATE;
+
+-- name: ListRefundsByIntent :many
+SELECT * FROM payment.refunds
+WHERE intent_id = @intent_id AND merchant_id = @merchant_id AND environment = @environment
+ORDER BY created_at_utc DESC;
+
+-- name: UpdateRefund :execrows
+UPDATE payment.refunds SET
+    status = @status,
+    aggregate_version = @new_version,
+    status_reason_code = sqlc.narg(status_reason_code),
+    updated_at_utc = @updated_at_utc,
+    resolved_at_utc = sqlc.narg(resolved_at_utc)
+WHERE refund_id = @refund_id AND aggregate_version = @expected_version;
+
+-- name: InsertRefundTransition :exec
+INSERT INTO payment.refund_transitions (
+    transition_id, refund_id, tenant_id, aggregate_version, input, from_status, to_status,
+    operation_id, observation_id, actor, reason_code, correlation_id, recorded_at_utc)
+VALUES (
+    @transition_id, @refund_id, @tenant_id, @aggregate_version, @input, sqlc.narg(from_status), @to_status,
+    @operation_id, sqlc.narg(observation_id), @actor, sqlc.narg(reason_code), @correlation_id, @recorded_at_utc);
+
+-- name: InsertMandate :exec
+INSERT INTO payment.mandates (
+    mandate_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, payment_method_ref,
+    customer_reference, currency, currency_spec_version, max_amount_minor, billing_interval, description,
+    consent_text, consent_text_sha256, consented_at_utc, status, created_by, created_at_utc)
+VALUES (
+    @mandate_id, @public_id, @environment, @tenant_id, @merchant_id, @cell_id, @legal_entity_id, @payment_method_ref,
+    @customer_reference, @currency, @currency_spec_version, @max_amount_minor, @billing_interval, @description,
+    @consent_text, @consent_text_sha256, @consented_at_utc, 'ACTIVE', @created_by, @created_at_utc);
+
+-- name: GetMandateByPublicID :one
+SELECT * FROM payment.mandates
+WHERE public_id = @public_id AND merchant_id = @merchant_id AND environment = @environment;
+
+-- name: LockMandateByPublicID :one
+SELECT * FROM payment.mandates
+WHERE public_id = @public_id AND merchant_id = @merchant_id AND environment = @environment
+FOR UPDATE;
+
+-- name: ShareLockMandateByPublicID :one
+SELECT * FROM payment.mandates
+WHERE public_id = @public_id AND merchant_id = @merchant_id AND environment = @environment
+FOR SHARE;
+
+-- name: ShareLockMandateStatusByID :one
+SELECT status FROM payment.mandates WHERE mandate_id = @mandate_id FOR SHARE;
+
+-- name: GetMandatePublicID :one
+SELECT public_id FROM payment.mandates WHERE mandate_id = @mandate_id;
+
+-- name: RevokeMandate :execrows
+UPDATE payment.mandates SET status = 'REVOKED', revoked_at_utc = @revoked_at_utc, revoked_by = @revoked_by
+WHERE mandate_id = @mandate_id AND status = 'ACTIVE';

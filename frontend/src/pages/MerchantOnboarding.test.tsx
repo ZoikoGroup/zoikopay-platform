@@ -1,9 +1,16 @@
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { MerchantOnboarding } from './MerchantOnboarding';
-import { blankProfile, type Profile } from './onboardingModel';
+import { blankProfile, newPerson, type Profile } from './onboardingModel';
 import { http, request } from '../services/http';
+import {
+  countries as countryCatalogueForTests,
+  countryConfig as countryConfigForTests,
+  countryRegistration as countryRegistrationForTests,
+  countryTax as countryTaxForTests,
+} from '../contracts/onboarding';
 vi.mock('../services/http', async () => { const original = await vi.importActual<typeof import('../services/http')>('../services/http'); return { ...original, http: { get: vi.fn(), post: vi.fn() }, request: vi.fn() }; });
 const id = '11111111-1111-4111-8111-111111111111';
 let app: ReturnType<typeof fixture>;
@@ -69,6 +76,47 @@ it('rejects multiple dropped files with an actionable message', async () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Choose one document at a time.');
 });
 
+it('shows Public details as saved before the support email, which is asked on Review and submit', async () => {
+  app.profile = { ...blankProfile(), country: 'IN', entity: 'COMPANY', support: { email: '', phone: '+919800000001', website: '', address: { line1: 'Fictional street 1', line2: '', city: 'Mumbai', region: 'Maharashtra', postal: '400001' }, showPhone: false } };
+  await open('descriptor');
+  expect(document.getElementById('onboarding-nav-public')).toHaveTextContent('Details saved');
+});
+it('takes the support email issue on Review and submit to the email field on the same page', async () => {
+  app.issues = [{ path: 'support.email', message: 'Enter customer support email.' }];
+  await open('review');
+  fireEvent.click(await screen.findByRole('button', { name: 'Enter customer support email.' }));
+  expect(document.activeElement).toBe(document.querySelector('input[name="support.email"]'));
+  expect(app.step).toBe('review');
+});
+it('opens the owner details when Continue finds a missing PAN or role inside them', async () => {
+  app.profile = { ...blankProfile(), country: 'IN', entity: 'COMPANY', people: [{ ...newPerson(), name: 'Fictional Person', roles: ['REPRESENTATIVE'] }] };
+  await open('owners');
+  const details = document.querySelector<HTMLDetailsElement>('.onboarding-owner-details');
+  expect(details?.open).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByText('Add the directors.')).toBeVisible();
+  expect(details?.open).toBe(true);
+  expect(screen.getByRole('textbox', { name: /^Personal PAN/ })).toHaveAttribute('aria-invalid', 'true');
+});
+it('keeps owner validation expansion and its errors reachable with the keyboard', async () => {
+    const user = userEvent.setup();
+    app.profile = { ...blankProfile(), country: 'IN', entity: 'COMPANY', people: [{ ...newPerson(), name: 'Fictional Person', roles: ['REPRESENTATIVE'] }] };
+    await open('owners');
+    const next = screen.getByRole('button', { name: 'Continue' });
+    next.focus();
+    await user.keyboard('{Enter}');
+    const details = document.querySelector<HTMLDetailsElement>('.onboarding-owner-details');
+    expect(details?.open).toBe(true);
+    const pan = screen.getByRole('textbox', { name: /^Personal PAN/ });
+    expect(pan).toBeVisible();
+    expect(pan).toHaveAttribute('aria-invalid', 'true');
+    const errorId = pan.getAttribute('aria-describedby');
+    expect(errorId).toBeTruthy();
+    expect(document.getElementById(errorId ?? '')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    pan.focus(); await user.keyboard('ABCPV1234D');
+    expect(pan).toHaveValue('ABCPV1234D');
+});
 it('blocks Continue with field-level errors but allows saving an incomplete draft', async () => {
     await open('tax');
     await screen.findByRole('heading',{name:'Enter your tax details'});fireEvent.click(screen.getByRole('button',{name:'Continue'}));
@@ -108,7 +156,7 @@ it('shows the six reference business labels and an unavailable extras stage', as
  expect(within(nav).queryByRole('button',{name:'Tax details'})).toBeNull();
 });
 
-it.each([['US','Employer Identification Number (EIN)','12-3456789'],['GB','Unique Taxpayer Reference (UTR)','1234567890'],['CA','Business number (BN)','123456789'],['DE','Business tax identification number','FICTIONAL-TAX']])('saves and resumes %s tax identifiers separately from PAN',async (country,label,value)=>{
+it.each([['US','Employer Identification Number (EIN)','12-3456789'],['GB','Unique Taxpayer Reference (UTR)','1234567890'],['CA','Business number (BN)','123456789'],['DE','Tax number (Steuernummer)','FICTIONAL-TAX'],['AQ','Business tax identification number','FICTIONAL-TAX']])('saves and resumes %s tax identifiers separately from PAN',async (country,label,value)=>{
  app.profile.country=country; await open('tax');
  expect(screen.queryByLabelText(/^PAN/)).toBeNull();
  fireEvent.change(screen.getByLabelText(label+' (Optional)'),{target:{value}});
@@ -146,7 +194,7 @@ it('keeps home address before phone and retains country-specific identity requir
  const phone=screen.getByLabelText('Phone number');
  expect(home.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  expect(screen.queryByLabelText('Personal PAN *')).toBeNull();
- expect(screen.queryByText('Last 4 digits of Social Security number')).toBeNull();
+ expect(screen.queryByText('Last 4 digits of Social Security number or ITIN')).toBeNull();
 });
 
 it('blocks unsupported country submission even with no returned field issues',async()=>{
@@ -190,6 +238,15 @@ it.each([['US','ABA routing number'],['GB','Sort Code'],['CA','Institution numbe
  fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
  await waitFor(()=>expect(app.profile.bank.name).toBe('Fictional global bank'));
  expect(app.profile.bank.routingCountry).toBe(country);
+});
+
+it.each([['AU','BSB number','062-001','bsb'],['JP','Financial institution code (金融機関コード)','9900','bankCode']])('saves and resumes %s local routing from the country registry',async(country,label,value,key)=>{
+ app.profile.country=country;await open('bank');
+ expect(screen.queryByLabelText('IFSC *')).toBeNull();
+ fireEvent.change(screen.getByLabelText(label+' *'),{target:{value}});
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(app.profile.bank.local?.[key]).toBe(value));
+ cleanup();await open('bank');expect(screen.getByLabelText(label+' *')).toHaveValue(value);
 });
 
 it('updates owner identity choices from their residence country without deleting saved identity data',async()=>{
@@ -304,3 +361,374 @@ it('continues from confirmed security to saved extras and then review', async ()
  expect(app.step).toBe('review');
 });
 it('resumes the saved extras page',async()=>{await open('extras');expect(await screen.findByRole('heading',{name:'Fraud protection'})).toBeVisible();});
+
+describe('country-specific fields', () => {
+ it('clears India-only details when the business country changes and keeps them if the change is cancelled', async () => {
+  app.profile = { ...blankProfile(), pan: 'ABCPV1234D', gstApplies: true, gstin: '36ABCPV1234D1Z5', bank: { holder: 'Fictional', account: '123456789012', ifsc: 'ABCD0123456' } };
+  await open();
+  const location = screen.getByLabelText('Business location');
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  fireEvent.change(location, { target: { value: 'GB' } });
+  expect(location).toHaveValue('IN');
+  fireEvent.change(location, { target: { value: 'GB' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(app.profile.country).toBe('GB'));
+  expect([app.profile.pan, app.profile.gstin, app.profile.gstApplies, app.profile.bank.ifsc, app.profile.bank.account]).toEqual(['', '', false, '', '']);
+  expect(app.profile.bank.holder).toBe('Fictional');
+ });
+ it.each([['IN', 'COMPANY', 'Corporate Identification Number (CIN) *'], ['IN', 'LLP', 'LLP Identification Number (LLPIN) *'], ['GB', 'COMPANY', 'Company registration number (CRN) (Optional)'], ['DE', 'COMPANY', 'Commercial register number (HRA/HRB and register court) (Optional)'], ['AQ', 'COMPANY', 'Business registration number (Optional)']])('shows the %s %s registration identifier', async (country, entity, label) => {
+  app.profile = { ...blankProfile(), country, entity: entity as Profile['entity'], pan: '' };
+  await open('tax');
+  expect(screen.getByLabelText(label)).toBeVisible();
+ });
+ it('offers masked Aadhaar for Indian owners and asks only for the last 4 digits', async () => {
+  await open('owners');
+  const type = screen.getByLabelText('Identity document type');
+  expect(within(type).getByRole('option', { name: 'Aadhaar (last 4 digits only)' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Government-issued ID number *'), { target: { value: 'A1234567' } });
+  fireEvent.change(type, { target: { value: 'AADHAAR' } });
+  expect(screen.getByLabelText('Last 4 digits of Aadhaar *')).toHaveValue('');
+ });
+ it('blocks Aadhaar card uploads and directs the person to DigiLocker or another document', async () => {
+  app.requirements = [{ key: 'IDENTITY:person', name: 'Fictional Person — identity', subject: 'person', types: ['DIGILOCKER_AADHAAR'], checks: ['IDENTITY'], basis: 'IN_SANDBOX_ONBOARDING_1' }];
+  await open('documents');
+  fireEvent.click(await screen.findByRole('button', { name: /Fictional Person — identity/ }));
+  expect(screen.getByLabelText('Document type')).toHaveValue('DIGILOCKER_AADHAAR');
+  expect(screen.getByText(/Aadhaar card images cannot be uploaded/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /approved fictional sandbox evidence/ }));
+  expect(screen.getByLabelText('Upload Document')).toBeDisabled();
+  expect(vi.mocked(request).mock.calls.some(([, path]) => String(path).includes('/upload'))).toBe(false);
+ });
+ it('shows the shared PAN holder-type rule when a company enters a personal PAN', async () => {
+  app.profile = { ...blankProfile(), country: 'IN', entity: 'COMPANY', pan: 'ABCPV1234D' };
+  await open('tax');
+  await screen.findByRole('heading', { name: 'Enter your tax details' }); fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect((await screen.findAllByText(/The 4th character of the business PAN must be C \(company\)/)).length).toBeGreaterThan(0);
+  expect(screen.getByRole('textbox', { name: /^PAN\s*\*$/ })).toHaveAttribute('aria-invalid', 'true');
+ });
+ it('does not offer Aadhaar outside India', async () => {
+  app.profile.country = 'GB'; app.profile.pan = '';
+  await open('owners');
+  expect(within(screen.getByLabelText('Identity document type')).queryByRole('option', { name: 'Aadhaar (last 4 digits only)' })).toBeNull();
+ });
+});
+
+it('ticks filled steps for a draft-only country in the sidebar', async () => {
+  app.profile = { ...blankProfile(), country: 'GB', entity: 'COMPANY', legalName: '', registration: '01234567', phone: '+442071234567', address: { line1: 'Fictional street 1', line2: '', city: 'London', region: 'Test', postal: 'SW1A 1AA' }, descriptor: 'FICTIONAL TEST' };
+  await open('products');
+  expect(document.getElementById('onboarding-nav-business')).toHaveTextContent('Details saved');
+  expect(document.getElementById('onboarding-nav-descriptor')).toHaveTextContent('Details saved');
+  expect(document.getElementById('onboarding-nav-representative')).toHaveTextContent('Incomplete');
+  expect(document.querySelector('[data-complete="true"] #onboarding-nav-business')).not.toBeNull();
+ });
+describe('worldwide country journeys', () => {
+ it.each(countryCatalogueForTests.map(c => c.code))('%s shows its configured tax, registration and bank fields', async (country) => {
+  const config = countryConfigForTests(country);
+  app.profile = { ...blankProfile(), country, entity: 'COMPANY', pan: '' };
+  await open('tax');
+  const tax = country === 'IN' ? 'PAN' : countryTaxForTests(country).label;
+  // Several countries use one identifier for tax and registration (e.g. Belgian enterprise number), so a label may repeat.
+  expect(screen.getAllByText(tax, { exact: false, selector: 'span' })[0]).toBeVisible();
+  expect(screen.getAllByText(countryRegistrationForTests(country, 'COMPANY').label, { exact: false, selector: 'span' })[0]).toBeVisible();
+  expect(document.querySelector('input[name="registration"]'), country).not.toBeNull();
+  cleanup(); await open('bank');
+  for (const r of [...config.routing, ...config.optionalBank]) expect(screen.getByText(r.label, { exact: false, selector: 'span' }), country + ' ' + r.label).toBeVisible();
+  expect(screen.queryByText('Bank routing requirements are not configured for this country. Draft only.')).toBeNull();
+ });
+});
+
+it('creates a new application from Register your business and hides staff queue controls', async () => {
+ mount(); const register = await screen.findByRole('button', { name: 'Register your business' });
+ expect(screen.queryByLabelText('Search loaded applications')).toBeNull();
+ expect(screen.queryByLabelText('Application status')).toBeNull();
+ expect(screen.queryByRole('button', { name: 'Next applications' })).toBeNull();
+ vi.mocked(request).mockResolvedValueOnce({ data: { ...structuredClone(app), id: '22222222-2222-4222-8222-222222222222' }, meta: {} } as never);
+ fireEvent.click(register);
+ await screen.findByRole('main');
+ expect(request).toHaveBeenCalledWith('POST', '/api/v1/onboarding/applications?tenant=ten_fictional', { profile: expect.any(Object) }, undefined, expect.objectContaining({ 'Idempotency-Key': expect.any(String) }));
+ expect(screen.queryByLabelText('Search loaded applications')).toBeNull();
+ expect(screen.queryByLabelText('Application status')).toBeNull();
+ expect(screen.queryByRole('button', { name: 'Next applications' })).toBeNull();
+});
+it('shares the exact ten-digit UTR rule with the backend', () => {
+ expect(countryTaxForTests('GB').pattern.test('0123456789')).toBe(true);
+ for (const value of ['1231234567890', '123456789A', '1234567890\\n']) expect(countryTaxForTests('GB').pattern.test(value)).toBe(false);
+});
+
+it.each([
+  ['Not started', 'Unassigned'],
+  ['Verification pending', 'Sumsub'],
+  ['Verified', 'Trulioo'],
+  ['Failed', 'Cashfree Secure ID'],
+  ['Resubmission required', 'Sumsub'],
+  ['Additional review required', 'Compliance review'],
+  ['Provider unavailable', 'Trulioo'],
+] as const)('displays dashboard verification status "%s" with provider "%s" separately from merchant approval', async (dashboardStatus, providerName) => {
+  app = {
+    ...app,
+    state: 'VERIFICATION_PENDING',
+    submitted: '2026-12-17T10:00:00.000Z',
+    verification: {
+      lifecycle: { phase: 'AWAITING_PROVIDER', reason: 'awaiting_provider', updatedAt: '2026-12-17T10:00:00.000Z', retries: 0 },
+      dashboard: {
+        status: dashboardStatus,
+        provider: 'SUMSUB',
+        providerName,
+        latestUpdateAt: '2026-12-17T10:05:00.000Z',
+        checks: [{ slot: 'BUSINESS:business', kind: 'BUSINESS', status: dashboardStatus, provider: 'SUMSUB', providerName, updatedAt: '2026-12-17T10:05:00.000Z' }],
+      },
+    },
+    paymentEligibility: {
+      eligible: false,
+      reason: 'Two-person compliance review required',
+      liveEnabled: false,
+      capabilities: [],
+    },
+  } as typeof app;
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /VERIFICATION PENDING/i }));
+  const section = await screen.findByRole('region', { name: 'Verification status summary' });
+  expect(within(section).getByTestId('verification-dashboard-status')).toHaveTextContent(dashboardStatus);
+  expect(within(section).getByText(`Provider: ${providerName}`)).toBeVisible();
+  expect(within(section).getByText('Latest verification update: 2026-12-17T10:05:00.000Z')).toBeVisible();
+  expect(within(section).getByText('Individual verification checks are independent of final merchant account approval.')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Payment account activation' })).toBeVisible();
+});
+
+it('clearly displays DEMO / NOT GOVERNMENT VERIFIED for simulated verification results while keeping payments disabled', async () => {
+  app = {
+    ...app,
+    state: 'UNDER_REVIEW',
+    submitted: '2026-12-18T10:00:00.000Z',
+    checks: [{ kind: 'PAN', state: 'PASSED', source: 'PROVIDER_SANDBOX', reason: 'pan_valid_name_matched', slot: 'PAN:business', simulated: true, mode: 'MOCK_SIMULATION' }],
+    verification: {
+      simulated: true,
+      mode: 'MOCK_SIMULATION',
+      disclaimer: 'DEMO / NOT GOVERNMENT VERIFIED',
+      lifecycle: { phase: 'WAITING_INDEPENDENT_REVIEW', reason: 'provider_checks_passed_waiting_for_independent_review', updatedAt: '2026-12-18T10:05:00.000Z', retries: 0 },
+      dashboard: {
+        status: 'Additional review required',
+        provider: 'CASHFREE_SECUREID',
+        providerName: 'Cashfree Secure ID',
+        latestUpdateAt: '2026-12-18T10:05:00.000Z',
+        simulated: true,
+        mode: 'MOCK_SIMULATION',
+        disclaimer: 'DEMO / NOT GOVERNMENT VERIFIED',
+        checks: [{
+          slot: 'PAN:business',
+          kind: 'PAN',
+          status: 'Verified',
+          provider: 'CASHFREE_SECUREID',
+          providerName: 'Cashfree Secure ID',
+          updatedAt: '2026-12-18T10:05:00.000Z',
+          simulated: true,
+          mode: 'MOCK_SIMULATION',
+          disclaimer: 'DEMO / NOT GOVERNMENT VERIFIED',
+        }],
+      },
+    },
+    paymentEligibility: {
+      eligible: false,
+      reason: 'Simulated/demo verification cannot activate real merchant accounts or payments.',
+      liveEnabled: false,
+      simulated: true,
+      mode: 'MOCK_SIMULATION',
+      disclaimer: 'DEMO / NOT GOVERNMENT VERIFIED',
+      capabilities: [{ capability: 'CARD_PAYMENTS', decision: 'UNDER_REVIEW', activation: 'RESTRICTED' }],
+    },
+  } as unknown as typeof app;
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /UNDER REVIEW/i }));
+  const section = await screen.findByRole('region', { name: 'Verification status summary' });
+  expect(within(section).getByTestId('verification-demo-banner')).toHaveTextContent('DEMO / NOT GOVERNMENT VERIFIED');
+  expect(within(section).getByText(/PAN · Verified · Cashfree Secure ID .* DEMO \/ NOT GOVERNMENT VERIFIED/)).toBeVisible();
+  const activation = screen.getByRole('region', { name: 'Payment account activation' });
+  expect(within(activation).getByText(/DEMO \/ NOT GOVERNMENT VERIFIED · TEST only/)).toBeVisible();
+  expect(within(activation).getByText(/Simulated\/demo verification cannot activate real merchant accounts or payments/)).toBeVisible();
+});
+
+it('displays separated India statuses (FORMAT_VALID, DOCUMENT_AUTHENTICATED, REGISTRY_VERIFIED, BANK_VERIFIED, NOT_VERIFIED) and pending bank notice', async () => {
+  app = {
+    ...app,
+    state: 'UNDER_REVIEW',
+    officialSourceChecks: [{
+      id: '33333333-3333-4333-8333-333333333333',
+      kind: 'PAN',
+      slot: 'PAN:business',
+      source: 'INCOME_TAX_EPAN_PORTAL',
+      portalUrl: 'https://www.incometax.gov.in/iec/foportal/',
+      outcome: 'MATCH',
+      officialStatus: 'ACTIVE',
+      reviewer: 'risk.analyst',
+      checkedAt: '2026-12-18T11:00:00.000Z',
+      proofOfGovernmentVerification: false,
+    }],
+    verification: {
+      lifecycle: { phase: 'UNDER_REVIEW', reason: 'awaiting_external_provider', updatedAt: '2026-12-18T11:00:00.000Z', retries: 0 },
+      indiaStatuses: {
+        country: 'IN',
+        overallStatuses: ['FORMAT_VALID', 'DOCUMENT_AUTHENTICATED', 'NOT_VERIFIED'],
+        capabilities: {
+          manualOfficialSourceCheckable: ['PAN', 'GST', 'BUSINESS'],
+          consentSignedIdentitySupported: true,
+          requiresAuthorizedExternalAccess: ['Authorized bank account ownership verification'],
+        },
+        categories: {
+          pan: {
+            status: 'FORMAT_VALID',
+            applicable: true,
+            formatValid: true,
+            documentAuthenticated: false,
+            registryVerified: false,
+            bankVerified: false,
+            ocrMatched: true,
+            manualOfficialSourceRecorded: true,
+            manualOfficialSource: {
+              source: 'INCOME_TAX_EPAN_PORTAL',
+              portalUrl: 'https://www.incometax.gov.in/iec/foportal/',
+              outcome: 'MATCH',
+              officialStatus: 'ACTIVE',
+              reviewer: 'risk.analyst',
+              checkedAt: '2026-12-18T11:00:00.000Z',
+              proofOfGovernmentVerification: false,
+            },
+            requiresAuthorizedExternalAccess: true,
+            note: 'Manual official-source check recorded from Income Tax e-Filing portal; NOT automated government API verification.',
+          },
+          gstin: {
+            status: 'REGISTRY_VERIFIED',
+            applicable: true,
+            formatValid: true,
+            documentAuthenticated: false,
+            registryVerified: true,
+            bankVerified: false,
+            ocrMatched: true,
+            manualOfficialSourceRecorded: false,
+            requiresAuthorizedExternalAccess: false,
+            note: 'Verified via authorized provider API.',
+          },
+          cin: {
+            status: 'NOT_VERIFIED',
+            applicable: true,
+            formatValid: false,
+            documentAuthenticated: false,
+            registryVerified: false,
+            bankVerified: false,
+            ocrMatched: false,
+            manualOfficialSourceRecorded: false,
+            requiresAuthorizedExternalAccess: true,
+            note: 'Not verified.',
+          },
+          identity: {
+            status: 'DOCUMENT_AUTHENTICATED',
+            applicable: true,
+            formatValid: true,
+            documentAuthenticated: true,
+            registryVerified: false,
+            bankVerified: false,
+            ocrMatched: false,
+            manualOfficialSourceRecorded: false,
+            requiresAuthorizedExternalAccess: true,
+            note: 'Consent-based digitally signed identity document authenticated cryptographically.',
+          },
+          bank: {
+            status: 'FORMAT_VALID',
+            applicable: true,
+            formatValid: true,
+            documentAuthenticated: false,
+            registryVerified: false,
+            bankVerified: false,
+            ocrMatched: true,
+            manualOfficialSourceRecorded: false,
+            requiresAuthorizedExternalAccess: true,
+            note: 'Bank account ownership verification remains PENDING until an authorized bank or API integration is available.',
+          },
+        },
+      },
+    },
+  } as unknown as typeof app;
+  vi.mocked(http.get).mockImplementation(async (path) => ({
+    data: path.endsWith('/options')
+      ? { terms: 'ZOIKO_SANDBOX_TERMS_1', policy: 'IN_SANDBOX_ONBOARDING_1', tenantIds: ['ten_fictional'], entityTypes: ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'], reviewer: true, databaseConfigured: true, extras: [{ id: 'fraud', status: 'UNAVAILABLE', reason: 'No approved fraud plans configured.' }] }
+      : path.includes('/security')
+        ? { confirmed: false, methods: [], accountUrl: 'https://idp.example.test/account/' }
+        : path.includes('/applications/')
+          ? structuredClone(app)
+          : [{ id, legalName: app.profile.legalName, state: 'UNDER_REVIEW', version: app.version }],
+    meta: {},
+  }) as never);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /UNDER REVIEW/i }));
+  const panel = await screen.findByTestId('india-verification-panel');
+  expect(within(panel).getByTestId('india-code-pan')).toHaveTextContent('FORMAT_VALID');
+  expect(within(panel).getByTestId('india-code-gstin')).toHaveTextContent('REGISTRY_VERIFIED');
+  expect(within(panel).getByTestId('india-code-cin')).toHaveTextContent('NOT_VERIFIED');
+  expect(within(panel).getByTestId('india-code-identity')).toHaveTextContent('DOCUMENT_AUTHENTICATED');
+  expect(within(panel).getByTestId('india-bank-pending')).toHaveTextContent(/PENDING/i);
+  expect(within(panel).getByRole('button', { name: 'Confirm official-source check' })).toBeVisible();
+});
+
+it('displays verification engine status, granular consents, beneficial ownership and sanctions status panel', async () => {
+  app = {
+    ...app,
+    state: 'UNDER_REVIEW',
+    verification: {
+      lifecycle: { phase: 'PROVIDER_UNAVAILABLE', reason: 'provider_or_entitlement_unavailable', updatedAt: '2026-12-18T11:30:00.000Z', retries: 0 },
+      engine: {
+        country: 'IN',
+        draftOnly: false,
+        blocked: false,
+        overallStatus: 'NOT_VERIFIED',
+        officialRegistryConfigured: false,
+        sanctionsScreeningConfigured: false,
+      },
+      consents: {
+        allRequiredActive: true,
+        purposes: [
+          { purpose: 'IDENTITY_VERIFICATION', status: 'ACTIVE' },
+          { purpose: 'SANCTIONS_SCREENING', status: 'ACTIVE' },
+        ],
+      },
+      beneficialOwnership: {
+        status: 'NOT_VERIFIED',
+        satisfied: false,
+        totalDeclaredOwnership: 100,
+        ownershipWithinLimit: true,
+        complexOwnershipDeclared: false,
+        note: 'Beneficial ownership verification stays PENDING / NOT_VERIFIED until registry UBO structure and all owner identities & sanctions checks pass.',
+      },
+      sanctions: {
+        status: 'NOT_VERIFIED',
+        consentActive: true,
+        screenedSubjects: 0,
+        confirmedHits: 0,
+        pendingReviewHits: 0,
+      },
+      documentEvidence: {
+        totalActive: 3,
+        cleanCount: 3,
+        flaggedCount: 0,
+      },
+    },
+  } as unknown as typeof app;
+  vi.mocked(http.get).mockImplementation(async (path) => ({
+    data: path.endsWith('/options')
+      ? { terms: 'ZOIKO_SANDBOX_TERMS_1', policy: 'IN_SANDBOX_ONBOARDING_1', tenantIds: ['ten_fictional'], entityTypes: ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'], reviewer: true, databaseConfigured: true, extras: [{ id: 'fraud', status: 'UNAVAILABLE', reason: 'No approved fraud plans configured.' }] }
+      : path.includes('/security')
+        ? { confirmed: false, methods: [], accountUrl: 'https://idp.example.test/account/' }
+        : path.includes('/applications/')
+          ? structuredClone(app)
+          : [{ id, legalName: app.profile.legalName, state: 'UNDER_REVIEW', version: app.version }],
+    meta: {},
+  }) as never);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /UNDER REVIEW/i }));
+  const workflowPanel = await screen.findByTestId('compliance-workflows-panel');
+  expect(within(workflowPanel).getByTestId('engine-overall-status')).toHaveTextContent('NOT_VERIFIED');
+  expect(within(workflowPanel).getByTestId('consent-workflow-status')).toHaveTextContent('2/2 active');
+  expect(within(workflowPanel).getByTestId('ubo-workflow-status')).toHaveTextContent('NOT_VERIFIED');
+  expect(within(workflowPanel).getByTestId('sanctions-workflow-status')).toHaveTextContent('NOT_VERIFIED');
+  expect(within(workflowPanel).getByTestId('document-evidence-status')).toHaveTextContent('3/3 clean');
+  expect(within(workflowPanel).getByRole('button', { name: 'Run sanctions screening' })).toBeVisible();
+  expect(within(workflowPanel).getByRole('button', { name: 'Run official registry check' })).toBeVisible();
+});

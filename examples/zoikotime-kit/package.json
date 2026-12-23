@@ -1,0 +1,12 @@
+{
+  "name": "zoikotime-test-kit",
+  "private": true,
+  "description": "TEST reference: ZoikoTime subscription billing on Zoiko Pay sandbox (checkout, recurring mandates, webhooks). No dependencies; Node 24+ runs the TypeScript directly.",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test test/*.test.ts",
+    "e2e": "node scripts/journey-e2e.mjs"
+  }
+}

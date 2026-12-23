@@ -70,6 +70,31 @@ type PaymentIntentTransition struct {
 	RecordedAtUtc    time.Time
 }
 
+type PaymentMandate struct {
+	MandateID           string
+	PublicID            string
+	Environment         string
+	TenantID            string
+	MerchantID          string
+	CellID              string
+	LegalEntityID       string
+	PaymentMethodRef    string
+	CustomerReference   string
+	Currency            string
+	CurrencySpecVersion string
+	MaxAmountMinor      int64
+	BillingInterval     string
+	Description         string
+	ConsentText         string
+	ConsentTextSha256   string
+	ConsentedAtUtc      time.Time
+	Status              string
+	CreatedBy           string
+	CreatedAtUtc        time.Time
+	RevokedAtUtc        *time.Time
+	RevokedBy           *string
+}
+
 type PaymentOutboxEvent struct {
 	EventID          string
 	Source           string
@@ -144,6 +169,7 @@ type PaymentPaymentIntent struct {
 	ExpiresAtUtc          *time.Time
 	CreatedAtUtc          time.Time
 	UpdatedAtUtc          time.Time
+	MandateID             *string
 }
 
 type PaymentPaymentOperation struct {
@@ -191,6 +217,45 @@ type PaymentRecoveryCase struct {
 	OpenedAtUtc   time.Time
 	ResolvedAtUtc *time.Time
 	ResolvedBy    *string
+}
+
+type PaymentRefund struct {
+	RefundID          string
+	PublicID          string
+	IntentID          string
+	Environment       string
+	TenantID          string
+	MerchantID        string
+	CellID            string
+	LegalEntityID     string
+	OperationID       string
+	EconomicEffectID  string
+	AmountMinor       int64
+	Currency          string
+	Reason            string
+	MerchantReference *string
+	Status            string
+	AggregateVersion  int64
+	StatusReasonCode  *string
+	CreatedAtUtc      time.Time
+	UpdatedAtUtc      time.Time
+	ResolvedAtUtc     *time.Time
+}
+
+type PaymentRefundTransition struct {
+	TransitionID     string
+	RefundID         string
+	TenantID         string
+	AggregateVersion int64
+	Input            string
+	FromStatus       *string
+	ToStatus         string
+	OperationID      string
+	ObservationID    *string
+	Actor            string
+	ReasonCode       *string
+	CorrelationID    string
+	RecordedAtUtc    time.Time
 }
 
 type PaymentWorkSchedule struct {

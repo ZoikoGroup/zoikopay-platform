@@ -158,11 +158,11 @@ func TestPaymentMigrationsAreRepeatable(t *testing.T) {
 			}
 		}
 	}
-	if payment != 2 {
-		t.Fatalf("payment migrations = %d; want 2", payment)
+	if payment != 5 {
+		t.Fatalf("payment migrations = %d; want 5", payment)
 	}
 	var sums int
-	if err := e.pg.Pool(t, "zp_migrator").QueryRow(ctx, `SELECT count(*) FROM zp_migrations.history WHERE module = 'payment' AND checksum_sha256 ~ '^[0-9a-f]{64}$'`).Scan(&sums); err != nil || sums != 2 {
+	if err := e.pg.Pool(t, "zp_migrator").QueryRow(ctx, `SELECT count(*) FROM zp_migrations.history WHERE module = 'payment' AND checksum_sha256 ~ '^[0-9a-f]{64}$'`).Scan(&sums); err != nil || sums != 5 {
 		t.Fatalf("checksummed history rows = %d, %v", sums, err)
 	}
 }

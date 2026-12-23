@@ -8,10 +8,222 @@ package financeapi
 import (
 	"fmt"
 	"net/http"
+	"time"
+
+	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for Currency.
+const (
+	EUR Currency = "EUR"
+	GBP Currency = "GBP"
+	INR Currency = "INR"
+	USD Currency = "USD"
+)
+
+// Valid indicates whether the value is a known member of the Currency enum.
+func (e Currency) Valid() bool {
+	switch e {
+	case EUR:
+		return true
+	case GBP:
+		return true
+	case INR:
+		return true
+	case USD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LedgerDirection.
+const (
+	Credit LedgerDirection = "credit"
+	Debit  LedgerDirection = "debit"
+)
+
+// Valid indicates whether the value is a known member of the LedgerDirection enum.
+func (e LedgerDirection) Valid() bool {
+	switch e {
+	case Credit:
+		return true
+	case Debit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LedgerJournalRoundingPolicyId.
+const (
+	LedgerJournalRoundingPolicyIdExactNoRounding LedgerJournalRoundingPolicyId = "exact_no_rounding"
+	LedgerJournalRoundingPolicyIdRoundV1HalfEven LedgerJournalRoundingPolicyId = "round_v1_half_even"
+)
+
+// Valid indicates whether the value is a known member of the LedgerJournalRoundingPolicyId enum.
+func (e LedgerJournalRoundingPolicyId) Valid() bool {
+	switch e {
+	case LedgerJournalRoundingPolicyIdExactNoRounding:
+		return true
+	case LedgerJournalRoundingPolicyIdRoundV1HalfEven:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostLedgerJournalRequestRoundingPolicyId.
+const (
+	PostLedgerJournalRequestRoundingPolicyIdExactNoRounding PostLedgerJournalRequestRoundingPolicyId = "exact_no_rounding"
+	PostLedgerJournalRequestRoundingPolicyIdRoundV1HalfEven PostLedgerJournalRequestRoundingPolicyId = "round_v1_half_even"
+)
+
+// Valid indicates whether the value is a known member of the PostLedgerJournalRequestRoundingPolicyId enum.
+func (e PostLedgerJournalRequestRoundingPolicyId) Valid() bool {
+	switch e {
+	case PostLedgerJournalRequestRoundingPolicyIdExactNoRounding:
+		return true
+	case PostLedgerJournalRequestRoundingPolicyIdRoundV1HalfEven:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RoundingMode.
+const (
+	ExactOnly RoundingMode = "exact_only"
+	HalfEven  RoundingMode = "half_even"
+)
+
+// Valid indicates whether the value is a known member of the RoundingMode enum.
+func (e RoundingMode) Valid() bool {
+	switch e {
+	case ExactOnly:
+		return true
+	case HalfEven:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RoundingPolicyStatus.
+const (
+	Approved         RoundingPolicyStatus = "approved"
+	LegacyFailClosed RoundingPolicyStatus = "legacy_fail_closed"
+)
+
+// Valid indicates whether the value is a known member of the RoundingPolicyStatus enum.
+func (e RoundingPolicyStatus) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case LegacyFailClosed:
+		return true
+	default:
+		return false
+	}
+}
+
+// AmountMinor defines model for AmountMinor.
+type AmountMinor = string
+
+// Currency defines model for Currency.
+type Currency string
+
+// JournalLine defines model for JournalLine.
+type JournalLine struct {
+	AccountCode string          `json:"account_code"`
+	AmountMinor AmountMinor     `json:"amount_minor"`
+	Currency    Currency        `json:"currency"`
+	Direction   LedgerDirection `json:"direction"`
+	MerchantId  *string         `json:"merchant_id,omitempty"`
+}
+
+// LedgerDirection defines model for LedgerDirection.
+type LedgerDirection string
+
+// LedgerJournal defines model for LedgerJournal.
+type LedgerJournal struct {
+	EconomicEffectId openapi_types.UUID            `json:"economic_effect_id"`
+	JournalId        openapi_types.UUID            `json:"journal_id"`
+	Lines            []JournalLine                 `json:"lines"`
+	PostedAt         time.Time                     `json:"posted_at"`
+	RoundingPolicyId LedgerJournalRoundingPolicyId `json:"rounding_policy_id"`
+}
+
+// LedgerJournalRoundingPolicyId defines model for LedgerJournal.RoundingPolicyId.
+type LedgerJournalRoundingPolicyId string
+
+// PostLedgerJournalRequest defines model for PostLedgerJournalRequest.
+type PostLedgerJournalRequest struct {
+	CurrencySpecVersion string                                   `json:"currency_spec_version"`
+	EconomicEffectId    openapi_types.UUID                       `json:"economic_effect_id"`
+	Lines               []JournalLine                            `json:"lines"`
+	PaymentIntentId     *string                                  `json:"payment_intent_id,omitempty"`
+	RefundId            *string                                  `json:"refund_id,omitempty"`
+	RoundingPolicyId    PostLedgerJournalRequestRoundingPolicyId `json:"rounding_policy_id"`
+	SourceEventType     string                                   `json:"source_event_type"`
+}
+
+// PostLedgerJournalRequestRoundingPolicyId defines model for PostLedgerJournalRequest.RoundingPolicyId.
+type PostLedgerJournalRequestRoundingPolicyId string
+
+// Problem defines model for Problem.
+type Problem struct {
+	Code      string  `json:"code"`
+	Detail    *string `json:"detail,omitempty"`
+	RequestId *string `json:"request_id,omitempty"`
+	Status    int     `json:"status"`
+	Title     string  `json:"title"`
+	TraceId   *string `json:"trace_id,omitempty"`
+	Type      string  `json:"type"`
+}
+
+// RoundingMode defines model for RoundingMode.
+type RoundingMode string
+
+// RoundingPolicy defines model for RoundingPolicy.
+type RoundingPolicy struct {
+	Id     string               `json:"id"`
+	Mode   RoundingMode         `json:"mode"`
+	Status RoundingPolicyStatus `json:"status"`
+}
+
+// RoundingPolicyStatus defines model for RoundingPolicy.Status.
+type RoundingPolicyStatus string
+
+// RoundingPolicyList defines model for RoundingPolicyList.
+type RoundingPolicyList struct {
+	Data []RoundingPolicy `json:"data"`
+}
+
+// IdempotencyKey defines model for IdempotencyKey.
+type IdempotencyKey = string
+
+// PostLedgerJournalParams defines parameters for PostLedgerJournal.
+type PostLedgerJournalParams struct {
+	// IdempotencyKey Quoted UUID (RFC 9651 string item).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// PostLedgerJournalJSONRequestBody defines body for PostLedgerJournal for application/json ContentType.
+type PostLedgerJournalJSONRequestBody = PostLedgerJournalRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// PostLedgerJournal Post an immutable, zero-sum double-entry journal entry
+	// (POST /v1/ledger_journals)
+	PostLedgerJournal(w http.ResponseWriter, r *http.Request, params PostLedgerJournalParams)
+	// GetLedgerJournal Retrieve an immutable journal entry
+	// (GET /v1/ledger_journals/{journal_id})
+	GetLedgerJournal(w http.ResponseWriter, r *http.Request, journalId openapi_types.UUID)
+	// ListRoundingPolicies List approved versioned rounding policies
+	// (GET /v1/rounding_policies)
+	ListRoundingPolicies(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -22,6 +234,91 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// PostLedgerJournal operation middleware
+func (siw *ServerInterfaceWrapper) PostLedgerJournal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostLedgerJournalParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostLedgerJournal(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLedgerJournal operation middleware
+func (siw *ServerInterfaceWrapper) GetLedgerJournal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "journal_id" -------------
+	var journalId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "journal_id", r.PathValue("journal_id"), &journalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "journal_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLedgerJournal(w, r, journalId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRoundingPolicies operation middleware
+func (siw *ServerInterfaceWrapper) ListRoundingPolicies(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRoundingPolicies(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 type UnescapedCookieParamError struct {
 	ParamName string
@@ -136,6 +433,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	}
+
+	wrapper := ServerInterfaceWrapper{
+		Handler:            si,
+		HandlerMiddlewares: options.Middlewares,
+		ErrorHandlerFunc:   options.ErrorHandlerFunc,
+	}
+
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/ledger_journals", wrapper.PostLedgerJournal)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/ledger_journals/{journal_id}", wrapper.GetLedgerJournal)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/rounding_policies", wrapper.ListRoundingPolicies)
 
 	return m
 }

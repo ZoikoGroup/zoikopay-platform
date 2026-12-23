@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZoikoTime TEST billing kit</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; color: #10233f; background: #f4f6fa; }
+  header { background: #0b1f3a; color: #fff; padding: 12px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header .badge { background: #f5b301; color: #1b1b1b; border-radius: 4px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  section { min-width: 0; }
+  section { background: #fff; border: 1px solid #dde3ec; border-radius: 10px; padding: 18px; }
+  h1 { font-size: 18px; margin: 0; } h2 { font-size: 17px; margin: 0 0 12px; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; font-size: 14px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid #b9c3d3; border-radius: 6px; font: inherit; }
+  button { background: #0f7b4f; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; margin-top: 12px; }
+  button.secondary { background: #e7ecf3; color: #10233f; }
+  button:disabled { opacity: .6; cursor: default; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+  .plans { display: flex; gap: 10px; flex-wrap: wrap; }
+  .plans label { flex: 1 1 160px; border: 1px solid #b9c3d3; border-radius: 8px; padding: 10px; font-weight: 500; margin: 0; cursor: pointer; }
+  .plans input { width: auto; margin-right: 6px; }
+  .summary div { display: flex; justify-content: space-between; padding: 4px 0; }
+  .summary .total { border-top: 1px solid #dde3ec; margin-top: 6px; padding-top: 8px; font-weight: 700; }
+  .error { color: #b3261e; min-height: 1.2em; margin-top: 8px; }
+  .muted { color: #5b6b82; font-size: 13px; }
+  .state { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #e7ecf3; font-weight: 600; font-size: 13px; }
+  .state.ok { background: #d8f2e5; color: #0b5d3b; } .state.bad { background: #fbe2e0; color: #8c1d18; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #eef1f6; }
+  .table-wrap { overflow-x: auto; }
+  [hidden] { display: none !important; }
+  @media (max-width: 720px) { .grid, .cols { grid-template-columns: minmax(0, 1fr); } main { padding: 12px; } }
+</style>
+</head>
+<body>
+<header><h1>ZoikoTime</h1><span class="badge">TEST KIT</span><span class="muted" style="color:#c8d3e6">Billing reference integration with Zoiko Pay sandbox. Synthetic data only.</span></header>
+<main>
+  <section id="register">
+    <h2>Create your account</h2>
+    <div class="grid">
+      <div><label for="fullName">Full name</label><input id="fullName" autocomplete="name"></div>
+      <div><label for="email">Work email</label><input id="email" type="email" autocomplete="email"></div>
+    </div>
+    <button id="registerBtn">Send verification code</button>
+    <div class="error" id="registerErr" role="alert"></div>
+  </section>
+
+  <section id="otp" hidden>
+    <h2>Verify your email</h2>
+    <p class="muted">We sent a 6-digit code to <b id="otpEmail"></b>. TEST kit: codes go to the TEST outbox, not a real mailbox.</p>
+    <label for="otpCode">Verification code</label><input id="otpCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+    <button id="otpBtn">Verify</button> <button class="secondary" id="resendBtn">Resend code</button>
+    <div class="error" id="otpErr" role="alert"></div>
+  </section>
+
+  <section id="org" hidden>
+    <h2>Set up your organization</h2>
+    <div class="grid">
+      <div><label for="orgName">Organization name</label><input id="orgName"></div>
+      <div><label for="orgCountry">Country</label><select id="orgCountry"></select></div>
+      <div><label for="wsName">Workspace name</label><input id="wsName"></div>
+    </div>
+    <button id="orgBtn">Create workspace and start free trial</button>
+    <div class="error" id="orgErr" role="alert"></div>
+  </section>
+
+  <section id="dash" hidden>
+    <h2>Workspace <span id="wsTitle"></span></h2>
+    <p>Access: <span class="state" id="entState"></span> <span id="entReason"></span></p>
+    <p class="muted" id="subLine"></p>
+    <div id="workforce" hidden><b>Workforce dashboard</b> <span class="muted">(ZoikoTime product screens are not in this repository; access is gated here by the entitlement above.)</span></div>
+    <div class="table-wrap"><table id="invoices"><thead><tr><th>Invoice</th><th>Kind</th><th>Period</th><th>Total</th><th>Status</th><th>Refunded</th></tr></thead><tbody></tbody></table></div>
+    <h2 style="margin-top:16px">Payment history</h2>
+    <div class="table-wrap"><table id="history"><thead><tr><th>Receipt</th><th>Date</th><th>Description</th><th>Amount</th><th>Method</th><th></th></tr></thead><tbody></tbody></table></div>
+    <p class="muted">Payments are processed by the Zoiko Pay sandbox and are simulated: no money moves.</p>
+    <button id="recoverBtn" hidden>Update payment method and pay now</button>
+    <button class="secondary" id="cancelBtn" hidden>Cancel subscription at period end</button>
+    <div class="error" id="dashErr" role="alert"></div>
+  </section>
+
+  <section id="change" hidden>
+    <h2>Change plan or workers</h2>
+    <div class="plans">
+      <label><input type="radio" name="chgPlan" value="monthly">Monthly</label>
+      <label><input type="radio" name="chgPlan" value="annual">Annual</label>
+    </div>
+    <div class="grid"><div><label for="chgWorkers">New worker count</label><input id="chgWorkers" type="number" min="1" max="1000"></div></div>
+    <button class="secondary" id="chgPreviewBtn">Preview change</button>
+    <div class="summary" id="chgPreview" aria-live="polite"></div>
+    <button id="chgConfirmBtn" disabled>Confirm change</button>
+    <div class="error" id="chgErr" role="alert"></div>
+  </section>
+
+  <section id="plan" hidden>
+    <h2>Choose your plan</h2>
+    <div class="cols">
+      <div>
+        <div class="plans">
+          <label><input type="radio" name="plan" value="monthly" checked>Monthly: $8.00 per worker / month</label>
+          <label><input type="radio" name="plan" value="annual">Annual: $76.80 per worker / year (save 20%)</label>
+        </div>
+        <div class="grid">
+          <div><label for="workers">Workers</label><input id="workers" type="number" min="1" max="1000" value="10"></div>
+          <div><label for="currency">Currency</label><select id="currency"><option value="">Default for country</option><option>USD</option><option>GBP</option><option>EUR</option><option>INR</option></select></div>
+          <div><label for="promo">Promotion code</label><input id="promo" autocomplete="off"></div>
+        </div>
+        <h2 style="margin-top:16px">Billing information</h2>
+        <div class="grid">
+          <div><label for="bName">Name on invoice</label><input id="bName"></div>
+          <div><label for="bCountry">Billing country</label><select id="bCountry"></select></div>
+          <div><label for="bLine1">Address</label><input id="bLine1"></div>
+          <div><label for="bCity">City</label><input id="bCity"></div>
+          <div><label for="bState">State / region</label><input id="bState"></div>
+          <div><label for="bPostal">Postal code</label><input id="bPostal"></div>
+          <div><label for="bTax">VAT / GSTIN (optional)</label><input id="bTax"></div>
+        </div>
+      </div>
+      <div class="summary" id="summary" aria-live="polite"><b>Order summary</b><div class="muted">Enter your plan details.</div></div>
+    </div>
+    <button id="payBtn">Continue to secure checkout</button>
+    <div class="error" id="planErr" role="alert"></div>
+  </section>
+
+  <section id="testctl" hidden>
+    <h2>TEST controls</h2>
+    <p class="muted">Simulate time passing and run the billing job. Payment outcomes come from the Zoiko Pay sandbox and are simulated.</p>
+    <button class="secondary" id="adv15">Advance clock 15 days</button>
+    <button class="secondary" id="adv31">Advance clock 31 days</button>
+    <button class="secondary" id="renewBtn">Run renewals</button>
+    <button class="secondary" id="renewFailBtn">Run renewals (simulated decline)</button>
+    <pre class="muted" id="testOut" style="white-space:pre-wrap"></pre>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const COUNTRIES = [['GB','United Kingdom'],['US','United States'],['IN','India'],['DE','Germany'],['FR','France'],['IE','Ireland'],['AU','Australia'],['SG','Singapore']];
+for (const sel of [$('orgCountry'), $('bCountry')]) sel.innerHTML = COUNTRIES.map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+let accountId = sessionStorage.getItem('zt_account') || '';
+let token = sessionStorage.getItem('zt_token') || '';
+
+async function api(path, body, method) {
+  const res = await fetch(path, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.message || 'Request failed');
+  return json;
+}
+const fmt = (minor, ccy) => new Intl.NumberFormat(ccy === 'INR' ? 'en-IN' : 'en-GB', { style: 'currency', currency: ccy }).format(minor / 100);
+function show(...ids) { for (const s of ['register','otp','org','dash','change','plan','testctl']) $(s).hidden = !ids.includes(s); }
+function guard(btn, errEl, fn) {
+  btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    btn.disabled = true; $(errEl).textContent = '';
+    try { await fn(); } catch (e) { $(errEl).textContent = e.message; } finally { btn.disabled = false; }
+  });
+}
+
+guard($('registerBtn'), 'registerErr', async () => {
+  const r = await api('/api/register', { email: $('email').value, fullName: $('fullName').value });
+  accountId = r.accountId; sessionStorage.setItem('zt_account', accountId);
+  $('otpEmail').textContent = $('email').value; show('otp');
+});
+guard($('otpBtn'), 'otpErr', async () => {
+  const r = await api('/api/otp/verify', { accountId, code: $('otpCode').value.trim() });
+  token = r.sessionToken; sessionStorage.setItem('zt_token', token); $('orgName').focus(); await route();
+});
+guard($('resendBtn'), 'otpErr', async () => { await api('/api/otp/resend', { accountId }); $('otpErr').textContent = 'A new code was sent.'; });
+guard($('orgBtn'), 'orgErr', async () => {
+  await api('/api/organizations', { name: $('orgName').value, country: $('orgCountry').value, workspaceName: $('wsName').value });
+  $('bCountry').value = $('orgCountry').value; await route();
+});
+
+// Order summary: always computed from the current form values; responses to older requests are discarded.
+let quoteSeq = 0;
+function selection() {
+  return { plan: document.querySelector('input[name=plan]:checked').value, workers: Number($('workers').value), country: $('bCountry').value, currency: $('currency').value || undefined, promoCode: $('promo').value.trim() || undefined };
+}
+async function refreshQuote() {
+  const seq = ++quoteSeq;
+  const el = $('summary');
+  try {
+    const q = await api('/api/quote', selection());
+    if (seq !== quoteSeq) return;
+    const c = q.currency;
+    el.innerHTML = `<b>Order summary</b>
+      <div><span>${q.planName}, ${q.workers} worker${q.workers === 1 ? '' : 's'}</span><span data-testid="subtotal">${fmt(q.subtotalMinor, c)}</span></div>
+      ${q.discountMinor ? `<div><span>Promotion ${q.promo.code}</span><span data-testid="discount">-${fmt(q.discountMinor, c)}</span></div>` : ''}
+      <div><span>${q.tax.label}</span><span data-testid="tax">${fmt(q.tax.amountMinor, c)}</span></div>
+      <div class="total"><span>Total due today</span><span data-testid="total">${fmt(q.totalMinor, c)}</span></div>
+      ${q.interval === 'year' && q.annualSavingMinor ? `<div class="muted"><span>Annual saving vs monthly</span><span>${fmt(q.annualSavingMinor, c)}</span></div>` : ''}
+      <div class="muted">Renews every ${q.interval} until cancelled. TEST FX rate (${q.fx.asOf}).</div>`;
+    $('planErr').textContent = '';
+  } catch (e) {
+    if (seq !== quoteSeq) return;
+    el.innerHTML = '<b>Order summary</b><div class="muted">-</div>';
+    $('planErr').textContent = e.message;
+  }
+}
+for (const id of ['workers','currency','promo','bCountry']) $(id).addEventListener('input', refreshQuote);
+for (const r of document.querySelectorAll('input[name=plan]')) r.addEventListener('change', refreshQuote);
+
+guard($('payBtn'), 'planErr', async () => {
+  const r = await api('/api/subscriptions/checkout', { ...selection(), billing: { name: $('bName').value, country: $('bCountry').value, line1: $('bLine1').value, city: $('bCity').value, state: $('bState').value, postalCode: $('bPostal').value, taxId: $('bTax').value } });
+  location.assign(r.checkoutUrl);
+});
+guard($('cancelBtn'), 'dashErr', async () => { await api('/api/subscriptions/cancel', {}); await route(); });
+guard($('recoverBtn'), 'dashErr', async () => { location.assign((await api('/api/subscriptions/recover', {})).checkoutUrl); });
+
+// Plan changes: preview first; confirm sends exactly the previewed selection.
+let previewed = null;
+const chgSelection = () => ({ plan: (document.querySelector('input[name=chgPlan]:checked') || {}).value, workers: Number($('chgWorkers').value) });
+for (const el of [...document.querySelectorAll('input[name=chgPlan]'), $('chgWorkers')]) el.addEventListener('input', () => { previewed = null; $('chgConfirmBtn').disabled = true; $('chgPreview').innerHTML = ''; });
+guard($('chgPreviewBtn'), 'chgErr', async () => {
+  const sel = chgSelection();
+  const p = await api('/api/subscriptions/change/preview', sel);
+  const c = p.currency;
+  const pr = p.proration;
+  $('chgPreview').innerHTML = `<b>${p.kind === 'none' ? 'No change' : p.kind === 'upgrade' ? 'Upgrade' : 'Downgrade'}</b>
+    <div><span>New ${p.newRenewal.interval === 'year' ? 'annual' : 'monthly'} price, ${p.to.workers} worker${p.to.workers === 1 ? '' : 's'}</span><span>${fmt(p.newRenewal.totalMinor, c)}</span></div>
+    ${pr ? `<div><span>Unused time credit</span><span>-${fmt(pr.creditMinor, c)}</span></div><div><span>New plan ${p.intervalChange ? 'for a new year' : 'for the rest of this period'}</span><span>${fmt(pr.newChargeMinor, c)}</span></div><div><span>Tax</span><span>${fmt(pr.taxMinor, c)}</span></div><div class="total"><span>Due now</span><span data-testid="change-due">${fmt(pr.totalMinor, c)}</span></div>` : ''}
+    <div class="muted">${p.reason}</div>`;
+  previewed = p.kind === 'none' ? null : sel;
+  $('chgConfirmBtn').disabled = !previewed;
+});
+guard($('chgConfirmBtn'), 'chgErr', async () => {
+  if (!previewed) return;
+  const r = await api('/api/subscriptions/change', previewed);
+  previewed = null;
+  $('chgConfirmBtn').disabled = true;
+  $('chgPreview').innerHTML = '';
+  if (r.checkoutUrl) { location.assign(r.checkoutUrl); return; }
+  if (r.outcome === 'payment_failed') $('chgErr').textContent = 'The card was declined (sandbox simulation). Your plan was not changed.';
+  await route();
+});
+
+// Receipts need the session token, so they are fetched and opened as a document rather than linked.
+document.addEventListener('click', async ev => {
+  const btn = ev.target.closest && ev.target.closest('[data-receipt]');
+  if (!btn) return;
+  const res = await fetch('/api/receipts/' + btn.dataset.receipt, { headers: { Authorization: 'Bearer ' + token } });
+  if (!res.ok) { $('dashErr').textContent = 'Receipt unavailable.'; return; }
+  const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/html' }));
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+});
+const testCall = (btn, path, body) => guard(btn, 'dashErr', async () => { $('testOut').textContent = JSON.stringify(await api(path, body), null, 1); await route(); });
+testCall($('adv15'), '/api/test/clock', { days: 15 });
+testCall($('adv31'), '/api/test/clock', { days: 31 });
+testCall($('renewBtn'), '/api/test/run-renewals', {});
+testCall($('renewFailBtn'), '/api/test/run-renewals', { scenario: 'FAILED' });
+
+async function route() {
+  if (!token) { show(accountId ? 'register' : 'register'); return; }
+  let d;
+  try { d = await api('/api/dashboard'); } catch (e) {
+    if (/organization/i.test(e.message)) { show('org'); return; }
+    token = ''; sessionStorage.removeItem('zt_token'); show('register'); return;
+  }
+  $('wsTitle').textContent = d.workspace.name;
+  const e = d.entitlement;
+  $('entState').textContent = e.state.replaceAll('_', ' ');
+  $('entState').className = 'state ' + (e.access ? 'ok' : 'bad');
+  $('entReason').textContent = e.reason + (e.until ? ` until ${e.until.slice(0, 10)}` : '');
+  $('workforce').hidden = !e.access;
+  const s = d.subscription;
+  const pending = s && s.pendingChange ? ` Scheduled change: ${s.pendingChange.plan}, ${s.pendingChange.workers} workers from ${s.pendingChange.effectiveAt.slice(0, 10)}.` : '';
+  const credit = s && s.creditMinor ? ` Credit ${fmt(s.creditMinor, s.currency)} for the next renewal.` : '';
+  $('subLine').textContent = s ? `Subscription ${s.status}${s.cancelAtPeriodEnd ? ' (cancels at period end)' : ''}: ${s.plan}, ${s.workers} workers, ${s.currency}${s.mandateId ? ', recurring authorization ' + s.mandateId : ''}.${pending}${credit} TEST date ${d.now.slice(0, 10)}.` : `No subscription. TEST date ${d.now.slice(0, 10)}.`;
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  $('history').tBodies[0].innerHTML = d.history.map(h => `<tr data-history="${h.id}"><td>${esc(h.number)}</td><td>${h.at.slice(0, 10)}</td><td>${esc(h.description)}</td><td>${h.kind === 'refund' ? '-' : ''}${fmt(h.amountMinor, h.currency)}</td><td>${esc(h.method)}</td><td><button class="secondary" style="margin:0;padding:4px 10px" data-receipt="${h.id}">View</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No payments yet.</td></tr>';
+  $('recoverBtn').hidden = !d.canRecover;
+  $('invoices').tBodies[0].innerHTML = d.invoices.map(i => `<tr data-invoice="${i.id}"><td>${i.number}</td><td>${i.kind}</td><td>${i.periodStart.slice(0,10)} to ${i.periodEnd.slice(0,10)}</td><td>${fmt(i.totalMinor, i.currency)}</td><td>${i.status}</td><td>${i.refundedMinor ? fmt(i.refundedMinor, i.currency) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No invoices yet.</td></tr>';
+  $('cancelBtn').hidden = !(s && (s.status === 'active' || s.status === 'past_due') && !s.cancelAtPeriodEnd);
+  // Past-due subscriptions recover through "Update payment method", not a new subscription.
+  const needsPlan = !s || s.status === 'incomplete' || s.status === 'canceled';
+  const canChange = !!s && s.status === 'active' && !s.cancelAtPeriodEnd && e.access;
+  show('dash', 'testctl', ...(needsPlan ? ['plan'] : []), ...(canChange ? ['change'] : []));
+  if (canChange && $('chgWorkers').dataset.sub !== `${s.plan}:${s.workers}`) {
+    // Start from the current plan whenever it changes.
+    $('chgWorkers').value = s.workers;
+    document.querySelector(`input[name=chgPlan][value=${s.plan}]`).checked = true;
+    $('chgWorkers').dataset.sub = `${s.plan}:${s.workers}`;
+  }
+  if (needsPlan) { if (!$('bCountry').dataset.set) { $('bCountry').value = d.organization.country; $('bCountry').dataset.set = '1'; } refreshQuote(); }
+}
+
+(async () => {
+  if (location.pathname === '/billing/return') {
+    // The webhook activates the subscription; wait briefly for it instead of trusting the redirect.
+    const invoiceId = new URLSearchParams(location.search).get('invoice');
+    for (let i = 0; i < 20; i++) {
+      const d = await api('/api/dashboard').catch(() => null);
+      const inv = d && invoiceId ? d.invoices.find(x => x.id === invoiceId) : null;
+      if (inv ? inv.status === 'paid' : d && d.subscription && d.subscription.status === 'active') break;
+      await new Promise(r => setTimeout(r, 500));
+    }
+    history.replaceState(null, '', '/dashboard');
+  }
+  if (accountId && !token) { show('otp'); return; }
+  await route();
+})();
+</script>
+</body>
+</html>

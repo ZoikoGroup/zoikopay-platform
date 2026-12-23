@@ -8,10 +8,173 @@ package mockpspapi
 import (
 	"fmt"
 	"net/http"
+
+	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for Currency.
+const (
+	EUR Currency = "EUR"
+	GBP Currency = "GBP"
+	INR Currency = "INR"
+	USD Currency = "USD"
+)
+
+// Valid indicates whether the value is a known member of the Currency enum.
+func (e Currency) Valid() bool {
+	switch e {
+	case EUR:
+		return true
+	case GBP:
+		return true
+	case INR:
+		return true
+	case USD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MockChargeRequestCaptureMode.
+const (
+	Automatic MockChargeRequestCaptureMode = "automatic"
+	Manual    MockChargeRequestCaptureMode = "manual"
+)
+
+// Valid indicates whether the value is a known member of the MockChargeRequestCaptureMode enum.
+func (e MockChargeRequestCaptureMode) Valid() bool {
+	switch e {
+	case Automatic:
+		return true
+	case Manual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SimulationScenario.
+const (
+	Authorized        SimulationScenario = "authorized"
+	ChallengeRequired SimulationScenario = "challenge_required"
+	DeclinedFinal     SimulationScenario = "declined_final"
+	DeclinedRetryable SimulationScenario = "declined_retryable"
+	Pending           SimulationScenario = "pending"
+	Succeeded         SimulationScenario = "succeeded"
+	Unknown           SimulationScenario = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the SimulationScenario enum.
+func (e SimulationScenario) Valid() bool {
+	switch e {
+	case Authorized:
+		return true
+	case ChallengeRequired:
+		return true
+	case DeclinedFinal:
+		return true
+	case DeclinedRetryable:
+		return true
+	case Pending:
+		return true
+	case Succeeded:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// AmountMinor defines model for AmountMinor.
+type AmountMinor = string
+
+// Currency defines model for Currency.
+type Currency string
+
+// MockChargeRequest defines model for MockChargeRequest.
+type MockChargeRequest struct {
+	AmountMinor            AmountMinor                  `json:"amount_minor"`
+	CaptureMode            MockChargeRequestCaptureMode `json:"capture_mode"`
+	Currency               Currency                     `json:"currency"`
+	ProviderInstructionKey openapi_types.UUID           `json:"provider_instruction_key"`
+	Scenario               *SimulationScenario          `json:"scenario,omitempty"`
+	TokenRef               string                       `json:"token_ref"`
+}
+
+// MockChargeRequestCaptureMode defines model for MockChargeRequest.CaptureMode.
+type MockChargeRequestCaptureMode string
+
+// MockOperationResult defines model for MockOperationResult.
+type MockOperationResult struct {
+	ActionRef              *string            `json:"action_ref,omitempty"`
+	AmountMinor            AmountMinor        `json:"amount_minor"`
+	Currency               Currency           `json:"currency"`
+	ProviderInstructionKey openapi_types.UUID `json:"provider_instruction_key"`
+	ProviderReference      string             `json:"provider_reference"`
+	RetryEligible          *bool              `json:"retry_eligible,omitempty"`
+	SandboxOnly            bool               `json:"sandbox_only"`
+	Simulated              bool               `json:"simulated"`
+	Status                 SimulationScenario `json:"status"`
+}
+
+// MockRefundRequest defines model for MockRefundRequest.
+type MockRefundRequest struct {
+	AmountMinor             AmountMinor         `json:"amount_minor"`
+	Currency                Currency            `json:"currency"`
+	ProviderInstructionKey  openapi_types.UUID  `json:"provider_instruction_key"`
+	Scenario                *SimulationScenario `json:"scenario,omitempty"`
+	TargetProviderReference string              `json:"target_provider_reference"`
+}
+
+// Problem defines model for Problem.
+type Problem struct {
+	Code      string  `json:"code"`
+	Detail    *string `json:"detail,omitempty"`
+	RequestId *string `json:"request_id,omitempty"`
+	Status    int     `json:"status"`
+	Title     string  `json:"title"`
+	TraceId   *string `json:"trace_id,omitempty"`
+	Type      string  `json:"type"`
+}
+
+// SimulationScenario defines model for SimulationScenario.
+type SimulationScenario string
+
+// IdempotencyKey defines model for IdempotencyKey.
+type IdempotencyKey = string
+
+// CreateMockChargeParams defines parameters for CreateMockCharge.
+type CreateMockChargeParams struct {
+	// IdempotencyKey Quoted UUID (RFC 9651 string item).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// CreateMockRefundParams defines parameters for CreateMockRefund.
+type CreateMockRefundParams struct {
+	// IdempotencyKey Quoted UUID (RFC 9651 string item).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// CreateMockChargeJSONRequestBody defines body for CreateMockCharge for application/json ContentType.
+type CreateMockChargeJSONRequestBody = MockChargeRequest
+
+// CreateMockRefundJSONRequestBody defines body for CreateMockRefund for application/json ContentType.
+type CreateMockRefundJSONRequestBody = MockRefundRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// CreateMockCharge Simulate charge authorization or capture
+	// (POST /v1/mock_charges)
+	CreateMockCharge(w http.ResponseWriter, r *http.Request, params CreateMockChargeParams)
+	// GetMockOperation Query simulated operation status by provider_instruction_key
+	// (GET /v1/mock_operations/{provider_instruction_key})
+	GetMockOperation(w http.ResponseWriter, r *http.Request, providerInstructionKey openapi_types.UUID)
+	// CreateMockRefund Simulate refund execution against a mock charge
+	// (POST /v1/mock_refunds)
+	CreateMockRefund(w http.ResponseWriter, r *http.Request, params CreateMockRefundParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -22,6 +185,122 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// CreateMockCharge operation middleware
+func (siw *ServerInterfaceWrapper) CreateMockCharge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateMockChargeParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMockCharge(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMockOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetMockOperation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "provider_instruction_key" -------------
+	var providerInstructionKey openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider_instruction_key", r.PathValue("provider_instruction_key"), &providerInstructionKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider_instruction_key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMockOperation(w, r, providerInstructionKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMockRefund operation middleware
+func (siw *ServerInterfaceWrapper) CreateMockRefund(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateMockRefundParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMockRefund(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 type UnescapedCookieParamError struct {
 	ParamName string
@@ -136,6 +415,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	}
+
+	wrapper := ServerInterfaceWrapper{
+		Handler:            si,
+		HandlerMiddlewares: options.Middlewares,
+		ErrorHandlerFunc:   options.ErrorHandlerFunc,
+	}
+
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/mock_charges", wrapper.CreateMockCharge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/mock_refunds", wrapper.CreateMockRefund)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/mock_operations/{provider_instruction_key}", wrapper.GetMockOperation)
 
 	return m
 }

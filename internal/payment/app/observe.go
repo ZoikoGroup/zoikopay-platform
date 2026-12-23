@@ -147,6 +147,9 @@ func (s *Service) observe(ctx context.Context, tx pgx.Tx, e outbox.Event, o even
 	if err != nil {
 		return fmt.Errorf("load attempt: %w", err)
 	}
+	if op.Kind == string(domain.OpRefund) {
+		return s.observeRefund(ctx, tx, q, e, o, row, op, attempt, record)
+	}
 
 	// The observation must come from the provider account the attempt was
 	// dispatched to (06-01 PI-AT-032).

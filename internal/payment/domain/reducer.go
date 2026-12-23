@@ -24,6 +24,8 @@ const (
 	EmitAuthorizationConfirmed Emit = "payment.authorization.confirmed.v1"
 	EmitCaptureConfirmed       Emit = "payment.capture.confirmed.v1"
 	EmitOutcomeUnknown         Emit = "payment.outcome.unknown.v1"
+	EmitRefundRequested        Emit = "payment.refund.requested.v1"
+	EmitRefundConfirmed        Emit = "payment.refund.confirmed.v1"
 )
 
 // Disposition is what the reducer did with an observation.
@@ -201,7 +203,7 @@ func Cancel(i Intent, expected int64) (Decision, error) {
 	}
 	d := Decision{Next: i}
 	switch i.Status {
-	case RequiresConfirmation:
+	case RequiresPaymentMethod, RequiresConfirmation:
 		if i.Active != nil {
 			return Decision{}, fmt.Errorf("%w: %s", ErrActiveOperation, i.Active.ID)
 		}

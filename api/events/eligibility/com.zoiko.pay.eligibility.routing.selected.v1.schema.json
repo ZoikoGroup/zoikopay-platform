@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:zoikopay:schema:com.zoiko.pay.eligibility.routing.selected.v1",
+  "title": "com.zoiko.pay.eligibility.routing.selected.v1",
+  "description": "Versioned smart-routing decision selected by BC-02 with ordered primary/fallback connectors and retry budget (OPEN_QUESTIONS Q31, Q32; ADR 0009 §2.6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "payment_intent_id",
+    "operation_id",
+    "policy_version",
+    "selected_route_id",
+    "selected_connector_id",
+    "fallback_route_ids",
+    "max_retry_attempts",
+    "resolution_deadline_utc",
+    "environment"
+  ],
+  "properties": {
+    "decision_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_intent_id": {
+      "type": "string",
+      "pattern": "^pi_[0-9a-f]{32}$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^op_[0-9a-f]{32}$"
+    },
+    "policy_version": {
+      "type": "string"
+    },
+    "selected_route_id": {
+      "type": "string"
+    },
+    "selected_connector_id": {
+      "type": "string"
+    },
+    "fallback_route_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "max_retry_attempts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "resolution_deadline_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "TEST",
+        "LIVE"
+      ]
+    }
+  }
+}

@@ -11,6 +11,8 @@ import { SandboxGate } from "./pages/SandboxGate";
 import { VerifyBusinessPage } from "./pages/VerifyBusinessPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { UNAUTHENTICATED_EVENT } from "./services/http";
+import { PlatformPage } from "./pages/PlatformPage";
+import { PaymentIntegrationPage } from "./pages/PaymentIntegrationPage";
 
 const AreaPage = lazy(() => import("./pages/AreaPage").then((module) => ({ default: module.AreaPage })));
 
@@ -25,8 +27,20 @@ function Area({ item }: { item: NavItem }) {
     const home = visibleNav(me)[0];
     if (home) return <Navigate to={home.path} replace />;
   }
-  if (!me || !isVisible(item, me)) return <ForbiddenRoute />;
+  if (!me || !isVisible(item, me)) return <ForbiddenRoute title={item.label} requiredPermission={item.permission} />;
   return item.key === "overview" ? <OverviewPage /> : <Suspense fallback={<div className="state" role="status">Loading workspace…</div>}><AreaPage key={item.key} item={item} /></Suspense>;
+}
+
+function SuperAdminArea() {
+  const { me } = useSession();
+  if (!me?.permissions.includes("area.platform")) return <ForbiddenRoute title="Super Admin" requiredPermission="area.platform" />;
+  return <PlatformPage />;
+}
+
+function PaymentIntegrationArea() {
+  const { me } = useSession();
+  if (!me?.permissions.includes("area.developers")) return <ForbiddenRoute title="Payment Integration" requiredPermission="area.developers" />;
+  return <PaymentIntegrationPage />;
 }
 
 export const routes: RouteObject[] = [
@@ -34,7 +48,9 @@ export const routes: RouteObject[] = [
     path: "/",
     element: <AppShell />,
     children: [
-      ...NAV.map((item) => (item.path === "/" ? { index: true, element: <Area item={item} /> } : { path: item.path.slice(1), element: <Area item={item} /> })),
+      ...NAV.filter((item) => item.key !== "platform").map((item) => (item.path === "/" ? { index: true, element: <Area item={item} /> } : { path: item.path.slice(1), element: <Area item={item} /> })),
+      { path: "platform", element: <SuperAdminArea /> },
+      { path: "integrations", element: <PaymentIntegrationArea /> },
       // "Verify your business" for the sandbox made at Register, and the email pages around
       // Zoiko iD's own verify and change-email pages (Q42). The server checks who may submit.
       { path: "verify", element: <VerifyBusinessPage /> },

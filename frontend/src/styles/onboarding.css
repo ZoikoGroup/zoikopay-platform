@@ -235,3 +235,35 @@
 .onboarding-dialog .onboarding-shell{padding-top:0;}
 .onboarding-dialog .onboarding-header{margin-top:0;padding-top:16px;}
 @media(max-width:750px){.onboarding-dialog{width:calc(100vw - 20px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);border-radius:12px;}.onboarding-dialog .onboarding-shell{padding:0 16px 16px;}}
+
+/* Review summary follows the reference's grouped cards and quiet edit controls. */
+.onboarding-review{max-width:600px;font-size:14px;line-height:1.5}
+.onboarding-review>.onboarding-kicker,.onboarding-review>p.subtle{display:none}
+.onboarding-review h1{font-size:28px;margin:0 0 32px}
+.review-notice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin:0 0 32px;color:var(--text-2)}
+.review-sections{display:grid;gap:30px;margin-top:30px}
+.review-sections section{min-width:0}
+.review-sections h2{font-size:16px;font-weight:650;line-height:1.4;margin:0 0 12px;letter-spacing:0}
+.review-card{border:1px solid var(--line);border-radius:8px;padding:16px 18px;background:var(--surface-1);min-width:0}
+.review-card+.review-card{margin-top:10px}
+.review-card-heading,.review-section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.review-card-heading h3{font-size:14px;line-height:1.5;margin:0;font-weight:650;overflow-wrap:anywhere}
+.review-card-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.onboarding-review .review-edit{min-width:44px;min-height:32px;padding:4px 10px;line-height:1.5;font-size:12px;border-radius:5px;box-shadow:none}
+.review-status{font-size:12px;line-height:20px;padding:1px 6px;border-radius:4px;background:var(--bg);color:var(--text-2)}
+.review-status[data-state=on]{background:#e9f4dd;color:#3d681d}
+.review-status[data-state=incomplete]{background:#fbecee;color:#963f50}
+.review-card-content{margin-top:10px;overflow-wrap:anywhere}
+.review-card-content dl,.review-card-content p{margin:0}
+.review-detail+.review-detail{margin-top:12px}
+.review-detail dt{color:var(--text-2);font-weight:400;margin:0 0 2px}
+.review-detail dd{margin:0;color:var(--text)}
+.review-address-line{display:block}
+.review-section-heading h2{margin-bottom:12px}
+.review-text-action{border:0;background:none;color:var(--text-2);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:0;min-height:32px}
+.review-card-content>.review-text-action{margin-top:10px}
+.review-feature-note{font-size:12px;color:var(--text-2);margin-top:6px!important}
+.review-terms{font-size:13px;color:var(--text-2);line-height:1.6;margin:32px 0 20px}
+.onboarding-review .review-card .field{margin-bottom:0}
+.onboarding-review .onboarding-footer{padding-bottom:12px}
+@media(max-width:750px){.onboarding-review h1{font-size:24px;margin-bottom:24px}.review-sections{gap:24px}.review-card{padding:14px}.review-card-heading{gap:10px}.review-card-actions{gap:4px}.review-card-heading h3{font-size:13px}.review-status{font-size:11px}}

@@ -159,6 +159,7 @@ type options struct {
 	requestTTL    time.Duration
 	sandboxTTL    time.Duration // instant TEST sandboxes (Q42)
 	sandboxLimit  int
+	execution     *merchanthttp.ExecutionProxy // D1 -> D2 proxy; nil leaves payment routes unconfigured
 }
 
 func setup(t *testing.T, opts ...func(*options)) *gateway {
@@ -196,7 +197,7 @@ func setup(t *testing.T, opts ...func(*options)) *gateway {
 	auditStore := governance.NewAuditLog(pg.Pool(t, "zp_audit"))
 	if err := merchanthttp.Mount(srv.Mux(), merchanthttp.Deps{Pool: gw, Verifier: verifier, Resolver: resolver, Log: log,
 		Audit: auditStore, Environment: o.environment, InvitationTTL: o.invitationTTL, RequestTTL: o.requestTTL,
-		SandboxGrantTTL: o.sandboxTTL, SandboxDailyLimit: o.sandboxLimit}); err != nil {
+		SandboxGrantTTL: o.sandboxTTL, SandboxDailyLimit: o.sandboxLimit, Execution: o.execution}); err != nil {
 		t.Fatal(err)
 	}
 	return &gateway{t: t, handler: srv.Handler(), key: key, gw: gw, logs: logs, audit: auditStore, su: pg.Pool(t, "postgres")}

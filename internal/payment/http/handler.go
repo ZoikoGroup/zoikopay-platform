@@ -16,6 +16,7 @@ import (
 	"github.com/zoiko/zoikopay/internal/platform/idempotency"
 	"github.com/zoiko/zoikopay/internal/platform/ids"
 	"github.com/zoiko/zoikopay/internal/platform/money"
+	"github.com/zoiko/zoikopay/internal/platform/serviceauth"
 )
 
 // Authenticator resolves the server-side scope of a request from the
@@ -73,6 +74,10 @@ func (h *Handler) scope(w stdhttp.ResponseWriter, r *stdhttp.Request) (app.Scope
 	}
 	sc, err := h.Auth.Authenticate(r)
 	if err != nil {
+		if errors.Is(err, serviceauth.ErrForbidden) {
+			apierror.Write(w, rid, apierror.New(apierror.PermissionDenied, "Service workload is not permitted for this scope or environment."))
+			return app.Scope{}, rid, false
+		}
 		apierror.Write(w, rid, apierror.New(apierror.AuthenticationRequired, "Authentication is required."))
 		return app.Scope{}, rid, false
 	}
@@ -140,6 +145,18 @@ func fail(w stdhttp.ResponseWriter, rid string, err error) {
 }
 
 func respond(w stdhttp.ResponseWriter, rid string, res app.Result) {
+	if res.Mandate != nil {
+		loc := ""
+		if res.Status == stdhttp.StatusCreated {
+			loc = "/v1/mandates/" + res.Mandate.ID
+		}
+		write(w, rid, res.Status, loc, res.Mandate)
+		return
+	}
+	if res.Refund != nil {
+		write(w, rid, res.Status, "/v1/refunds/"+res.Refund.ID, res.Refund)
+		return
+	}
 	if res.Op != nil {
 		write(w, rid, res.Status, "/v1/operations/"+res.Op.ID, res.Op)
 		return
@@ -162,6 +179,7 @@ type createBody struct {
 	PaymentMethodToken string      `json:"payment_method_token"`
 	MerchantReference  *string     `json:"merchant_reference"`
 	ExpiresAt          *time.Time  `json:"expires_at"`
+	MandateID          *string     `json:"mandate_id"`
 }
 
 // CreatePaymentIntent handles POST /v1/payment_intents.
@@ -179,7 +197,8 @@ func (h *Handler) CreatePaymentIntent(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		return
 	}
 	res, err := h.Svc.CreateIntent(ctx(r), sc, k, app.CreateRequest{Amount: b.Amount, Currency: b.Currency,
-		CaptureMethod: b.CaptureMethod, PaymentMethodToken: b.PaymentMethodToken, MerchantReference: b.MerchantReference, ExpiresAt: b.ExpiresAt})
+		CaptureMethod: b.CaptureMethod, PaymentMethodToken: b.PaymentMethodToken, MerchantReference: b.MerchantReference, ExpiresAt: b.ExpiresAt,
+		MandateID: b.MandateID})
 	if err != nil {
 		fail(w, rid, err)
 		return
@@ -322,4 +341,143 @@ func (h *Handler) GetOperation(w stdhttp.ResponseWriter, r *stdhttp.Request, id 
 		return
 	}
 	write(w, rid, stdhttp.StatusOK, "", v)
+}
+
+type createRefundBody struct {
+	Amount            money.Minor `json:"amount_minor"`
+	Reason            string      `json:"reason"`
+	MerchantReference *string     `json:"merchant_reference"`
+	ExpectedRevision  int64       `json:"expected_revision"`
+}
+
+// CreateRefund handles POST /v1/payment_intents/{payment_intent_id}/refunds.
+func (h *Handler) CreateRefund(w stdhttp.ResponseWriter, r *stdhttp.Request, id executionapi.PaymentIntentId, _ executionapi.CreateRefundParams) {
+	sc, rid, ok := h.scope(w, r)
+	if !ok {
+		return
+	}
+	k, ok := key(w, r, rid)
+	if !ok {
+		return
+	}
+	if h.Svc == nil {
+		fail(w, rid, apierror.New(apierror.TemporarilyUnavailable, "Payment execution service is unavailable."))
+		return
+	}
+	var b createRefundBody
+	if !decode(w, r, rid, &b) {
+		return
+	}
+	res, err := h.Svc.CreateRefund(ctx(r), sc, k, id, app.CreateRefundRequest{
+		Amount:            b.Amount,
+		Reason:            b.Reason,
+		MerchantReference: b.MerchantReference,
+		ExpectedRevision:  b.ExpectedRevision,
+	})
+	if err != nil {
+		fail(w, rid, err)
+		return
+	}
+	respond(w, rid, res)
+}
+
+// GetRefund handles GET /v1/refunds/{refund_id}.
+func (h *Handler) GetRefund(w stdhttp.ResponseWriter, r *stdhttp.Request, id executionapi.RefundId) {
+	sc, rid, ok := h.scope(w, r)
+	if !ok {
+		return
+	}
+	if h.Svc == nil {
+		fail(w, rid, apierror.New(apierror.TemporarilyUnavailable, "Payment execution service is unavailable."))
+		return
+	}
+	v, err := h.Svc.GetRefund(ctx(r), sc, id)
+	if err != nil {
+		fail(w, rid, err)
+		return
+	}
+	write(w, rid, stdhttp.StatusOK, "", v)
+}
+
+type createMandateBody struct {
+	PaymentMethod     string      `json:"payment_method"`
+	CustomerReference string      `json:"customer_reference"`
+	Currency          string      `json:"currency"`
+	MaxAmount         money.Minor `json:"max_amount_minor"`
+	Interval          string      `json:"interval"`
+	Description       string      `json:"description"`
+	ConsentText       string      `json:"consent_text"`
+	ConsentedAt       *time.Time  `json:"consented_at"`
+}
+
+// CreateMandate handles POST /v1/mandates (TEST only).
+func (h *Handler) CreateMandate(w stdhttp.ResponseWriter, r *stdhttp.Request, _ executionapi.CreateMandateParams) {
+	sc, rid, ok := h.scope(w, r)
+	if !ok {
+		return
+	}
+	k, ok := key(w, r, rid)
+	if !ok {
+		return
+	}
+	if h.Svc == nil {
+		fail(w, rid, apierror.New(apierror.TemporarilyUnavailable, "Payment execution service is unavailable."))
+		return
+	}
+	var b createMandateBody
+	if !decode(w, r, rid, &b) {
+		return
+	}
+	var consentedAt time.Time
+	if b.ConsentedAt != nil {
+		consentedAt = *b.ConsentedAt
+	}
+	res, err := h.Svc.CreateMandate(ctx(r), sc, k, app.CreateMandateRequest{PaymentMethod: b.PaymentMethod,
+		CustomerReference: b.CustomerReference, Currency: b.Currency, MaxAmount: b.MaxAmount, Interval: b.Interval,
+		Description: b.Description, ConsentText: b.ConsentText, ConsentedAt: consentedAt})
+	if err != nil {
+		fail(w, rid, err)
+		return
+	}
+	respond(w, rid, res)
+}
+
+// GetMandate handles GET /v1/mandates/{mandate_id}.
+func (h *Handler) GetMandate(w stdhttp.ResponseWriter, r *stdhttp.Request, id executionapi.MandateId) {
+	sc, rid, ok := h.scope(w, r)
+	if !ok {
+		return
+	}
+	if h.Svc == nil {
+		fail(w, rid, apierror.New(apierror.TemporarilyUnavailable, "Payment execution service is unavailable."))
+		return
+	}
+	v, err := h.Svc.GetMandate(ctx(r), sc, id)
+	if err != nil {
+		fail(w, rid, err)
+		return
+	}
+	write(w, rid, stdhttp.StatusOK, "", v)
+}
+
+// RevokeMandate handles POST /v1/mandates/{mandate_id}/revoke. The request has no body.
+func (h *Handler) RevokeMandate(w stdhttp.ResponseWriter, r *stdhttp.Request, id executionapi.MandateId, _ executionapi.RevokeMandateParams) {
+	sc, rid, ok := h.scope(w, r)
+	if !ok {
+		return
+	}
+	k, ok := key(w, r, rid)
+	if !ok {
+		return
+	}
+	if h.Svc == nil {
+		fail(w, rid, apierror.New(apierror.TemporarilyUnavailable, "Payment execution service is unavailable."))
+		return
+	}
+	res, err := h.Svc.RevokeMandate(ctx(r), sc, k, id)
+	if err != nil {
+		fail(w, rid, err)
+		return
+	}
+	respond(w, rid, res)
 }

@@ -7,7 +7,7 @@ import { useSession } from '../hooks/useSession';
 import { signOut } from '../pages/MiscPages';
 import { api } from '../services/api';
 import type { Permission } from '../types/api';
-import { visibleNav } from './navConfig';
+import { isMerchantAccount, visibleNav } from './navConfig';
 import '../styles/sidebar.css';
 
 export function BrandMark() { return <img className="brand-mark" src="/brand/icon.svg" alt="" />; }
@@ -62,6 +62,7 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
     { label: 'Audit Trail', to: '/audits', icon: FileText, permission: 'area.audits' },
   ] },
   { label: 'Integrations', items: [
+    { label: 'Payment Integration', to: '/integrations', icon: Code2, permission: 'area.developers' },
     { label: 'API & Developer', to: '/developers', icon: Code2, permission: 'area.developers' },
     { label: 'Webhooks', to: '/developers?view=webhooks', icon: Webhook, permission: 'area.developers' },
     { label: 'TOKs', to: '/developers?view=toks', icon: KeyRound, permission: 'area.developers' },
@@ -74,7 +75,6 @@ export const RAIL_SECTIONS: { label: string; items: RailItem[] }[] = [
     { label: 'Entities & Accounts', to: '/merchants', icon: Building2, permission: 'area.merchants' },
     { label: 'Exceptional Access', to: '/exceptional', icon: KeyRound, permission: 'area.exceptional' },
     { label: 'Release Gates', to: '/release', icon: ListChecks, permission: 'area.qa_release' },
-    { label: 'Super Admin', to: '/platform', icon: Settings, permission: 'area.platform' },
     { label: 'Settings', to: '/settings', icon: Settings, permission: 'overview.view' },
   ] },
 ];
@@ -91,7 +91,11 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
   });
   const notifications = useApi(me ? (signal) => api.notifications(signal) : null, 'rail-notifications', { refreshMs: 60000 });
   if (!me) return null;
-  const sections = RAIL_SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => can(item.permission)) })).filter((section) => section.items.length);
+  const showAllForMerchant = isMerchantAccount(me);
+  const sections = RAIL_SECTIONS.map((section) => ({
+    ...section,
+    items: showAllForMerchant ? section.items : section.items.filter((item) => can(item.permission)),
+  })).filter((section) => section.items.length);
   const current = new URLSearchParams(search);
   const selected = (to: string) => {
     const target = new URL(to, 'http://console.local');

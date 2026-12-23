@@ -27,6 +27,9 @@ type CreateRequest struct {
 	PaymentMethodToken string
 	MerchantReference  *string
 	ExpiresAt          *time.Time
+	// MandateID makes this a merchant-initiated intent under an active
+	// mandate (TEST only): token, currency and amount must fit the mandate.
+	MandateID *string
 }
 
 // ConfirmRequest is the body of POST .../confirm.
@@ -57,7 +60,8 @@ const (
 type command struct {
 	name     string // operation kind, e.g. payment_intent.confirm
 	route    string
-	intentID string // path parameter, "" for create
+	intentID string            // path parameter, "" for create
+	params   map[string]string // path parameters when the resource is not an intent
 	body     map[string]any
 	run      func(ctx context.Context, tx pgx.Tx, q *store.Queries) (Result, string, error)
 }
@@ -65,6 +69,9 @@ type command struct {
 // execute runs cmd under the idempotency protocol (04-08 §8.1, 04-02 §7).
 func (s *Service) execute(ctx context.Context, sc Scope, key idempotency.Key, cmd command) (Result, error) {
 	params := map[string]string{}
+	for k, v := range cmd.params {
+		params[k] = v
+	}
 	if cmd.intentID != "" {
 		params["payment_intent_id"] = cmd.intentID
 	}
@@ -116,6 +123,9 @@ func (s *Service) execute(ctx context.Context, sc Scope, key idempotency.Key, cm
 		s.logRefusal(ctx, sc, cmd.name, cmd.intentID, p)
 		return Result{}, p
 	}
+	if s.Dispatch != nil && !res.Replayed && res.dispatchEvent != nil {
+		s.Dispatch(context.WithoutCancel(ctx), sc.tenant(), sc.MerchantID, sc.CorrelationID, *res.dispatchEvent)
+	}
 	return res, nil
 }
 
@@ -145,6 +155,24 @@ func (s *Service) replay(ctx context.Context, q *store.Queries, sc Scope, r idem
 			return res, err
 		}
 		res.Intent = &v
+	case strings.HasPrefix(r.ResourceID, string(ids.Refund)):
+		rf, err := q.GetRefundByPublicID(ctx, store.GetRefundByPublicIDParams{PublicID: r.ResourceID, MerchantID: sc.MerchantID, Environment: sc.Environment})
+		if err != nil {
+			return res, err
+		}
+		in, err := q.LockIntentByID(ctx, rf.IntentID)
+		if err != nil {
+			return res, err
+		}
+		v := refundView(rf, in.PublicID)
+		res.Refund = &v
+	case strings.HasPrefix(r.ResourceID, string(ids.Mandate)):
+		m, err := q.GetMandateByPublicID(ctx, store.GetMandateByPublicIDParams{PublicID: r.ResourceID, MerchantID: sc.MerchantID, Environment: sc.Environment})
+		if err != nil {
+			return res, err
+		}
+		v := mandateView(m, false)
+		res.Mandate = &v
 	default:
 		return res, fmt.Errorf("stored idempotency result has no resource")
 	}
@@ -215,6 +243,25 @@ func (s *Service) verifyToken(ctx context.Context, sc Scope, token string) error
 	return nil
 }
 
+func (s *Service) consumeToken(ctx context.Context, sc Scope, token, intentID string) error {
+	if s.Vault == nil {
+		return apierror.New(apierror.TemporarilyUnavailable, "The payment method vault is unavailable. No payment was changed.")
+	}
+	var err error
+	if c, ok := s.Vault.(TokenConsumer); ok {
+		err = c.Consume(ctx, sc, token, intentID)
+	} else {
+		err = s.Vault.Verify(ctx, sc, token)
+	}
+	if err != nil {
+		if errors.Is(err, ErrTokenRejected) {
+			return problem(ErrTokenRejected)
+		}
+		return apierror.New(apierror.TemporarilyUnavailable, "The payment method vault is unavailable. No payment was changed.")
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 
 // CreateIntent is POST /v1/payment_intents (04-02 §6.1, 06-01 §6).
@@ -235,6 +282,16 @@ func (s *Service) CreateIntent(ctx context.Context, sc Scope, key idempotency.Ke
 		if reason := checkReference(*req.MerchantReference); reason != "" {
 			fields = append(fields, apierror.FieldError{Field: "merchant_reference", Reason: reason})
 		}
+	}
+	if req.MandateID != nil {
+		if _, err := ids.Parse(ids.Mandate, *req.MandateID); err != nil {
+			fields = append(fields, apierror.FieldError{Field: "mandate_id", Reason: "must be a mandate id (mdt_...)"})
+		}
+	}
+	if req.MandateID != nil && sc.Environment != "TEST" {
+		p := errLiveMandate()
+		s.logRefusal(ctx, sc, string(ActionCreate), "", p)
+		return Result{}, p
 	}
 	now := s.now()
 	var expires time.Time
@@ -269,15 +326,27 @@ func (s *Service) CreateIntent(ctx context.Context, sc Scope, key idempotency.Ke
 	if req.ExpiresAt != nil {
 		body["expires_at"] = expires.Format(time.RFC3339Nano)
 	}
+	// Only present when set, so customer-present fingerprints are unchanged.
+	if req.MandateID != nil {
+		body["mandate_id"] = *req.MandateID
+	}
 	return s.execute(ctx, sc, key, command{name: string(ActionCreate), route: routeCreate, body: body,
 		run: func(ctx context.Context, tx pgx.Tx, q *store.Queries) (Result, string, error) {
+			var mandateRef *string
+			if req.MandateID != nil {
+				id, err := checkMandate(ctx, q, sc, *req.MandateID, req.PaymentMethodToken, req.Currency, int64(req.Amount))
+				if err != nil {
+					return Result{}, "", err
+				}
+				mandateRef = &id
+			}
 			row := store.PaymentPaymentIntent{
 				IntentID: s.IDs.NewInternal(), PublicID: s.IDs.NewPublic(ids.PaymentIntent), Environment: sc.Environment,
 				TenantID: sc.TenantID, MerchantID: sc.MerchantID, CellID: sc.CellID, LegalEntityID: sc.LegalEntityID,
 				MerchantReference: req.MerchantReference, AmountRequestedMinor: int64(req.Amount), Currency: req.Currency,
 				CurrencySpecVersion: money.SpecVersion, CaptureMethod: string(method), PaymentMethodTokenRef: &req.PaymentMethodToken,
 				IntentStatus: string(d.Next.Status), AggregateVersion: d.Next.Version, PolicyVersion: pol.PolicyVersion,
-				CreatedAtUtc: now, UpdatedAtUtc: now,
+				CreatedAtUtc: now, UpdatedAtUtc: now, MandateID: mandateRef,
 			}
 			if req.ExpiresAt != nil {
 				row.ExpiresAtUtc = &expires
@@ -287,7 +356,7 @@ func (s *Service) CreateIntent(ctx context.Context, sc Scope, key idempotency.Ke
 				LegalEntityID: row.LegalEntityID, MerchantReference: row.MerchantReference, AmountRequestedMinor: row.AmountRequestedMinor,
 				Currency: row.Currency, CurrencySpecVersion: row.CurrencySpecVersion, CaptureMethod: row.CaptureMethod,
 				PaymentMethodTokenRef: row.PaymentMethodTokenRef, IntentStatus: row.IntentStatus, AggregateVersion: row.AggregateVersion,
-				PolicyVersion: row.PolicyVersion, ExpiresAtUtc: row.ExpiresAtUtc, CreatedAtUtc: now}); err != nil {
+				PolicyVersion: row.PolicyVersion, ExpiresAtUtc: row.ExpiresAtUtc, CreatedAtUtc: now, MandateID: row.MandateID}); err != nil {
 				return Result{}, "", fmt.Errorf("insert intent: %w", err)
 			}
 			// Audit both steps (CREATE, ATTACH_TOKEN) and emit intent.created,
@@ -325,8 +394,23 @@ func (s *Service) ConfirmIntent(ctx context.Context, sc Scope, key idempotency.K
 		s.logRefusal(ctx, sc, string(ActionConfirm), intentID, p)
 		return Result{}, p
 	}
+	// A merchant-initiated intent keeps the payment method its mandate names
+	// (token provenance); a different method needs a new consent.
+	if snap.MandateID != nil && req.PaymentMethodToken != nil &&
+		(snap.PaymentMethodTokenRef == nil || *req.PaymentMethodToken != *snap.PaymentMethodTokenRef) {
+		p := apierror.Validation("The confirmation is not valid.", apierror.FieldError{Field: "payment_method_token",
+			Reason: "a mandate-backed payment must use the mandate's payment_method"})
+		s.logRefusal(ctx, sc, string(ActionConfirm), intentID, p)
+		return Result{}, p
+	}
+	tokToUse := ""
 	if req.PaymentMethodToken != nil {
-		if err := s.verifyToken(ctx, sc, *req.PaymentMethodToken); err != nil {
+		tokToUse = *req.PaymentMethodToken
+	} else if snap.PaymentMethodTokenRef != nil {
+		tokToUse = *snap.PaymentMethodTokenRef
+	}
+	if tokToUse != "" {
+		if err := s.consumeToken(ctx, sc, tokToUse, intentID); err != nil {
 			s.logRefusal(ctx, sc, string(ActionConfirm), intentID, problem(err))
 			return Result{}, err
 		}
@@ -347,6 +431,17 @@ func (s *Service) ConfirmIntent(ctx context.Context, sc Scope, key idempotency.K
 			if err != nil {
 				return Result{}, "", err
 			}
+			// A merchant-initiated intent may be confirmed only while its mandate is still active. The share
+			// lock serializes with a concurrent revoke (which takes FOR UPDATE on the mandate).
+			if l.row.MandateID != nil {
+				st, err := q.ShareLockMandateStatusByID(ctx, *l.row.MandateID)
+				if err != nil {
+					return Result{}, "", err
+				}
+				if domain.MandateStatus(st) != domain.MandateActive {
+					return Result{}, "", apierror.New(apierror.OperationStateConflict, "The mandate is revoked. The payment was not confirmed.")
+				}
+			}
 			d, err := domain.Confirm(l.domain(), req.ExpectedRevision, req.PaymentMethodToken != nil, s.now())
 			if err != nil {
 				return Result{}, "", err
@@ -357,7 +452,7 @@ func (s *Service) ConfirmIntent(ctx context.Context, sc Scope, key idempotency.K
 				return Result{}, "", err
 			}
 			v := operationView(*a.newOp, a.intent.PublicID)
-			return Result{Status: http.StatusAccepted, Op: &v}, a.newOp.PublicID, nil
+			return Result{Status: http.StatusAccepted, Op: &v, dispatchEvent: a.dispatchEvent}, a.newOp.PublicID, nil
 		}})
 }
 
@@ -394,7 +489,7 @@ func (s *Service) CaptureIntent(ctx context.Context, sc Scope, key idempotency.K
 				return Result{}, "", err
 			}
 			v := operationView(*a.newOp, a.intent.PublicID)
-			return Result{Status: http.StatusAccepted, Op: &v}, a.newOp.PublicID, nil
+			return Result{Status: http.StatusAccepted, Op: &v, dispatchEvent: a.dispatchEvent}, a.newOp.PublicID, nil
 		}})
 }
 
@@ -418,7 +513,7 @@ func (s *Service) CancelIntent(ctx context.Context, sc Scope, key idempotency.Ke
 			}
 			if a.newOp != nil { // void sent to the provider
 				v := operationView(*a.newOp, a.intent.PublicID)
-				return Result{Status: http.StatusAccepted, Op: &v}, a.newOp.PublicID, nil
+				return Result{Status: http.StatusAccepted, Op: &v, dispatchEvent: a.dispatchEvent}, a.newOp.PublicID, nil
 			}
 			v, err := s.view(ctx, q, a.intent)
 			if err != nil {
@@ -561,7 +656,15 @@ func (s *Service) view(ctx context.Context, q *store.Queries, in store.PaymentPa
 		}
 		latest = &op
 	}
-	return intentView(in, latest), nil
+	v := intentView(in, latest)
+	if in.MandateID != nil {
+		pub, err := q.GetMandatePublicID(ctx, *in.MandateID)
+		if err != nil {
+			return IntentView{}, err
+		}
+		v.MandateID = &pub
+	}
+	return v, nil
 }
 
 // checkReference enforces the merchant_reference policy: bounded, printable,

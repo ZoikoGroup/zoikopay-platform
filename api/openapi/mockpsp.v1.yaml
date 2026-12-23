@@ -1,10 +1,12 @@
-# Placeholder contract (M0 skeleton). Operations are added in M2 under
-# ADR 0001: snake_case paths, amount_minor as a decimal string, RFC 9457 errors.
+# Sandbox-only simulated payment processor contract (Phase 0 / ADR 0009 §2.6).
+# Used strictly in TEST / local sandbox environments; never connects to live payment networks.
 openapi: 3.1.0
 info:
   title: ZoikoPay mock PSP
-  version: 0.0.0
-  description: Simulated payment service provider used in local and CI testing only.
+  version: 0.1.0
+  description: >-
+    Deterministic simulated acquiring / PSP adapter used in local and CI testing only.
+    Live monetary movement is permanently disabled on this contract.
   contact:
     name: ZoikoPay Engineering
   license:
@@ -13,6 +15,144 @@ info:
 servers:
   - url: http://localhost:8090
 tags:
-  - name: health
-    description: Placeholder tag until M2 adds operations.
-paths: {}
+  - name: mock_charges
+    description: Simulated authorization and capture instructions (sandbox only).
+  - name: mock_refunds
+    description: Simulated refund instructions (sandbox only).
+  - name: mock_operations
+    description: Inquiry by original provider_instruction_key.
+paths:
+  /v1/mock_charges:
+    post:
+      operationId: createMockCharge
+      tags: [mock_charges]
+      summary: Simulate charge authorization or capture
+      description: Executes a deterministic local sandbox charge simulation keyed by Idempotency-Key.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MockChargeRequest'}
+      responses:
+        '200':
+          description: Simulated charge result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MockOperationResult'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/mock_refunds:
+    post:
+      operationId: createMockRefund
+      tags: [mock_refunds]
+      summary: Simulate refund execution against a mock charge
+      description: Executes a deterministic local sandbox refund simulation against a prior mock charge instruction.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MockRefundRequest'}
+      responses:
+        '200':
+          description: Simulated refund result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MockOperationResult'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /v1/mock_operations/{provider_instruction_key}:
+    get:
+      operationId: getMockOperation
+      tags: [mock_operations]
+      summary: Query simulated operation status by provider_instruction_key
+      description: Retrieves the recorded deterministic sandbox operation outcome for idempotent inquiry recovery.
+      parameters:
+        - name: provider_instruction_key
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Recorded mock operation state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MockOperationResult'}
+        '404': {$ref: '#/components/responses/Problem'}
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Quoted UUID (RFC 9651 string item).
+      schema: {type: string, pattern: '^"[0-9a-fA-F-]{36}"$'}
+  responses:
+    Problem:
+      description: RFC 9457 problem details (04-01 §8).
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Currency:
+      type: string
+      enum: [EUR, GBP, INR, USD]
+    AmountMinor:
+      type: string
+      pattern: '^[1-9][0-9]{0,14}$'
+    SimulationScenario:
+      type: string
+      enum: [succeeded, authorized, challenge_required, declined_retryable, declined_final, pending, unknown]
+    MockChargeRequest:
+      type: object
+      additionalProperties: false
+      required: [provider_instruction_key, amount_minor, currency, capture_mode, token_ref]
+      properties:
+        provider_instruction_key: {type: string, format: uuid}
+        amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        capture_mode: {type: string, enum: [automatic, manual]}
+        token_ref: {type: string, minLength: 1, maxLength: 256}
+        scenario: {$ref: '#/components/schemas/SimulationScenario'}
+    MockRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [provider_instruction_key, target_provider_reference, amount_minor, currency]
+      properties:
+        provider_instruction_key: {type: string, format: uuid}
+        target_provider_reference: {type: string, minLength: 1}
+        amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        scenario: {$ref: '#/components/schemas/SimulationScenario'}
+    MockOperationResult:
+      type: object
+      additionalProperties: false
+      required: [provider_instruction_key, provider_reference, status, amount_minor, currency, sandbox_only, simulated]
+      properties:
+        provider_instruction_key: {type: string, format: uuid}
+        provider_reference: {type: string}
+        status: {$ref: '#/components/schemas/SimulationScenario'}
+        amount_minor: {$ref: '#/components/schemas/AmountMinor'}
+        currency: {$ref: '#/components/schemas/Currency'}
+        retry_eligible: {type: boolean}
+        action_ref: {type: string}
+        sandbox_only: {type: boolean}
+        simulated: {type: boolean}
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        code: {type: string}
+        request_id: {type: string}
+        trace_id: {type: string}

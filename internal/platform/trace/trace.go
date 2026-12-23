@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/zoiko/zoikopay/internal/platform/telemetry"
 )
 
 // Header carries the trace ID on every response.
@@ -53,15 +55,17 @@ func Middleware(log *slog.Logger, next http.Handler) http.Handler {
 
 		level := slog.LevelInfo
 		switch r.URL.Path {
-		case "/livez", "/readyz", "/healthz":
+		case "/livez", "/readyz", "/healthz", "/metrics":
 			level = slog.LevelDebug // probes run every few seconds
 		}
+		dur := time.Since(start)
+		telemetry.Default().RecordHTTPRequest(r.Method, r.URL.Path, sw.status, dur)
 		log.LogAttrs(ctx, level, "http request",
 			slog.String("trace_id", id),
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.Int("status", sw.status),
-			slog.Duration("duration", time.Since(start)),
+			slog.Duration("duration", dur),
 		)
 	})
 }

@@ -9,22 +9,22 @@ it('renders country and state selectors, postal before state, and hides US SSN f
  render(<Fixture/>);expect(screen.getByLabelText('Home address country')).toHaveValue('IN');
  expect(screen.getByLabelText('State / Province').tagName).toBe('SELECT');
  expect(screen.getByLabelText('ZIP / Postal code').compareDocumentPosition(screen.getByLabelText('State / Province'))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- expect(screen.queryByLabelText('Last 4 digits of Social Security number')).toBeNull();
+ expect(screen.queryByLabelText('Last 4 digits of Social Security number or ITIN')).toBeNull();
  fireEvent.change(screen.getByLabelText('State / Province'),{target:{value:'Andhra Pradesh'}});
  expect(screen.getByTestId('saved')).toHaveTextContent('Andhra Pradesh');
 });
 it('offers masked SSN only for US account and US resident and switches to government ID',()=>{
- render(<Fixture country="US"/>);const ssn=screen.getByLabelText('Last 4 digits of Social Security number');expect(ssn).toHaveAttribute('type','password');
+ render(<Fixture country="US"/>);const ssn=screen.getByLabelText('Last 4 digits of Social Security number or ITIN');expect(ssn).toHaveAttribute('type','password');
  fireEvent.change(ssn,{target:{value:'1234'}});expect(screen.getByTestId('saved')).toHaveTextContent('"ssnLast4":"1234"');
  fireEvent.click(screen.getByRole('button',{name:'Provide a government-issued ID number instead'}));
- expect(screen.queryByLabelText('Last 4 digits of Social Security number')).toBeNull();
+ expect(screen.queryByLabelText('Last 4 digits of Social Security number or ITIN')).toBeNull();
  expect(screen.getByLabelText('Government-issued ID number')).toHaveAttribute('type','password');
  expect(screen.getByTestId('saved')).not.toHaveTextContent('1234');
 });
 it('clears obsolete SSN when residence changes without changing the business country',()=>{
  render(<Fixture country="US" initial={{...newPerson(),residenceCountry:'US',identityMethod:'SSN_LAST4',ssnLast4:'1234'}}/>);
  fireEvent.change(screen.getByLabelText('Home address country'),{target:{value:'IN'}});
- expect(screen.queryByLabelText('Last 4 digits of Social Security number')).toBeNull();
+ expect(screen.queryByLabelText('Last 4 digits of Social Security number or ITIN')).toBeNull();
  expect(screen.getByTestId('saved')).not.toHaveTextContent('1234');
 });
 it('normalizes phone input and records ownership declaration without inventing an exact ownership percentage',()=>{

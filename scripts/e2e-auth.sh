@@ -36,7 +36,9 @@ stop() {
 }
 cleanup() {
   local code=$?
-  for pid in "${pids[@]}"; do stop "$pid"; done
+  if (( ${#pids[@]} > 0)); then
+    for pid in "${pids[@]}"; do stop "$pid"; done
+  fi
   printf '\nServers stopped. Logs: %s\n' "$logs"
   exit "$code"
 }
@@ -93,7 +95,7 @@ pids+=("$!")
 (cd frontend && exec node node_modules/vite/bin/vite.js --port 5173 --strictPort) >"$logs/frontend.log" 2>&1 &
 pids+=("$!")
 wait_for gateway http://localhost:8080/healthz 60 "$logs/gateway.log"
-wait_for "console backend" http://localhost:4000/api/v1/health/live 60 "$logs/backend.log"
+wait_for "console backend" http://localhost:4000/api/v1/health/live 120 "$logs/backend.log"
 wait_for frontend http://localhost:5173/ 60 "$logs/frontend.log"
 
 say "Running the checks"

@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => {
     "/auth": { target: backend, changeOrigin: false },
     // TEST API and the hosted payment page's calls (backend/src/routes/publicApi.ts).
     "/v1": { target: backend, changeOrigin: false },
+    // Apple Pay domain verification file, served by the backend on the checkout origin.
+    "/.well-known/apple-developer-merchantid-domain-association": { target: backend, changeOrigin: false },
   };
   const securityHeaders = {
     "Content-Security-Policy":

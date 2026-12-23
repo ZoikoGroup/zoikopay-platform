@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:zoikopay:schema:com.zoiko.pay.provider.outcome.observed.v1",
+  "title": "com.zoiko.pay.provider.outcome.observed.v1",
+  "description": "Normalized provider observation produced by BC-04 and consumed by BC-03 reducer (06-01 PI-INV-21; matches internal/payment/events.OutcomeObserved).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "observation_id",
+    "operation_id",
+    "outcome",
+    "source_channel",
+    "provider_account_id",
+    "observed_at",
+    "evidence_digest",
+    "environment"
+  ],
+  "properties": {
+    "observation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^op_[0-9a-f]{32}$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "PROVIDER_CHALLENGE",
+        "CUSTOMER_ACTION_COMPLETE",
+        "CUSTOMER_ACTION_EXPIRED",
+        "PROVIDER_AUTHORIZED",
+        "PROVIDER_EXECUTION_SUCCESS",
+        "PROVIDER_DECLINED_RETRYABLE",
+        "PROVIDER_DECLINED_FINAL",
+        "PROVIDER_PENDING",
+        "PROVIDER_OUTCOME_UNKNOWN",
+        "PROVIDER_NO_EFFECT_PROVEN",
+        "CAPTURE_CONFIRMED_FINAL",
+        "CAPTURE_FAILED_NO_EFFECT",
+        "CAPTURE_UNKNOWN",
+        "VOID_CONFIRMED",
+        "AUTH_EXPIRED_UNCAPTURED"
+      ]
+    },
+    "source_channel": {
+      "type": "string",
+      "enum": [
+        "SYNC_RESPONSE",
+        "WEBHOOK",
+        "INQUIRY",
+        "DISPATCH"
+      ]
+    },
+    "provider_account_id": {
+      "type": "string"
+    },
+    "provider_reference": {
+      "type": "string"
+    },
+    "amount_minor": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)$"
+    },
+    "currency": {
+      "type": "string",
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ]
+    },
+    "retry_eligible": {
+      "type": "boolean"
+    },
+    "action_ref": {
+      "type": "string"
+    },
+    "action_expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "TEST",
+        "LIVE"
+      ]
+    }
+  }
+}

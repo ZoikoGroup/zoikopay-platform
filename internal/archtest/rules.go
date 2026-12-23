@@ -15,7 +15,7 @@ const internalPrefix = ModulePath + "/internal/"
 // businessModules are the nine bounded contexts (BC-01..BC-09).
 var businessModules = map[string]bool{
 	"merchant": true, "eligibility": true, "payment": true, "connector": true,
-	"ledger": true, "recon": true, "billing": true, "governance": true, "notify": true,
+	"vault": true, "ledger": true, "recon": true, "billing": true, "governance": true, "notify": true,
 }
 
 // forbiddenInDomain are imports that would give a domain/ package I/O.

@@ -12,7 +12,26 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for CreateMandateRequestInterval.
+const (
+	CreateMandateRequestIntervalMonth CreateMandateRequestInterval = "month"
+	CreateMandateRequestIntervalYear  CreateMandateRequestInterval = "year"
+)
+
+// Valid indicates whether the value is a known member of the CreateMandateRequestInterval enum.
+func (e CreateMandateRequestInterval) Valid() bool {
+	switch e {
+	case CreateMandateRequestIntervalMonth:
+		return true
+	case CreateMandateRequestIntervalYear:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for CreatePaymentIntentRequestCaptureMethod.
 const (
@@ -32,10 +51,38 @@ func (e CreatePaymentIntentRequestCaptureMethod) Valid() bool {
 	}
 }
 
+// Defines values for CreateRefundRequestReason.
+const (
+	CreateRefundRequestReasonDuplicate                 CreateRefundRequestReason = "duplicate"
+	CreateRefundRequestReasonExpiredUncapturedReversal CreateRefundRequestReason = "expired_uncaptured_reversal"
+	CreateRefundRequestReasonFraudulent                CreateRefundRequestReason = "fraudulent"
+	CreateRefundRequestReasonOther                     CreateRefundRequestReason = "other"
+	CreateRefundRequestReasonRequestedByCustomer       CreateRefundRequestReason = "requested_by_customer"
+)
+
+// Valid indicates whether the value is a known member of the CreateRefundRequestReason enum.
+func (e CreateRefundRequestReason) Valid() bool {
+	switch e {
+	case CreateRefundRequestReasonDuplicate:
+		return true
+	case CreateRefundRequestReasonExpiredUncapturedReversal:
+		return true
+	case CreateRefundRequestReasonFraudulent:
+		return true
+	case CreateRefundRequestReasonOther:
+		return true
+	case CreateRefundRequestReasonRequestedByCustomer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Currency.
 const (
 	EUR Currency = "EUR"
 	GBP Currency = "GBP"
+	INR Currency = "INR"
 	USD Currency = "USD"
 )
 
@@ -46,7 +93,75 @@ func (e Currency) Valid() bool {
 		return true
 	case GBP:
 		return true
+	case INR:
+		return true
 	case USD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MandateInterval.
+const (
+	MandateIntervalMonth MandateInterval = "month"
+	MandateIntervalYear  MandateInterval = "year"
+)
+
+// Valid indicates whether the value is a known member of the MandateInterval enum.
+func (e MandateInterval) Valid() bool {
+	switch e {
+	case MandateIntervalMonth:
+		return true
+	case MandateIntervalYear:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MandateLivemode.
+const (
+	False MandateLivemode = false
+)
+
+// Valid indicates whether the value is a known member of the MandateLivemode enum.
+func (e MandateLivemode) Valid() bool {
+	switch e {
+	case False:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MandateObject.
+const (
+	MandateObjectMandate MandateObject = "mandate"
+)
+
+// Valid indicates whether the value is a known member of the MandateObject enum.
+func (e MandateObject) Valid() bool {
+	switch e {
+	case MandateObjectMandate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MandateStatus.
+const (
+	Active  MandateStatus = "active"
+	Revoked MandateStatus = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the MandateStatus enum.
+func (e MandateStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Revoked:
 		return true
 	default:
 		return false
@@ -55,19 +170,22 @@ func (e Currency) Valid() bool {
 
 // Defines values for OperationKind.
 const (
-	Capture OperationKind = "capture"
-	Confirm OperationKind = "confirm"
-	Void    OperationKind = "void"
+	OperationKindCapture OperationKind = "capture"
+	OperationKindConfirm OperationKind = "confirm"
+	OperationKindRefund  OperationKind = "refund"
+	OperationKindVoid    OperationKind = "void"
 )
 
 // Valid indicates whether the value is a known member of the OperationKind enum.
 func (e OperationKind) Valid() bool {
 	switch e {
-	case Capture:
+	case OperationKindCapture:
 		return true
-	case Confirm:
+	case OperationKindConfirm:
 		return true
-	case Void:
+	case OperationKindRefund:
+		return true
+	case OperationKindVoid:
 		return true
 	default:
 		return false
@@ -134,6 +252,24 @@ func (e PaymentIntentCaptureMethod) Valid() bool {
 	}
 }
 
+// Defines values for PaymentIntentInitiator.
+const (
+	Customer PaymentIntentInitiator = "customer"
+	Merchant PaymentIntentInitiator = "merchant"
+)
+
+// Valid indicates whether the value is a known member of the PaymentIntentInitiator enum.
+func (e PaymentIntentInitiator) Valid() bool {
+	switch e {
+	case Customer:
+		return true
+	case Merchant:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PaymentIntentNextActionType.
 const (
 	CustomerAction PaymentIntentNextActionType = "customer_action"
@@ -193,40 +329,109 @@ func (e PaymentIntentOperationResolution) Valid() bool {
 
 // Defines values for PaymentIntentStatus.
 const (
-	Canceled               PaymentIntentStatus = "canceled"
-	Expired                PaymentIntentStatus = "expired"
-	Failed                 PaymentIntentStatus = "failed"
-	PartiallyCaptured      PaymentIntentStatus = "partially_captured"
-	Processing             PaymentIntentStatus = "processing"
-	RequiresCapture        PaymentIntentStatus = "requires_capture"
-	RequiresConfirmation   PaymentIntentStatus = "requires_confirmation"
-	RequiresCustomerAction PaymentIntentStatus = "requires_customer_action"
-	RequiresPaymentMethod  PaymentIntentStatus = "requires_payment_method"
-	Succeeded              PaymentIntentStatus = "succeeded"
+	PaymentIntentStatusCanceled               PaymentIntentStatus = "canceled"
+	PaymentIntentStatusExpired                PaymentIntentStatus = "expired"
+	PaymentIntentStatusFailed                 PaymentIntentStatus = "failed"
+	PaymentIntentStatusPartiallyCaptured      PaymentIntentStatus = "partially_captured"
+	PaymentIntentStatusProcessing             PaymentIntentStatus = "processing"
+	PaymentIntentStatusRequiresCapture        PaymentIntentStatus = "requires_capture"
+	PaymentIntentStatusRequiresConfirmation   PaymentIntentStatus = "requires_confirmation"
+	PaymentIntentStatusRequiresCustomerAction PaymentIntentStatus = "requires_customer_action"
+	PaymentIntentStatusRequiresPaymentMethod  PaymentIntentStatus = "requires_payment_method"
+	PaymentIntentStatusSucceeded              PaymentIntentStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the PaymentIntentStatus enum.
 func (e PaymentIntentStatus) Valid() bool {
 	switch e {
-	case Canceled:
+	case PaymentIntentStatusCanceled:
 		return true
-	case Expired:
+	case PaymentIntentStatusExpired:
 		return true
-	case Failed:
+	case PaymentIntentStatusFailed:
 		return true
-	case PartiallyCaptured:
+	case PaymentIntentStatusPartiallyCaptured:
 		return true
-	case Processing:
+	case PaymentIntentStatusProcessing:
 		return true
-	case RequiresCapture:
+	case PaymentIntentStatusRequiresCapture:
 		return true
-	case RequiresConfirmation:
+	case PaymentIntentStatusRequiresConfirmation:
 		return true
-	case RequiresCustomerAction:
+	case PaymentIntentStatusRequiresCustomerAction:
 		return true
-	case RequiresPaymentMethod:
+	case PaymentIntentStatusRequiresPaymentMethod:
 		return true
-	case Succeeded:
+	case PaymentIntentStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundObject.
+const (
+	RefundObjectRefund RefundObject = "refund"
+)
+
+// Valid indicates whether the value is a known member of the RefundObject enum.
+func (e RefundObject) Valid() bool {
+	switch e {
+	case RefundObjectRefund:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundReason.
+const (
+	RefundReasonDuplicate                 RefundReason = "duplicate"
+	RefundReasonExpiredUncapturedReversal RefundReason = "expired_uncaptured_reversal"
+	RefundReasonFraudulent                RefundReason = "fraudulent"
+	RefundReasonOther                     RefundReason = "other"
+	RefundReasonRequestedByCustomer       RefundReason = "requested_by_customer"
+)
+
+// Valid indicates whether the value is a known member of the RefundReason enum.
+func (e RefundReason) Valid() bool {
+	switch e {
+	case RefundReasonDuplicate:
+		return true
+	case RefundReasonExpiredUncapturedReversal:
+		return true
+	case RefundReasonFraudulent:
+		return true
+	case RefundReasonOther:
+		return true
+	case RefundReasonRequestedByCustomer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RefundStatus.
+const (
+	RefundStatusFailed     RefundStatus = "failed"
+	RefundStatusProcessing RefundStatus = "processing"
+	RefundStatusRequested  RefundStatus = "requested"
+	RefundStatusSucceeded  RefundStatus = "succeeded"
+	RefundStatusUnknown    RefundStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the RefundStatus enum.
+func (e RefundStatus) Valid() bool {
+	switch e {
+	case RefundStatusFailed:
+		return true
+	case RefundStatusProcessing:
+		return true
+	case RefundStatusRequested:
+		return true
+	case RefundStatusSucceeded:
+		return true
+	case RefundStatusUnknown:
 		return true
 	default:
 		return false
@@ -256,14 +461,39 @@ type ConfirmRequest struct {
 	PaymentMethodToken *string `json:"payment_method_token,omitempty"`
 }
 
+// CreateMandateRequest defines model for CreateMandateRequest.
+type CreateMandateRequest struct {
+	// ConsentText The exact terms the customer accepted; stored with its SHA-256.
+	ConsentText string `json:"consent_text"`
+
+	// ConsentedAt When the customer consented (RFC 3339); not in the future.
+	ConsentedAt       time.Time                    `json:"consented_at"`
+	Currency          Currency                     `json:"currency"`
+	CustomerReference string                       `json:"customer_reference"`
+	Description       string                       `json:"description"`
+	Interval          CreateMandateRequestInterval `json:"interval"`
+
+	// MaxAmountMinor Integer minor units as a decimal string (ADR 0001 §3); at most 15 digits per transaction (Q26).
+	MaxAmountMinor AmountMinor `json:"max_amount_minor"`
+
+	// PaymentMethod Saved, active, reusable vault payment method of this merchant. Never card data.
+	PaymentMethod string `json:"payment_method"`
+}
+
+// CreateMandateRequestInterval defines model for CreateMandateRequest.Interval.
+type CreateMandateRequestInterval string
+
 // CreatePaymentIntentRequest defines model for CreatePaymentIntentRequest.
 type CreatePaymentIntentRequest struct {
 	// AmountMinor Integer minor units as a decimal string (ADR 0001 §3); at most 15 digits per transaction (Q26).
-	AmountMinor       AmountMinor                             `json:"amount_minor"`
-	CaptureMethod     CreatePaymentIntentRequestCaptureMethod `json:"capture_method"`
-	Currency          Currency                                `json:"currency"`
-	ExpiresAt         *time.Time                              `json:"expires_at,omitempty"`
-	MerchantReference *string                                 `json:"merchant_reference,omitempty"`
+	AmountMinor   AmountMinor                             `json:"amount_minor"`
+	CaptureMethod CreatePaymentIntentRequestCaptureMethod `json:"capture_method"`
+	Currency      Currency                                `json:"currency"`
+	ExpiresAt     *time.Time                              `json:"expires_at,omitempty"`
+
+	// MandateId Merchant-initiated charge under an active mandate (TEST only). payment_method_token must equal the mandate's payment_method, currency must equal its currency, and amount_minor must not exceed its max_amount_minor.
+	MandateId         *string `json:"mandate_id,omitempty"`
+	MerchantReference *string `json:"merchant_reference,omitempty"`
 
 	// PaymentMethodToken Vault token reference; never card data.
 	PaymentMethodToken string `json:"payment_method_token"`
@@ -272,8 +502,53 @@ type CreatePaymentIntentRequest struct {
 // CreatePaymentIntentRequestCaptureMethod defines model for CreatePaymentIntentRequest.CaptureMethod.
 type CreatePaymentIntentRequestCaptureMethod string
 
+// CreateRefundRequest defines model for CreateRefundRequest.
+type CreateRefundRequest struct {
+	// AmountMinor Integer minor units as a decimal string (ADR 0001 §3); at most 15 digits per transaction (Q26).
+	AmountMinor       AmountMinor               `json:"amount_minor"`
+	ExpectedRevision  *int                      `json:"expected_revision,omitempty"`
+	MerchantReference *string                   `json:"merchant_reference,omitempty"`
+	Reason            CreateRefundRequestReason `json:"reason"`
+}
+
+// CreateRefundRequestReason defines model for CreateRefundRequest.Reason.
+type CreateRefundRequestReason string
+
 // Currency defines model for Currency.
 type Currency string
+
+// Mandate defines model for Mandate.
+type Mandate struct {
+	// ConsentText Returned by GET /v1/mandates/{mandate_id} only.
+	ConsentText       *string         `json:"consent_text,omitempty"`
+	ConsentedAt       time.Time       `json:"consented_at"`
+	CreatedAt         time.Time       `json:"created_at"`
+	Currency          Currency        `json:"currency"`
+	CustomerReference string          `json:"customer_reference"`
+	Description       string          `json:"description"`
+	Id                string          `json:"id"`
+	Interval          MandateInterval `json:"interval"`
+	Livemode          MandateLivemode `json:"livemode"`
+
+	// MaxAmountMinor Integer minor units as a decimal string (ADR 0001 §3); at most 15 digits per transaction (Q26).
+	MaxAmountMinor AmountMinor   `json:"max_amount_minor"`
+	Object         MandateObject `json:"object"`
+	PaymentMethod  string        `json:"payment_method"`
+	RevokedAt      *time.Time    `json:"revoked_at"`
+	Status         MandateStatus `json:"status"`
+}
+
+// MandateInterval defines model for Mandate.Interval.
+type MandateInterval string
+
+// MandateLivemode defines model for Mandate.Livemode.
+type MandateLivemode bool
+
+// MandateObject defines model for Mandate.Object.
+type MandateObject string
+
+// MandateStatus defines model for Mandate.Status.
+type MandateStatus string
 
 // Operation defines model for Operation.
 type Operation struct {
@@ -309,9 +584,15 @@ type PaymentIntent struct {
 	Currency              Currency                   `json:"currency"`
 	ExpiresAt             *time.Time                 `json:"expires_at,omitempty"`
 	Id                    string                     `json:"id"`
-	LatestOperationId     *string                    `json:"latest_operation_id"`
-	MerchantReference     *string                    `json:"merchant_reference,omitempty"`
-	NextAction            *struct {
+
+	// Initiator Who initiated the charge: merchant for an intent created under a mandate (merchant-initiated, no customer present), customer otherwise. Derived from mandate_id; cannot be set.
+	Initiator         *PaymentIntentInitiator `json:"initiator,omitempty"`
+	LatestOperationId *string                 `json:"latest_operation_id"`
+
+	// MandateId Mandate the intent was created under (mdt_...), or null for a customer-present intent.
+	MandateId         *string `json:"mandate_id"`
+	MerchantReference *string `json:"merchant_reference,omitempty"`
+	NextAction        *struct {
 		ExpiresAt *time.Time                  `json:"expires_at,omitempty"`
 		Ref       string                      `json:"ref"`
 		Type      PaymentIntentNextActionType `json:"type"`
@@ -325,6 +606,9 @@ type PaymentIntent struct {
 
 // PaymentIntentCaptureMethod defines model for PaymentIntent.CaptureMethod.
 type PaymentIntentCaptureMethod string
+
+// PaymentIntentInitiator Who initiated the charge: merchant for an intent created under a mandate (merchant-initiated, no customer present), customer otherwise. Derived from mandate_id; cannot be set.
+type PaymentIntentInitiator string
 
 // PaymentIntentNextActionType defines model for PaymentIntent.NextAction.Type.
 type PaymentIntentNextActionType string
@@ -361,14 +645,57 @@ type Problem struct {
 	Type        string  `json:"type"`
 }
 
+// Refund defines model for Refund.
+type Refund struct {
+	// AmountMinor Integer minor units as a decimal string (ADR 0001 §3); at most 15 digits per transaction (Q26).
+	AmountMinor       AmountMinor        `json:"amount_minor"`
+	CreatedAt         time.Time          `json:"created_at"`
+	Currency          Currency           `json:"currency"`
+	EconomicEffectId  openapi_types.UUID `json:"economic_effect_id"`
+	Id                string             `json:"id"`
+	MerchantReference *string            `json:"merchant_reference,omitempty"`
+	Object            RefundObject       `json:"object"`
+	PaymentIntentId   string             `json:"payment_intent_id"`
+	Reason            RefundReason       `json:"reason"`
+	Status            RefundStatus       `json:"status"`
+	UpdatedAt         time.Time          `json:"updated_at"`
+}
+
+// RefundObject defines model for Refund.Object.
+type RefundObject string
+
+// RefundReason defines model for Refund.Reason.
+type RefundReason string
+
+// RefundStatus defines model for Refund.Status.
+type RefundStatus string
+
 // IdempotencyKey defines model for IdempotencyKey.
 type IdempotencyKey = string
+
+// MandateId defines model for MandateId.
+type MandateId = string
 
 // PaymentIntentId defines model for PaymentIntentId.
 type PaymentIntentId = string
 
+// RefundId defines model for RefundId.
+type RefundId = string
+
 // OperationAccepted defines model for OperationAccepted.
 type OperationAccepted = Operation
+
+// CreateMandateParams defines parameters for CreateMandate.
+type CreateMandateParams struct {
+	// IdempotencyKey Quoted UUID (RFC 9651 string item), one per economic command (04-08 §4).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// RevokeMandateParams defines parameters for RevokeMandate.
+type RevokeMandateParams struct {
+	// IdempotencyKey Quoted UUID (RFC 9651 string item), one per economic command (04-08 §4).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
 
 // ListPaymentIntentsParams defines parameters for ListPaymentIntents.
 type ListPaymentIntentsParams struct {
@@ -403,6 +730,15 @@ type ConfirmPaymentIntentParams struct {
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
+// CreateRefundParams defines parameters for CreateRefund.
+type CreateRefundParams struct {
+	// IdempotencyKey Quoted UUID (RFC 9651 string item), one per economic command (04-08 §4).
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// CreateMandateJSONRequestBody defines body for CreateMandate for application/json ContentType.
+type CreateMandateJSONRequestBody = CreateMandateRequest
+
 // CreatePaymentIntentJSONRequestBody defines body for CreatePaymentIntent for application/json ContentType.
 type CreatePaymentIntentJSONRequestBody = CreatePaymentIntentRequest
 
@@ -415,8 +751,20 @@ type CapturePaymentIntentJSONRequestBody = CaptureRequest
 // ConfirmPaymentIntentJSONRequestBody defines body for ConfirmPaymentIntent for application/json ContentType.
 type ConfirmPaymentIntentJSONRequestBody = ConfirmRequest
 
+// CreateRefundJSONRequestBody defines body for CreateRefund for application/json ContentType.
+type CreateRefundJSONRequestBody = CreateRefundRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// CreateMandate Create a recurring payment mandate
+	// (POST /v1/mandates)
+	CreateMandate(w http.ResponseWriter, r *http.Request, params CreateMandateParams)
+	// GetMandate Get a mandate
+	// (GET /v1/mandates/{mandate_id})
+	GetMandate(w http.ResponseWriter, r *http.Request, mandateId MandateId)
+	// RevokeMandate Revoke a mandate
+	// (POST /v1/mandates/{mandate_id}/revoke)
+	RevokeMandate(w http.ResponseWriter, r *http.Request, mandateId MandateId, params RevokeMandateParams)
 	// GetOperation Get an operation
 	// (GET /v1/operations/{operation_id})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId string)
@@ -438,6 +786,12 @@ type ServerInterface interface {
 	// ConfirmPaymentIntent Confirm a payment intent
 	// (POST /v1/payment_intents/{payment_intent_id}/confirm)
 	ConfirmPaymentIntent(w http.ResponseWriter, r *http.Request, paymentIntentId PaymentIntentId, params ConfirmPaymentIntentParams)
+	// CreateRefund Create a refund for a captured payment intent
+	// (POST /v1/payment_intents/{payment_intent_id}/refunds)
+	CreateRefund(w http.ResponseWriter, r *http.Request, paymentIntentId PaymentIntentId, params CreateRefundParams)
+	// GetRefund Get a refund
+	// (GET /v1/refunds/{refund_id})
+	GetRefund(w http.ResponseWriter, r *http.Request, refundId RefundId)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -448,6 +802,131 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// CreateMandate operation middleware
+func (siw *ServerInterfaceWrapper) CreateMandate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateMandateParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMandate(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMandate operation middleware
+func (siw *ServerInterfaceWrapper) GetMandate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "mandate_id" -------------
+	var mandateId MandateId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "mandate_id", r.PathValue("mandate_id"), &mandateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mandate_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMandate(w, r, mandateId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeMandate operation middleware
+func (siw *ServerInterfaceWrapper) RevokeMandate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "mandate_id" -------------
+	var mandateId MandateId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "mandate_id", r.PathValue("mandate_id"), &mandateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mandate_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeMandateParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeMandate(w, r, mandateId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetOperation operation middleware
 func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.Request) {
@@ -754,6 +1233,86 @@ func (siw *ServerInterfaceWrapper) ConfirmPaymentIntent(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// CreateRefund operation middleware
+func (siw *ServerInterfaceWrapper) CreateRefund(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "payment_intent_id" -------------
+	var paymentIntentId PaymentIntentId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "payment_intent_id", r.PathValue("payment_intent_id"), &paymentIntentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "payment_intent_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateRefundParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRefund(w, r, paymentIntentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRefund operation middleware
+func (siw *ServerInterfaceWrapper) GetRefund(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "refund_id" -------------
+	var refundId RefundId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "refund_id", r.PathValue("refund_id"), &refundId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "refund_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRefund(w, r, refundId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -880,6 +1439,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/payment_intents/{payment_intent_id}/confirm", wrapper.ConfirmPaymentIntent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/payment_intents/{payment_intent_id}/capture", wrapper.CapturePaymentIntent)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/payment_intents/{payment_intent_id}/cancel", wrapper.CancelPaymentIntent)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/payment_intents/{payment_intent_id}/refunds", wrapper.CreateRefund)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/refunds/{refund_id}", wrapper.GetRefund)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/mandates", wrapper.CreateMandate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/mandates/{mandate_id}", wrapper.GetMandate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/mandates/{mandate_id}/revoke", wrapper.RevokeMandate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/operations/{operation_id}", wrapper.GetOperation)
 
 	return m
