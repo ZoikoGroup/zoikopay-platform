@@ -1474,6 +1474,11 @@ a.list-row:hover {
 .zp-guide-pill:hover { background: var(--surface-hover); }
 .zp-guide-pill:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .zp-guide-pill-count { padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: var(--fs-xs); }
+/* The minimised guide is a pill fixed at the bottom right. Leave room under the
+   page so its last lines (for example the bottom of the webhook details column)
+   can scroll clear of it: the pill's 20px offset, about 44px of pill, and a gap.
+   brand.css sets .content's padding later, hence the body:has() selector. */
+body:has(.zp-guide-pill) .content { padding-bottom: 88px; }
 
 /* Setup guide top bar: Edit, Expand, Minimise, Close (Q42 42.20). */
 .zp-guide-tools { display: flex; align-items: center; gap: 2px; }
