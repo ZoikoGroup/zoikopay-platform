@@ -55,7 +55,7 @@ export interface OnboardingSnapshot {
 }
 
 /** Catalogue metadata only: gateway membership checks still decide all access. */
-function registerSandboxMerchant(sandbox: CreatedSandbox) {
+export function registerSandboxMerchant(sandbox: CreatedSandbox) {
   return registerTestMerchant({ id: sandbox.merchantId, tenantId: sandbox.tenantId, legalEntityId: "cell_uk_01",
     displayName: sandbox.businessName, currencies: ["GBP"], environment: "TEST" });
 }

@@ -9,7 +9,9 @@ export interface Event {
     detail: Record<string, unknown>;
 }
 export interface PageOptions { owner?: string; legalEntityIds: string[]; cursor?: string; limit?: number; state?: string }
+export interface RegistrationScope { legalEntity: string }
 export interface Repository {
+    openApplication?(tenant: string, owner: string, legalEntityIds: string[]): Promise<Application | undefined>;
     applicationPage?(tenant: string, options: PageOptions): Promise<{ records: Application[]; nextCursor?: string }>;
     list(tenant: string): Promise<Application[]>;
     get(tenant: string, id: string): Promise<Application | undefined>;
@@ -18,7 +20,7 @@ export interface Repository {
         event: Event;
         /** Provider attempts to append to onboarding.verification_attempts in the same transaction. */
         records?: VerificationRecord[];
-    }>): Promise<Application>;
+    }>, registration?: RegistrationScope): Promise<Application>;
     /** Stored provider attempts for metrics. Absent when the storage does not keep them. */
     verificationAttempts?(tenant: string, applicationIds: readonly string[]): Promise<{ storage: 'DATABASE' | 'NOT_MIGRATED'; records: StoredAttempt[] }>;
     history(tenant: string, id: string, after: number): Promise<Record<string, unknown>[]>;
@@ -70,12 +72,19 @@ export class PgRepository implements Repository {
         id: string;
         cipher: string;
     }[]).map(x => this.crypto.open<Application>(x.cipher, t + ':' + x.id))); }
+    async openApplication(t: string, owner: string, entities: string[]) {
+        return this.tx(t, async c => {
+            const row = (await c.query("SELECT id,cipher FROM onboarding.applications WHERE tenant_id=$1 AND owner_sub=$2 AND legal_entity_id=ANY($3::text[]) AND state IN ('DRAFT','INFORMATION_REQUIRED') ORDER BY updated_at DESC,id DESC LIMIT 1", [t,owner,entities])).rows[0] as {id:string;cipher:string} | undefined;
+            return row ? this.crypto.open<Application>(row.cipher,t+':'+row.id) : undefined;
+        });
+    }
     async command(t: string, actor: string, key: string, digest: string, id: string, request: string, change: (a: Application | undefined) => Promise<{
         app: Application;
         event: Event;
         records?: VerificationRecord[];
-    }>): Promise<Application> {
+    }>, registration?: RegistrationScope): Promise<Application> {
         return this.tx(t, async (c) => {
+            if (registration) await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['registration:'+t+':'+registration.legalEntity]);
             await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [t + ':' + actor + ':' + key]);
             const old = (await c.query('SELECT digest,response_cipher FROM onboarding.commands WHERE tenant_id=$1 AND actor_sub=$2 AND key=$3', [t, actor, key])).rows[0] as {
                 digest: string;
@@ -85,6 +94,15 @@ export class PgRepository implements Repository {
                 if (old.digest !== digest)
                     throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This command key was already used for a different request');
                 return this.crypto.open<Application>(old.response_cipher, t + ':command:' + actor + ':' + key);
+            }
+            if (registration) {
+                const existing = (await c.query("SELECT id,cipher,owner_sub FROM onboarding.applications WHERE tenant_id=$1 AND legal_entity_id=$2 AND state IN ('DRAFT','INFORMATION_REQUIRED') ORDER BY updated_at DESC,id DESC LIMIT 1 FOR UPDATE", [t,registration.legalEntity])).rows[0] as {id:string;cipher:string;owner_sub:string} | undefined;
+                if (existing) {
+                    if (existing.owner_sub !== actor) throw new AppError(409,'INVALID_STATE','Registration is already in progress','An existing registration is managed by another owner. Contact that owner to continue.');
+                    const app=this.crypto.open<Application>(existing.cipher,t+':'+existing.id);
+                    await c.query('INSERT INTO onboarding.commands(tenant_id,actor_sub,key,digest,response_cipher) VALUES($1,$2,$3,$4,$5)', [t,actor,key,digest,this.crypto.seal(app,t+':command:'+actor+':'+key)]);
+                    return app;
+                }
             }
             const row = (await c.query('SELECT cipher FROM onboarding.applications WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [t, id])).rows[0] as {
                 cipher: string;
@@ -128,7 +146,7 @@ export function loadOnboardingKey(env: NodeJS.ProcessEnv) {
     if (!file)
         return env.ONBOARDING_DATA_KEY;
     const stat = lstatSync(file);
-    if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0)
+    if (!stat.isFile() || stat.isSymbolicLink() || (process.platform !== 'win32' && (stat.mode & 0o077) !== 0))
         throw new Error('Onboarding key file must be a private regular file');
     const value = readFileSync(file, 'utf8').trim();
     cipher(value);

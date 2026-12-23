@@ -1,0 +1,58 @@
+name: local onboarding startup
+on:
+  pull_request:
+    paths:
+      - 'backend/scripts/local-onboarding*'
+      - 'backend/scripts/start-onboarding-local.mjs'
+      - 'backend/sql/sandbox/**'
+      - 'backend/src/onboarding/**'
+      - 'deploy/compose/**'
+      - '.github/workflows/local-onboarding.yml'
+permissions:
+  contents: read
+jobs:
+  portable-startup:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node --test backend/scripts/local-onboarding-env.test.mjs
+  auth-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix frontend
+      - name: Real auth regression on disposable runner stack
+        run: make e2e-auth
+      - name: Sandbox role and RLS checks
+        env:
+          ONBOARDING_TEST_DATABASE_URL: postgresql://zp_sandbox_runtime:local-only-sandbox-runtime@127.0.0.1:55481/zoikopay_sandbox
+          PASSKEY_TEST_DATABASE_URL: postgresql://zp_sandbox_runtime:local-only-sandbox-runtime@127.0.0.1:55490/zoikopay_sandbox
+        run: node backend/scripts/check-sandbox-databases.mjs
+      - name: Registration concurrency regressions
+        env:
+          ONBOARDING_TEST_DATABASE_URL: postgresql://zp_sandbox_runtime:local-only-sandbox-runtime@127.0.0.1:55481/zoikopay_sandbox
+        run: npm test --prefix backend -- test/openRegistrationPg.test.ts
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/compose.yaml logs --no-color
+      - name: Remove disposable runner stack
+        if: always()
+        run: make nuke

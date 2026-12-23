@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:e2e": "node --env-file-if-exists=.env scripts/e2e-auth.mjs",
     "test:ocr": "node --env-file-if-exists=.env --import tsx scripts/ocr/smoke_test.mts",
-    "test:ocr:acceptance": "node --env-file-if-exists=.env --import tsx scripts/ocr/acceptance_test.mts"
+    "test:ocr:acceptance": "node --env-file-if-exists=.env --import tsx scripts/ocr/acceptance_test.mts",
+    "test:local-setup": "node --test scripts/local-onboarding-env.test.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.0",

@@ -2,6 +2,7 @@ import { readFileSync, lstatSync, mkdirSync, existsSync, rmdirSync, statSync, un
 import { resolve } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { localOnboardingEnv } from './local-onboarding-env.mjs';
 const backend = fileURLToPath(new URL('../', import.meta.url));
 
 // One local backend at a time: `npm run dev` in both the backend and frontend terminals would otherwise start two
@@ -134,6 +135,14 @@ ensurePostgres(cfg, 55481, resolve(backend, '.data/onboarding-local/postgres.log
 const passkeyCfg = readPrivateRuntime(resolve(backend, '.data/passkeys-local/runtime.json'));
 ensurePostgres(passkeyCfg, 55490, resolve(backend, '.data/passkeys-local/postgres.log'));
 
+// An existing private runtime (Homebrew PostgreSQL under .data/*-local) keeps serving its encrypted records; without
+// one, main's portable Compose defaults apply (local-onboarding-env.mjs). Explicit environment values win in both.
+const env = localOnboardingEnv(backend, {
+ ...process.env,
+ ...(passkeyCfg ? { PASSKEY_DATABASE_URL: passkeyCfg.runtimeUrl } : {}),
+ ...(cfg ? { ONBOARDING_DATABASE_URL: cfg.runtimeUrl, ONBOARDING_DATA_KEY_FILE: cfg.keyFile } : {}),
+});
+
 // Exclude `.data/`, `test/`, `dist/`, `scripts/`, `sql/` so DB writes and test artifacts never restart the server.
 const child = spawn(
  process.execPath,
@@ -152,13 +161,9 @@ const child = spawn(
  {
   cwd: backend,
   stdio: 'inherit',
-  env: {
-   ...process.env,
-   NODE_ENV: 'development',
-   ...(passkeyCfg ? { PASSKEY_DATABASE_URL: passkeyCfg.runtimeUrl } : {}),
-   ...(cfg ? { ONBOARDING_DATABASE_URL: cfg.runtimeUrl, ONBOARDING_DATA_KEY_FILE: cfg.keyFile } : {}),
-  },
+  env,
  },
 );
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
+child.on('error', () => { process.stderr.write('Unable to start the local backend. Run npm ci and make up first.\n'); process.exitCode = 1; });
 child.on('exit', code => process.exit(code ?? 1));

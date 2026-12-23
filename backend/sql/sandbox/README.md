@@ -1,5 +1,10 @@
-# Separate sandbox databases
+# Dedicated TEST sandbox schemas
 
-These SQL files are for explicitly provisioned onboarding and passkey sandbox databases. They are not gateway migrations and must not be included in `db/migrations`, `make migrate`, or sqlc generation.
+`make up` initializes these files in two independent Compose PostgreSQL services on **fresh volumes**:
 
-Apply them only through the approved dedicated-database setup procedure. Runtime database URLs and encryption keys remain private. The recovery-code proposal remains under `docs/reports/proposals`.
+- `onboarding-db`: `0001_onboarding_sandbox.sql`
+- `passkeys-db`: `0001_passkeys.sql`, then `0002_passkey_recovery.sql`
+
+They are not gateway migrations and must stay outside `db/migrations` and sqlc generation. The NOLOGIN `zp_sandbox_owner` owns every schema/table. The login `zp_sandbox_runtime` has no superuser, owner, role-membership or BYPASSRLS privileges. Append-only records have no UPDATE/DELETE grant; account-scoped passkeys and expiring ceremonies have the deletion rights required by recovery/consumption.
+
+PostgreSQL entrypoint initialization runs once per fresh volume. Existing sandbox volumes are preserved on restart, not silently rewritten. Future schema upgrades require versioned, reviewed migrations; do not edit applied files to upgrade existing data. `make nuke` destroys local volumes; it is never an upgrade procedure for data you need to keep.

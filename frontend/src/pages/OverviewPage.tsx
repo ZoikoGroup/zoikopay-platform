@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { Card } from '../components/Card';
 import { FieldDisplay } from '../components/ScreenView';
 import { PaymentDrawer } from '../components/payments';
+import { NextStepCard, SandboxToday } from '../components/SandboxHome';
 import { TodayVsYesterday } from '../components/DemoExtras';
 import { TestWalkthrough } from '../components/TestWalkthrough';
 import { EmptyState, ErrorState, NoPermission, Skeleton, SourceBadge } from '../components/States';
@@ -168,15 +169,16 @@ export function OverviewPage() {
   const [editing, setEditing] = useState(false);
   const show = (widget: WidgetKey) => !hidden.includes(widget);
   const toggleWidget = (widget: WidgetKey) => setHidden((old) => { const next = old.includes(widget) ? old.filter((w) => w !== widget) : [...old, widget]; saveList(HIDDEN_KEY, next); return next; });
-  // A sandbox made at Register starts with an empty dashboard, like a new Stripe account; the Setup guide (AppShell) stays.
+  // A sandbox made at Register: Today (real TEST figures, 0.00 at first) and the Setup guide's next step (Q42); the Setup guide (AppShell) stays.
   const onboarding = useOnboarding(me?.environment === 'TEST' && !!me.personas.includes('MOWN'));
   // After the email is verified the sandbox shows Recommendations and its API keys, like Stripe's home page.
   const keysReady = !!onboarding.data?.sandbox && onboarding.data.emailVerified;
   const sandboxKeys = useApi(keysReady ? (signal) => api.sandboxKeys(signal) : null, 'sandbox-keys-' + String(keysReady));
   if (!me) return null;
   if (onboarding.data?.sandbox) {
-    return <div className="command-center">
+    return <div className="command-center cc-sandbox">
       {params.get('view') === 'guide' && <TestWalkthrough onClose={() => setParams({})} />}
+      <div className="cc-sandbox-main"><SandboxToday /><NextStepCard /></div>
       {keysReady && <div className="cc-sandbox-side"><Recommendations minimisable /><SandboxKeysCard keys={sandboxKeys.data} error={!!sandboxKeys.error} /></div>}
     </div>;
   }

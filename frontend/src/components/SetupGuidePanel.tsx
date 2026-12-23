@@ -1,231 +1,208 @@
-import { ChevronDown, Circle, CircleCheck, Lock, Minus } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { ChevronDown, Circle, CircleCheck, Lock, Maximize2, Minimize2, Minus, X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { useApi } from "../hooks/useApi";
-import { useOnboarding } from "../hooks/useOnboarding";
-import { useSession } from "../hooks/useSession";
-import { api } from "../services/api";
-import type { Permission } from "../types/api";
+import { useSetupGuide, type GuideGroup, type GuideStep } from "../hooks/useSetupGuide";
 
 /**
  * The Setup guide (OPEN_QUESTIONS Q42, decision 6A): one floating panel at
  * the bottom right for everyone with setup steps. It has a progress bar and
  * groups that open and close. The owner of a sandbox made at Register also
- * sees "Verify your account" and "Set up your live account". A locked step
- * shows a lock and a tooltip that says why. The panel minimises to a pill;
- * that choice is remembered in this browser. The header's Setup guide button
- * opens and closes the same panel.
+ * sees "Verify your account", a group for each need picked in the setup
+ * wizard, and "Set up your live account". A locked step shows a lock and a
+ * tooltip that says why.
+ *
+ * The top bar has Edit (hide steps; hidden steps aren't counted), Expand (a
+ * bigger view), Minimise (a pill) and Close (the header's Setup guide button
+ * opens it again). These choices are remembered in this browser. The steps
+ * themselves come from useSetupGuide, shared with the header button and the
+ * dashboard's "Next step" card.
  */
-export interface Step { key: string; label: string; to: string; permission: Permission }
-/** First steps in a sandbox ("Set up payments"); the header's Setup guide button counts the same list. */
-export const STEPS: Step[] = [
-  { key: "details", label: "Add your contact details", to: "/settings", permission: "overview.view" },
-  { key: "bank", label: "Link a bank account", to: "/treasury?screen=ZP-STR-027&create=1", permission: "area.finance" },
-  { key: "apikey", label: "Create an API key", to: "/workbench?screen=ZP-STR-034&create=1", permission: "area.developers" },
-  { key: "webhook", label: "Add a webhook endpoint", to: "/developers?screen=ZP-BRW-013&create=1", permission: "area.developers" },
-  { key: "product", label: "Create your first product", to: "/commerce?screen=ZP-COM-002&create=1", permission: "area.payment_operations" },
-  { key: "payment", label: "Try a test payment", to: "/payments?screen=ZP-BRW-004", permission: "area.payment_operations" },
-];
-
-/** Steps the person ticked themselves, remembered in this browser (the server only sees some of them). */
-const DONE_KEY = "zp.console.setupGuide";
-function readDone(): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(DONE_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
+export { STEPS } from "../hooks/useSetupGuide";
 
 const MODE_KEY = "zp.console.setupGuidePanel";
+const WIDE_KEY = "zp.console.setupGuideExpanded";
 const TOGGLE = "zp:setup-guide-toggle";
-type Mode = "open" | "min";
+type Mode = "open" | "min" | "closed";
 
-/** The header's Setup guide button: opens the panel, or minimises it again. */
+/** The header's Setup guide button: opens the panel (also after Close), or minimises it again. */
 export function toggleSetupGuide(): void {
   window.dispatchEvent(new Event(TOGGLE));
 }
 
-function readMode(): Mode | undefined {
+function read(key: string): string | null {
   try {
-    const v = localStorage.getItem(MODE_KEY);
-    return v === "open" || v === "min" ? v : undefined;
+    return localStorage.getItem(key);
   } catch {
-    return undefined;
+    return null;
   }
 }
-function storeMode(m: Mode) {
+function store(key: string, value: string) {
   try {
-    localStorage.setItem(MODE_KEY, m);
+    localStorage.setItem(key, value);
   } catch {
     // convenience only
   }
 }
-
-const GUIDED = ["details", "product", "payment", "bank", "apikey", "webhook"];
-const DEVELOPER = ["apikey", "webhook", "payment", "product", "details", "bank"];
-
-type Item =
-  | { key: string; label: string; state: "done"; toggle?: () => void }
-  | { key: string; label: string; state: "todo"; action: ReactNode; toggle?: () => void }
-  | { key: string; label: string; state: "locked"; reason: string };
-type Group = { key: string; title: string; items: Item[] };
+function readMode(): Mode | undefined {
+  const v = read(MODE_KEY);
+  return v === "open" || v === "min" || v === "closed" ? v : undefined;
+}
 
 export function SetupGuidePanel() {
-  const { me, can } = useSession();
   const { pathname } = useLocation();
-  const owner = me?.environment === "TEST" && me.personas.includes("MOWN");
-  const onboarding = useOnboarding(owner);
-  const progress = useApi((signal) => api.setupProgress(signal), "setup-progress-guide");
+  const guide = useSetupGuide();
   // First visit: open on the dashboard, minimised elsewhere.
   const [mode, setMode] = useState<Mode>(() => readMode() ?? (pathname === "/" ? "open" : "min"));
+  const [wide, setWide] = useState(() => read(WIDE_KEY) === "1");
+  const [editing, setEditing] = useState(false);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const [manual, setManual] = useState<string[]>(readDone);
-  const mark = (key: string) => setManual((old) => {
-    const next = old.includes(key) ? old.filter((k) => k !== key) : [...old, key];
-    try {
-      localStorage.setItem(DONE_KEY, JSON.stringify(next));
-    } catch {
-      // convenience only
-    }
-    return next;
-  });
 
   useEffect(() => {
     const on = () => setMode((m) => {
       const next = m === "open" ? "min" : "open";
-      storeMode(next);
+      store(MODE_KEY, next);
       return next;
     });
     window.addEventListener(TOGGLE, on);
     return () => window.removeEventListener(TOGGLE, on);
   }, []);
   const show = (m: Mode) => {
-    storeMode(m);
+    store(MODE_KEY, m);
     setMode(m);
+    if (m !== "open") setEditing(false);
+  };
+  const widen = (on: boolean) => {
+    store(WIDE_KEY, on ? "1" : "0");
+    setWide(on);
   };
 
-  const o = owner ? onboarding.data : undefined;
-  const mine = o?.sandbox ? o : undefined;
-  const serverDone = new Set(Object.entries(progress.data ?? {}).filter(([, v]) => v).map(([k]) => k));
-  const order = mine?.setup?.setupPath === "developer" ? DEVELOPER : GUIDED;
-  const payments: Item[] = STEPS.filter((s) => can(s.permission))
-    .sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key))
-    .map((s) => serverDone.has(s.key)
-      ? { key: s.key, label: s.label, state: "done" }
-      : manual.includes(s.key)
-        ? { key: s.key, label: s.label, state: "done", toggle: () => mark(s.key) }
-        : { key: s.key, label: s.label, state: "todo", action: <Link to={s.to}>{s.label}</Link>, toggle: () => mark(s.key) });
-
-  const groups: Group[] = [];
-  if (mine) {
-    groups.push({ key: "account", title: "Verify your account", items: [
-      mine.emailVerified
-        ? { key: "email", label: "Verify your email", state: "done" }
-        : { key: "email", label: "Verify your email", state: "todo", action: (
-          <form method="post" action="/auth/verify-email" className="zp-guide-form">
-            <button type="submit" className="zp-guide-link">Verify your email</button>
-          </form>
-        ) },
-      mine.verification
-        ? { key: "business", label: "Verify your business", state: "done" }
-        : mine.emailVerified
-          ? { key: "business", label: "Verify your business", state: "todo", action: <Link to="/verify">Verify your business</Link> }
-          : { key: "business", label: "Verify your business", state: "locked", reason: "Verify your email first" },
-    ] });
-  }
-  if (payments.length) groups.push({ key: "payments", title: "Set up payments", items: payments });
-  if (mine) {
-    groups.push({ key: "live", title: "Set up your live account", items: [{
-      key: "live", label: "Activate live payments", state: "locked",
-      reason: mine.verification ? "Business review isn't available yet, so LIVE stays locked." : "Verify your business first",
-    }] });
-  }
-  if (!groups.length) return null;
-
-  const all = groups.flatMap((g) => g.items);
-  const done = all.filter((i) => i.state === "done").length;
-  const firstOpen = groups.find((g) => g.items.some((i) => i.state !== "done"))?.key ?? groups[0]?.key;
-  const isOpen = (g: Group) => opened[g.key] ?? g.key === firstOpen;
-  const name = mine ? mine.setup?.businessName ?? mine.sandbox?.businessName : undefined;
-
+  if (!guide.groups.length || mode === "closed") return null;
   if (mode === "min") {
     return (
       <button type="button" className="zp-guide-pill" onClick={() => show("open")}>
-        Setup guide <span className="zp-guide-pill-count">{done}/{all.length}</span>
+        Setup guide <span className="zp-guide-pill-count">{guide.done}/{guide.total}</span>
       </button>
     );
   }
+
+  const groups = editing
+    ? guide.groups
+    : guide.groups.map((g) => ({ ...g, steps: g.steps.filter((s) => !s.hidden) })).filter((g) => g.steps.length);
+  const firstOpen = groups.find((g) => g.steps.some((s) => s.state !== "done"))?.key ?? groups[0]?.key;
+  const isOpen = (g: GuideGroup) => editing || (opened[g.key] ?? g.key === firstOpen);
   return (
-    <aside className="zp-guide-float" aria-labelledby="zp-guide-float-title">
+    <aside className={"zp-guide-float" + (wide ? " zp-guide-float--wide" : "")} aria-labelledby="zp-guide-float-title">
       <header className="zp-guide-float-head">
         <h2 id="zp-guide-float-title">Setup guide</h2>
-        <button type="button" className="icon-btn" aria-label="Minimise setup guide" onClick={() => show("min")}><Minus size={16} aria-hidden="true" /></button>
+        <div className="zp-guide-tools">
+          <button type="button" className="btn btn-sm btn-ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? "Done" : "Edit"}</button>
+          <button type="button" className="icon-btn" aria-label={wide ? "Make setup guide smaller" : "Expand setup guide"} aria-pressed={wide} onClick={() => widen(!wide)}>
+            {wide ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+          </button>
+          <button type="button" className="icon-btn" aria-label="Minimise setup guide" onClick={() => show("min")}><Minus size={16} aria-hidden="true" /></button>
+          <button type="button" className="icon-btn" aria-label="Close setup guide" onClick={() => show("closed")}><X size={16} aria-hidden="true" /></button>
+        </div>
       </header>
-      <div className="zp-setup-progress" role="progressbar" aria-label="Setup guide progress" aria-valuemin={0} aria-valuemax={all.length} aria-valuenow={done}>
-        <span style={{ width: `${all.length ? (done / all.length) * 100 : 0}%` }} />
+      <div className="zp-setup-progress" role="progressbar" aria-label="Setup guide progress" aria-valuemin={0} aria-valuemax={guide.total} aria-valuenow={guide.done}>
+        <span style={{ width: `${guide.total ? (guide.done / guide.total) * 100 : 0}%` }} />
       </div>
-      <p className="zp-guide-count">{done} of {all.length} done{name ? ` · ${name} (TEST)` : ""}</p>
+      <p className="zp-guide-count">{guide.done} of {guide.total} done{guide.name ? ` · ${guide.name} (TEST)` : ""}</p>
+      {editing && <p className="zp-guide-note">Choose the steps to show. Hidden steps aren't counted.</p>}
       <div className="zp-guide-groups">
         {groups.map((g) => (
-          <GroupView key={g.key} group={g} open={isOpen(g)} onToggle={() => setOpened((old) => ({ ...old, [g.key]: !isOpen(g) }))} />
+          <GroupView key={g.key} group={g} open={isOpen(g)} editing={editing} prefs={guide.prefs}
+            onToggle={() => setOpened((old) => ({ ...old, [g.key]: !isOpen(g) }))} />
         ))}
       </div>
+      {!groups.length && <p className="zp-guide-note">All steps are hidden.</p>}
+      {guide.hiddenCount > 0 && (
+        <button type="button" className="zp-guide-link zp-guide-showall" onClick={guide.prefs.showAll}>
+          Show all steps ({guide.hiddenCount} hidden)
+        </button>
+      )}
       <Link className="zp-guide-more" to="/?view=guide">Full test walkthrough (every step, every login) →</Link>
     </aside>
   );
 }
 
-function GroupView({ group, open, onToggle }: { group: Group; open: boolean; onToggle: () => void }) {
+type Prefs = ReturnType<typeof useSetupGuide>["prefs"];
+
+function GroupView({ group, open, editing, prefs, onToggle }: { group: GuideGroup; open: boolean; editing: boolean; prefs: Prefs; onToggle: () => void }) {
   const id = useId();
-  const done = group.items.filter((i) => i.state === "done").length;
+  const counted = group.steps.filter((s) => !s.hidden && !s.unavailable);
+  const done = counted.filter((s) => s.state === "done").length;
   return (
     <section className="zp-guide-group">
       <h3>
-        <button type="button" className="zp-guide-group-btn" aria-expanded={open} aria-controls={`${id}-list`} onClick={onToggle}>
+        <button type="button" className="zp-guide-group-btn" aria-expanded={open} aria-controls={`${id}-list`} onClick={onToggle} disabled={editing}>
           <span className="zp-group-title">{group.title}</span>
-          <span className="zp-group-count">{done}/{group.items.length}</span>
+          <span className="zp-group-count">{done}/{counted.length}</span>
           <ChevronDown size={16} aria-hidden="true" className="zp-group-chevron" />
         </button>
       </h3>
       {open && (
         <ul id={`${id}-list`} className="zp-guide-items" aria-label={group.title}>
-          {group.items.map((i) => <ItemView key={i.key} item={i} />)}
+          {group.steps.map((s) => (editing ? <EditItem key={s.key} step={s} prefs={prefs} /> : <ItemView key={s.key} step={s} prefs={prefs} />))}
         </ul>
       )}
     </section>
   );
 }
 
-function ItemView({ item }: { item: Item }) {
+function EditItem({ step, prefs }: { step: GuideStep; prefs: Prefs }) {
+  return (
+    <li data-state="edit">
+      <label className="zp-guide-edit">
+        <input type="checkbox" checked={!step.hidden} disabled={!step.hideable} onChange={() => prefs.toggleHidden(step.key)} />
+        <span>{step.label}</span>
+        {!step.hideable && <small>Always shown</small>}
+      </label>
+    </li>
+  );
+}
+
+/** A step's own action: a link to the screen, or the form that sends the verification email. Shared with the "Next step" card. */
+export function StepAction({ step, primary = false }: { step: GuideStep; primary?: boolean }) {
+  if (step.action?.kind === "verify-email") {
+    return (
+      <form method="post" action="/auth/verify-email" className="zp-guide-form">
+        <button type="submit" className={primary ? "btn btn-primary" : "zp-guide-link"}>{step.label}</button>
+      </form>
+    );
+  }
+  if (step.action?.kind === "link") return <Link className={primary ? "btn btn-primary" : undefined} to={step.action.to}>{step.label}</Link>;
+  return <span>{step.label}</span>;
+}
+
+function ItemView({ step, prefs }: { step: GuideStep; prefs: Prefs }) {
   const tip = useId();
-  if (item.state === "done") {
-    const icon = <CircleCheck size={18} aria-label={item.toggle ? undefined : "Done"} aria-hidden={item.toggle ? true : undefined} />;
+  const toggle = step.markable ? () => prefs.toggleDone(step.key) : undefined;
+  if (step.state === "done") {
+    const icon = <CircleCheck size={18} aria-label={toggle ? undefined : "Done"} aria-hidden={toggle ? true : undefined} />;
     return (
       <li data-state="done">
-        {item.toggle ? <button type="button" className="icon-btn zp-guide-mark" aria-pressed="true" aria-label={`Mark “${item.label}” as not done`} onClick={item.toggle}>{icon}</button> : icon}
-        <span>{item.label}</span>
+        {toggle ? <button type="button" className="icon-btn zp-guide-mark" aria-pressed="true" aria-label={`Mark “${step.label}” as not done`} onClick={toggle}>{icon}</button> : icon}
+        <span>{step.label}</span>
       </li>
     );
   }
-  if (item.state === "locked") {
+  if (step.state === "locked") {
     return (
       <li data-state="locked">
         <Lock size={16} aria-hidden="true" />
         <span className="zp-tip-wrap">
-          <button type="button" className="zp-guide-locked" aria-disabled="true" aria-describedby={tip}>{item.label}</button>
-          <span role="tooltip" id={tip} className="zp-tip">{item.reason}</span>
+          <button type="button" className="zp-guide-locked" aria-disabled="true" aria-describedby={tip}>{step.label}</button>
+          <span role="tooltip" id={tip} className="zp-tip">{step.reason}</span>
         </span>
       </li>
     );
   }
   return (
     <li data-state="todo">
-      {item.toggle
-        ? <button type="button" className="icon-btn zp-guide-mark" aria-pressed="false" aria-label={`Mark “${item.label}” as done`} onClick={item.toggle}><Circle size={18} aria-hidden="true" /></button>
+      {toggle
+        ? <button type="button" className="icon-btn zp-guide-mark" aria-pressed="false" aria-label={`Mark “${step.label}” as done`} onClick={toggle}><Circle size={18} aria-hidden="true" /></button>
         : <Circle size={18} aria-label="To do" />}
-      {item.action}
+      <StepAction step={step} />
     </li>
   );
 }

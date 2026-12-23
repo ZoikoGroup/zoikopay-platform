@@ -65,6 +65,7 @@ export interface Evidence {
     version: number;
 }
 export interface Application {
+    draftName?: string;
     id: string;
     tenant: string;
     legalEntity: string;
@@ -193,7 +194,13 @@ export class OnboardingService {
         confirmed: boolean;
         accountUrl: string;
     }>, private scanner = scan, private verification?: VerificationRuntime, private cashfree?: CashfreeRuntime, private governance: Governance = DEFAULT_GOVERNANCE, private ocr: OcrEngine = localOcrEngine(), private mockMode = false, private trustedIssuers: ReadonlyMap<string, TrustedSigningIssuer> = new Map(), private engine: ConfigurableVerificationEngine = new ConfigurableVerificationEngine({ governance })) { }
-    async list(p: Principal, t: string) { checkScope(p, t); return (await this.repo.list(t)).filter(a => p.scope.legalEntityIds.includes(a.legalEntity) && (reviewer(p) || a.owner === p.sub)).map(a => ({ id: a.id, legalName: a.profile.legalName, state: a.state, version: a.version, updated: a.updated })); }
+    async list(p: Principal, t: string) { checkScope(p, t); return (await this.repo.list(t)).filter(a => p.scope.legalEntityIds.includes(a.legalEntity) && (reviewer(p) || a.owner === p.sub)).map(a => ({ id: a.id, legalName: a.profile.legalName, draftName:a.draftName, state: a.state, version: a.version, updated: a.updated })); }
+    async openRegistration(p: Principal, t: string) {
+        checkScope(p,t);
+        if (p.scope.kind !== 'merchant' || !p.personas.includes('MOWN')) throw errors.forbidden();
+        const app=this.repo.openApplication ? await this.repo.openApplication(t,p.sub,p.scope.legalEntityIds) : (await this.repo.list(t)).filter(a=>a.owner===p.sub && p.scope.legalEntityIds.includes(a.legalEntity) && ['DRAFT','INFORMATION_REQUIRED'].includes(a.state)).sort((a,b)=>b.updated.localeCompare(a.updated)||b.id.localeCompare(a.id))[0];
+        return app ? {id:app.id,legalName:app.profile.legalName,draftName:app.draftName,state:app.state,version:app.version} : null;
+    }
     async customerJourney(p: Principal, tenant: string) {
         checkScope(p, tenant);
         const records = this.repo.applicationPage ? (await this.repo.applicationPage(tenant, { owner: p.sub, legalEntityIds: p.scope.legalEntityIds, limit: 1 })).records : (await this.repo.list(tenant)).filter(a => a.owner === p.sub && p.scope.legalEntityIds.includes(a.legalEntity));
@@ -206,7 +213,7 @@ export class OnboardingService {
         if (cursor && !z.uuid().safeParse(cursor).success) throw invalid('Invalid application cursor');
         if (state && !['DRAFT','VERIFICATION_PENDING','INFORMATION_REQUIRED','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED'].includes(state)) throw invalid('Unsupported application status');
         const page = this.repo.applicationPage ? await this.repo.applicationPage(t, { owner: reviewer(p) ? undefined : p.sub, legalEntityIds: p.scope.legalEntityIds, cursor, state, limit: 20 }) : { records: (await this.repo.list(t)).filter(a => p.scope.legalEntityIds.includes(a.legalEntity) && (reviewer(p) || a.owner === p.sub) && (!state || a.state === state)), nextCursor: undefined };
-        return { items: page.records.map(a => ({ id: a.id, legalName: a.profile.legalName, state: a.state, version: a.version, updated: a.updated })), nextCursor: page.nextCursor };
+        return { items: page.records.map(a => ({ id: a.id, legalName: a.profile.legalName, draftName:a.draftName, state: a.state, version: a.version, updated: a.updated })), nextCursor: page.nextCursor };
     }
     async get(p: Principal, t: string, id: string) { checkScope(p, t); const a = await this.repo.get(t, id); if (!a)
         throw errors.notFound('Application'); access(p, a); return this.view(a, p, await this.configured()); }
@@ -271,8 +278,10 @@ export class OnboardingService {
         }
         return { ...a, verification: this.verificationSummary(a, configured), countryReadiness: { version: countryConfig(a.profile.country).version, collection: countryConfig(a.profile.country).collection, submission: supportsVerification(a.profile), provider: countryConfig(a.profile.country).provider, sources: countryConfig(a.profile.country).sources }, hostedSessions: (a.hostedSessions ?? []).map(({ captureUrl: _captureUrl, ...s }) => s), profile, documents: a.documents.map(({ content: _content, hash: _hash, ...d }) => d), requirements: requirements(a.profile).map(r => ({ ...r, reuseCandidates: a.documents.filter(d => d.active && d.scan === 'CLEAN' && !d.source && !NON_UPLOADABLE_TYPES.includes(d.type) && (!d.expiry || d.expiry > new Date().toISOString().slice(0, 10))).filter(d => { const from = requirements(a.profile).find(x => x.key === d.slot); return Boolean(from && reusable(a.profile, from, r)); }).map(d => ({ id: d.id, filename: d.filename, addressConfirmation: d.slot.startsWith('IDENTITY:') && r.key.startsWith('ADDRESS:') })) })), issues: issues(a.profile, true), providerDependencies, paymentEligibility: activationReadiness(a, this.governance), ...(reviewer(p) ? {} : { reviewAssignment: undefined, escalation: undefined, recommendation: undefined, hostedSessions: (a.hostedSessions ?? []).map(({ id, subject, state, createdAt, reason, simulated, mode }) => ({ id, subject, state, createdAt, reason, ...(simulated ? { simulated, mode } : {}) })), checks: a.checks.map(({ kind, state, source, reason, slot, simulated, mode }) => ({ kind, state, source, reason, slot, ...(simulated ? { simulated, mode } : {}) })), decisions: a.decisions.map(({ action, at }) => ({ action, at })) }) };
     }
-    async command(p: Principal, t: string, id: string | undefined, action: string, b: Record<string, unknown>, key: string, request: string) {
+    async command(p: Principal, t: string, id: string | undefined, action: string, b: Record<string, unknown>, key: string, request: string, registration?: { businessName: string }) {
         checkScope(p, t);
+        if (action === 'create' && id) throw invalid('Start registration through the applications endpoint.');
+        if (registration && (action !== 'create' || p.scope.kind !== 'merchant' || !p.personas.includes('MOWN') || !p.scope.legalEntityIds[0])) throw errors.forbidden();
         if (!z.uuid().safeParse(key).success)
             throw invalid('Use a UUID Idempotency-Key.');
         if (action === 'create' && (id || p.scope.kind !== 'merchant' || !p.personas.includes('MOWN') || !p.scope.legalEntityIds[0])) throw errors.forbidden();
@@ -286,7 +295,7 @@ export class OnboardingService {
                 const parsed = profileSchema.safeParse(b.profile);
                 if (!parsed.success)
                     throw new AppError(400, 'VALIDATION_FAILED', 'Invalid draft', undefined, parsed.error.issues.map(x => ({ path: x.path.join('.'), message: x.message })));
-                const a: Application = { id: appId, tenant: t, legalEntity: p.scope.legalEntityIds[0] ?? '', owner: p.sub, version: 1, state: 'DRAFT', profile: parsed.data, step: 'businessType', documents: [], checks: [], decisions: [], updated: new Date().toISOString() };
+                const a: Application = { ...(registration ? {draftName:registration.businessName.slice(0,150)} : {}), id: appId, tenant: t, legalEntity: p.scope.legalEntityIds[0] ?? '', owner: p.sub, version: 1, state: 'DRAFT', profile: parsed.data, step: 'businessType', documents: [], checks: [], decisions: [], updated: new Date().toISOString() };
                 if (!a.legalEntity)
                     throw errors.forbidden();
                 notify(a, 'application.created');
@@ -555,7 +564,7 @@ export class OnboardingService {
             notify(a, event);
             if (action === 'upload' && a.documents.at(-1)?.scan === 'INFECTED') notify(a, 'document.rejected');
             return { app: a, event: { name: event, detail } };
-        });
+        }, registration ? {legalEntity:p.scope.legalEntityIds[0] ?? ''} : undefined);
         access(p, out, action !== 'review');
         return this.view(out, p, await this.configured());
     }

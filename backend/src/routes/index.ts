@@ -117,6 +117,7 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   const o = onboardingController(s);
   r.get("/onboarding", o.status);
   r.get("/onboarding/keys", o.keys);
+  r.get("/sandbox/today", can("overview.view"), o.today);
   r.post("/onboarding/sandbox", rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
     keyGenerator: (req) => `sandbox:${req.session.user?.sub ?? "none"}`,
     handler: (_req, res) => { res.status(429).type("application/problem+json").json(limiterProblem); } }), o.createSandbox);
@@ -140,7 +141,7 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   r.post("/exceptional-access/:id/actions/:action", can("area.exceptional"), c.xaAction);
   r.get("/exceptional-access/:id/payments", can("area.exceptional"), c.xaPayments);
   r.get("/exceptional-access/:id/payments/:paymentId", can("area.exceptional"), c.xaPayment);
-  r.use('/onboarding', onboardingRoutes(onboarding, webhookProcessor));
+  r.use('/onboarding', onboardingRoutes(onboarding, webhookProcessor, (p,tenant) => { const sandbox=s.onboarding.sandboxFor(p.sub); if (sandbox?.tenantId===tenant) return sandbox.businessName; return s.data.merchants('TEST').find(m=>m.tenantId===tenant && p.scope.tenantIds.includes(tenant) && (p.scope.merchantIds==='*' || p.scope.merchantIds.includes(m.id)))?.displayName ?? ''; }));
   if (paymentIntegration) r.use('/payment-integration', paymentIntegrationDashboardRoutes(paymentIntegration, s.data));
   if (financeLedger) r.use('/finance', financeDashboardRoutes(financeLedger, s.data));
   return r;

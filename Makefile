@@ -78,6 +78,12 @@ seed-local: ## Local stack only: synthetic tenants, merchants, two owners and th
 e2e-auth: ## Authentication end-to-end check from a CLEAN local stack (deletes local data; synthetic only). See docs/runbooks/local-auth-e2e.md
 	bash scripts/e2e-auth.sh
 
+.PHONY: keycloak-email keycloak-email-test
+keycloak-email: ## Put Keycloak's email on deploy/compose/.env (Gmail or Mailpit), keeping accounts
+	node scripts/keycloak-email.mjs
+keycloak-email-test: ## The same, then send a test verification email to the sender address
+	node scripts/keycloak-email.mjs --test
+
 .PHONY: migrate-verify
 migrate-verify: ## Check migration files offline (names, order, expand-contract annotations)
 	go run ./cmd/migrate verify -dir db/migrations
