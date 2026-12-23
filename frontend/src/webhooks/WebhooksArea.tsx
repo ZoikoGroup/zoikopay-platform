@@ -80,7 +80,7 @@ export function WebhooksArea() {
       {needsEmail && view !== "webhook-catalog" && (
         <div className="banner" data-tone="strong" role="status">
           <MailWarning size={16} aria-hidden="true" />
-          <span><strong>Verify your email to add webhook endpoints.</strong> Select the link in the email we sent you. You can look around until then.</span>
+          <span><strong>Verify your email to add webhook endpoints.</strong> Select Verify email and we'll send you a link. You can look around until then.</span>
           <form method="post" action="/auth/verify-email"><button type="submit" className="btn btn-sm btn-primary">Verify email</button></form>
         </div>
       )}

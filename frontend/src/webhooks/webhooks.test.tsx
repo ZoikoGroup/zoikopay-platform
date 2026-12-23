@@ -124,7 +124,10 @@ describe("a sandbox made at Register", () => {
       [/GET .*\/webhook_endpoints$/, { object: "list", data: [] }],
     ]);
     render(withSession(<WebhooksArea />, user(["MOWN"]), at()));
-    expect(await screen.findByText("Verify your email to add webhook endpoints.")).toBeInTheDocument();
+    const gate = (await screen.findByText("Verify your email to add webhook endpoints.")).closest("[role=status]")!;
+    // Nothing has been sent yet at Register: the button sends the link (no "the email we sent you").
+    expect(gate).toHaveTextContent("Select Verify email and we'll send you a link.");
+    expect(gate).not.toHaveTextContent(/email we sent/i);
     const verify = screen.getByRole("button", { name: "Verify email" });
     expect(verify.closest("form")).toHaveAttribute("action", "/auth/verify-email");
     expect(verify.closest("form")).toHaveAttribute("method", "post");
