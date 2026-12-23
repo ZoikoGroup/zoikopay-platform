@@ -434,13 +434,21 @@ it('lets the person type a business location and pick it from the suggestions',a
 
 it('checks an India PAN, GSTIN, CIN and IFSC as soon as the person leaves the box, and shows example formats',async()=>{
  app.profile.entity='COMPANY'; app.profile.businessStructure='IN_PRIVATE_LIMITED'; app.profile.gstApplies=true; await open('tax');
- const pan=await screen.findByLabelText('PAN *'); expect(pan).toHaveAttribute('placeholder','e.g. ABCPV1234D');
+ const pan=await screen.findByLabelText('PAN *'); expect(pan).not.toHaveAttribute('placeholder'); expect(screen.getAllByText('Example: ABCPV1234D')[0]).toBeVisible();
  fireEvent.change(pan,{target:{value:'ABCPV'}}); fireEvent.blur(pan);
  expect(await screen.findByText(/Enter PAN in the format ABCPV1234D/)).toBeVisible();
  fireEvent.change(pan,{target:{value:'ABCPV1234D'}}); fireEvent.blur(pan);
  await waitFor(()=>expect(screen.queryByText(/Enter PAN in the format/)).toBeNull());
- const gstin=screen.getByLabelText('GSTIN *'); expect(gstin).toHaveAttribute('placeholder','e.g. 22ABCPV1234D1Z5');
+ const gstin=screen.getByLabelText('GSTIN *'); expect(screen.getByText('Example: 22ABCPV1234D1Z5')).toBeVisible();
  fireEvent.change(gstin,{target:{value:'22ABC'}}); fireEvent.blur(gstin); expect(await screen.findByText('Enter a valid GSTIN format.')).toBeVisible();
- const cin=screen.getByLabelText(/Corporate Identification Number/); expect(cin).toHaveAttribute('placeholder','e.g. U12345MH2020PTC123456');
+ const cin=screen.getByLabelText(/Corporate Identification Number/); expect(screen.getByText('Example: U12345MH2020PTC123456')).toBeVisible();
  fireEvent.change(cin,{target:{value:'U123'}}); fireEvent.blur(cin); expect(await screen.findByText(/Enter the 21-character CIN/)).toBeVisible();
+});
+
+it('keeps the cursor in the box while the draft saves automatically',async()=>{
+ app.profile.gstApplies=true; await open('tax');
+ const gstin=await screen.findByLabelText('GSTIN *'); gstin.focus(); fireEvent.change(gstin,{target:{value:'77ytresdfg678t'}});
+ await waitFor(()=>expect(request).toHaveBeenCalled(),{timeout:3000});
+ await new Promise(r=>setTimeout(r,100));
+ expect(document.activeElement).toBe(gstin); expect(gstin).toBeEnabled();
 });
