@@ -235,3 +235,6 @@
 .onboarding-dialog .onboarding-shell{padding-top:0;}
 .onboarding-dialog .onboarding-header{margin-top:0;padding-top:16px;}
 @media(max-width:750px){.onboarding-dialog{width:calc(100vw - 20px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);border-radius:12px;}.onboarding-dialog .onboarding-shell{padding:0 16px 16px;}}
+
+/* Copy button inside onboarding text boxes */
+.onboarding-input-wrap{position:relative;display:block}.onboarding-form .onboarding-input-wrap .input{padding-right:48px}.onboarding-shell button.onboarding-copy{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-height:36px;width:36px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--text-2);cursor:pointer;padding:0}.onboarding-shell button.onboarding-copy:hover{background:var(--surface-2);color:var(--text)}.onboarding-shell button.onboarding-copy:focus-visible{outline:3px solid #087d36;outline-offset:1px}
