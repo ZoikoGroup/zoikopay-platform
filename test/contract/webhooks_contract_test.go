@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zoiko/zoikopay/internal/notify/domain"
 )
@@ -214,6 +215,41 @@ func TestWebhookContract(t *testing.T) {
 					t.Errorf("%s: response schema %s has a url property", op, name)
 				}
 			}
+		}
+	})
+
+	t.Run("quarantined is described as the retry classifier decides it", func(t *testing.T) {
+		desc := strings.Join(strings.Fields(pub["schemas"]["WebhookDeliveryStatus"]), " ")
+		// Every outcome that ends a delivery as quarantined (domain.Schedule.After) is named, and no other.
+		named := map[domain.OutcomeClass][]string{
+			domain.OutcomeRejected: {"a 4xx other than 408, 425 or 429"},
+			domain.OutcomeRedirect: {"a redirect (3xx, never followed)"},
+			domain.OutcomeBlocked:  {"a TLS failure", "an unsafe URL, DNS answer or address"},
+		}
+		s := domain.Schedule{Delays: []time.Duration{0, time.Minute}, TTL: time.Hour}
+		at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		for _, c := range []domain.OutcomeClass{domain.OutcomeAcknowledged, domain.OutcomeRetryable, domain.OutcomeNoAnswer,
+			domain.OutcomeRedirect, domain.OutcomeRejected, domain.OutcomeBlocked} {
+			quarantines := s.After(c, 1, at, at, 0, nil).Status == domain.DeliveryQuarantined
+			phrases, ok := named[c]
+			if quarantines != ok {
+				t.Errorf("%s: quarantines %v, but the test names it %v", c, quarantines, ok)
+			}
+			for _, p := range phrases {
+				if !strings.Contains(desc, p) {
+					t.Errorf("WebhookDeliveryStatus does not say %q (%s)", p, c)
+				}
+			}
+		}
+		// "a 4xx other than 408, 425 or 429" is exactly what the classifier rejects.
+		for code := 400; code <= 499; code++ {
+			retried := code == 408 || code == 425 || code == 429
+			if got := domain.ClassifyStatus(code); (got == domain.OutcomeRejected) == retried {
+				t.Errorf("status %d is %s", code, got)
+			}
+		}
+		if strings.Contains(desc, "410 or a refused redirect") {
+			t.Error("WebhookDeliveryStatus still says quarantined means only 410 or a refused redirect")
 		}
 	})
 

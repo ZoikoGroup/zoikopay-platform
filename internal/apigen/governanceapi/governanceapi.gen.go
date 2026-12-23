@@ -580,7 +580,7 @@ type WebhookDelivery struct {
 	Object        WebhookDeliveryObject  `json:"object"`
 	ResendOf      *string                `json:"resend_of,omitempty"`
 
-	// Status leased is being sent; exhausted gave up after the retries or the 24-hour limit; quarantined was rejected (410 or a refused redirect); held waits for a paused endpoint (Q45 45.16).
+	// Status leased is being sent; exhausted gave up after the retries or the 24-hour limit; quarantined stopped without a retry: the endpoint answered a 4xx other than 408, 425 or 429, or a redirect (3xx, never followed), or the send was blocked (a TLS failure, or an unsafe URL, DNS answer or address); held waits for a paused endpoint (Q45 45.16).
 	Status WebhookDeliveryStatus `json:"status"`
 }
 
@@ -600,7 +600,7 @@ type WebhookDeliveryList struct {
 // WebhookDeliveryListObject defines model for WebhookDeliveryList.Object.
 type WebhookDeliveryListObject string
 
-// WebhookDeliveryStatus leased is being sent; exhausted gave up after the retries or the 24-hour limit; quarantined was rejected (410 or a refused redirect); held waits for a paused endpoint (Q45 45.16).
+// WebhookDeliveryStatus leased is being sent; exhausted gave up after the retries or the 24-hour limit; quarantined stopped without a retry: the endpoint answered a 4xx other than 408, 425 or 429, or a redirect (3xx, never followed), or the send was blocked (a TLS failure, or an unsafe URL, DNS answer or address); held waits for a paused endpoint (Q45 45.16).
 type WebhookDeliveryStatus string
 
 // WebhookEnabledEvents Public event types to send; only available types. Test events are sent regardless.

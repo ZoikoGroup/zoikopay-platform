@@ -896,8 +896,10 @@ components:
       type: string
       description: >-
         leased is being sent; exhausted gave up after the retries or the 24-hour
-        limit; quarantined was rejected (410 or a refused redirect); held waits
-        for a paused endpoint (Q45 45.16).
+        limit; quarantined stopped without a retry: the endpoint answered a 4xx
+        other than 408, 425 or 429, or a redirect (3xx, never followed), or the
+        send was blocked (a TLS failure, or an unsafe URL, DNS answer or
+        address); held waits for a paused endpoint (Q45 45.16).
       enum: [queued, leased, acknowledged, retry_scheduled, quarantined, exhausted, held]
     WebhookAttemptOutcome:
       type: string
