@@ -538,6 +538,36 @@ func (q *Queries) GetIntake(ctx context.Context, eventID string) (NotifyEventInt
 	return i, err
 }
 
+const getOpenAttemptStart = `-- name: GetOpenAttemptStart :one
+SELECT s.attempt_id, s.public_id, s.delivery_id, s.tenant_id, s.attempt_number, s.fence_epoch, s.signing_key_id, s.signed_at_utc FROM notify.webhook_attempt_starts s
+WHERE s.delivery_id = $1 AND s.fence_epoch = $2
+  AND NOT EXISTS (SELECT 1 FROM notify.webhook_attempts a WHERE a.attempt_id = s.attempt_id)
+ORDER BY s.attempt_number DESC
+LIMIT 1
+`
+
+type GetOpenAttemptStartParams struct {
+	DeliveryID string
+	FenceEpoch int64
+}
+
+// The attempt an IN_FLIGHT delivery's worker started and never finished.
+func (q *Queries) GetOpenAttemptStart(ctx context.Context, arg GetOpenAttemptStartParams) (NotifyWebhookAttemptStart, error) {
+	row := q.db.QueryRow(ctx, getOpenAttemptStart, arg.DeliveryID, arg.FenceEpoch)
+	var i NotifyWebhookAttemptStart
+	err := row.Scan(
+		&i.AttemptID,
+		&i.PublicID,
+		&i.DeliveryID,
+		&i.TenantID,
+		&i.AttemptNumber,
+		&i.FenceEpoch,
+		&i.SigningKeyID,
+		&i.SignedAtUtc,
+	)
+	return i, err
+}
+
 const getPublicEvent = `-- name: GetPublicEvent :one
 SELECT event_id, public_id, environment, tenant_id, merchant_id, event_type, schema_version, api_version, simulated, payload, payload_sha256, occurred_at_utc, created_at_utc FROM notify.public_events WHERE event_id = $1
 `
@@ -725,6 +755,38 @@ func (q *Queries) InsertAttempt(ctx context.Context, arg InsertAttemptParams) er
 		arg.TransportError,
 		arg.ResponseSha256,
 		arg.ConnectedIp,
+	)
+	return err
+}
+
+const insertAttemptStart = `-- name: InsertAttemptStart :exec
+INSERT INTO notify.webhook_attempt_starts (
+    attempt_id, public_id, delivery_id, tenant_id, attempt_number, fence_epoch, signing_key_id, signed_at_utc)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertAttemptStartParams struct {
+	AttemptID     string
+	PublicID      string
+	DeliveryID    string
+	TenantID      string
+	AttemptNumber int32
+	FenceEpoch    int64
+	SigningKeyID  string
+	SignedAtUtc   time.Time
+}
+
+// Written before the send (04-07 §9 IN_FLIGHT); the fence trigger refuses a stale lease.
+func (q *Queries) InsertAttemptStart(ctx context.Context, arg InsertAttemptStartParams) error {
+	_, err := q.db.Exec(ctx, insertAttemptStart,
+		arg.AttemptID,
+		arg.PublicID,
+		arg.DeliveryID,
+		arg.TenantID,
+		arg.AttemptNumber,
+		arg.FenceEpoch,
+		arg.SigningKeyID,
+		arg.SignedAtUtc,
 	)
 	return err
 }
@@ -1631,6 +1693,51 @@ func (q *Queries) ListSubscriptions(ctx context.Context, endpointID string) ([]N
 	return items, nil
 }
 
+const lockLeasedDelivery = `-- name: LockLeasedDelivery :one
+SELECT delivery_id, public_id, endpoint_id, event_id, environment, tenant_id, cell_id, legal_entity_id, kind, status, attempts, next_due_at_utc, expires_at_utc, fence_epoch, lease_owner, lease_until_utc, last_class, created_at_utc, updated_at_utc, completed_at_utc, resend_of, sign_with_key_id FROM notify.webhook_deliveries
+WHERE delivery_id = $1 AND status = 'LEASED' AND fence_epoch = $2 AND lease_until_utc > $3
+FOR UPDATE
+`
+
+type LockLeasedDeliveryParams struct {
+	DeliveryID string
+	FenceEpoch int64
+	Now        *time.Time
+}
+
+// The delivery while this dispatcher still holds a live lease on it (the
+// current fence, not run out), locked until the attempt's start is written.
+// No row: the lease moved on or ran out, and nothing is sent.
+func (q *Queries) LockLeasedDelivery(ctx context.Context, arg LockLeasedDeliveryParams) (NotifyWebhookDelivery, error) {
+	row := q.db.QueryRow(ctx, lockLeasedDelivery, arg.DeliveryID, arg.FenceEpoch, arg.Now)
+	var i NotifyWebhookDelivery
+	err := row.Scan(
+		&i.DeliveryID,
+		&i.PublicID,
+		&i.EndpointID,
+		&i.EventID,
+		&i.Environment,
+		&i.TenantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.Kind,
+		&i.Status,
+		&i.Attempts,
+		&i.NextDueAtUtc,
+		&i.ExpiresAtUtc,
+		&i.FenceEpoch,
+		&i.LeaseOwner,
+		&i.LeaseUntilUtc,
+		&i.LastClass,
+		&i.CreatedAtUtc,
+		&i.UpdatedAtUtc,
+		&i.CompletedAtUtc,
+		&i.ResendOf,
+		&i.SignWithKeyID,
+	)
+	return i, err
+}
+
 const lockSigningKey = `-- name: LockSigningKey :one
 SELECT key_id, public_id, endpoint_id, tenant_id, secret_ciphertext, kek_id, state, created_at_utc, activated_at_utc, retired_at_utc, revoked_at_utc FROM notify.webhook_signing_keys WHERE key_id = $1 FOR SHARE
 `
@@ -1654,6 +1761,27 @@ func (q *Queries) LockSigningKey(ctx context.Context, keyID string) (NotifyWebho
 		&i.RevokedAtUtc,
 	)
 	return i, err
+}
+
+const markDeliveryInFlight = `-- name: MarkDeliveryInFlight :execrows
+UPDATE notify.webhook_deliveries SET status = 'IN_FLIGHT', updated_at_utc = $1
+WHERE delivery_id = $2 AND status = 'LEASED' AND fence_epoch = $3
+`
+
+type MarkDeliveryInFlightParams struct {
+	Now        time.Time
+	DeliveryID string
+	FenceEpoch int64
+}
+
+// Goes from LEASED to IN_FLIGHT once the attempt's start is written, only for
+// the current fence epoch: a dispatcher whose lease moved on sends nothing (0 rows).
+func (q *Queries) MarkDeliveryInFlight(ctx context.Context, arg MarkDeliveryInFlightParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markDeliveryInFlight, arg.Now, arg.DeliveryID, arg.FenceEpoch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markIntakeProcessed = `-- name: MarkIntakeProcessed :execrows
@@ -1699,7 +1827,7 @@ UPDATE notify.webhook_deliveries
 SET status = $1, attempts = attempts + 1, next_due_at_utc = $2,
     lease_owner = NULL, lease_until_utc = NULL, last_class = $3::text, updated_at_utc = $4,
     completed_at_utc = $5
-WHERE delivery_id = $6 AND status = 'LEASED' AND fence_epoch = $7
+WHERE delivery_id = $6 AND status = 'IN_FLIGHT' AND fence_epoch = $7
 `
 
 type RecordDeliveryOutcomeParams struct {

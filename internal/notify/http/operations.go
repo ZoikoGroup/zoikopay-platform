@@ -637,9 +637,12 @@ func wireDelivery(d app.DeliveryView) governanceapi.WebhookDelivery {
 				SignedAt: a.SignedAt, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt,
 				Outcome: lower[governanceapi.WebhookAttemptOutcome](a.Outcome), HttpStatus: a.HTTPStatus, ConnectedIp: a.ConnectedIP,
 			}
+			// Only the public transport errors are shown: an abandoned attempt
+			// (its worker stopped, 45.G3) is a plain no_answer.
 			if a.TransportError != nil {
-				te := lower[governanceapi.WebhookAttemptTransportError](*a.TransportError)
-				wa.TransportError = &te
+				if te := lower[governanceapi.WebhookAttemptTransportError](*a.TransportError); te.Valid() {
+					wa.TransportError = &te
+				}
 			}
 			list = append(list, wa)
 		}

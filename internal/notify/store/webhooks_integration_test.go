@@ -147,6 +147,7 @@ func newFixture(t *testing.T, ctx context.Context, gov *pgxpool.Pool, now time.T
 var tenantTables = []string{
 	"notify.webhook_endpoints", "notify.webhook_signing_keys", "notify.public_events",
 	"notify.webhook_deliveries", "notify.webhook_attempts", "notify.webhook_subscriptions",
+	"notify.webhook_attempt_starts",
 }
 
 // TestWebhookStore checks the notify webhook tables against the real
@@ -180,15 +181,22 @@ func TestWebhookStore(t *testing.T) {
 	}
 
 	t.Run("tenant isolation on every tenant table", func(t *testing.T) {
-		// One attempt per tenant so webhook_attempts has rows too.
+		// One attempt (start and outcome) per tenant so the attempt tables have rows too.
 		for _, f := range []fixture{a, b} {
 			err := inTenant(ctx, gov, f.scope, func(q *store.Queries, _ pgx.Tx) error {
 				if _, err := q.LeaseDelivery(ctx, store.LeaseDeliveryParams{LeaseOwner: "w1", LeaseUntilUtc: now.Add(time.Minute), Now: now, DeliveryID: f.delivery}); err != nil {
 					return err
 				}
+				id, pub := ids.NewInternal(), ids.NewPublic(ids.DeliveryAttempt)
+				if err := q.InsertAttemptStart(ctx, store.InsertAttemptStartParams{
+					AttemptID: id, PublicID: pub, DeliveryID: f.delivery, TenantID: f.scope.TenantID,
+					AttemptNumber: 1, FenceEpoch: 1, SigningKeyID: f.key, SignedAtUtc: now,
+				}); err != nil {
+					return err
+				}
 				status := int32(500)
 				return q.InsertAttempt(ctx, store.InsertAttemptParams{
-					AttemptID: ids.NewInternal(), PublicID: ids.NewPublic(ids.DeliveryAttempt), DeliveryID: f.delivery,
+					AttemptID: id, PublicID: pub, DeliveryID: f.delivery,
 					TenantID: f.scope.TenantID, AttemptNumber: 1, FenceEpoch: 1, SigningKeyID: &f.key, SignedAtUtc: &now,
 					StartedAtUtc: now, FinishedAtUtc: now, OutcomeClass: "RETRYABLE", HttpStatus: &status,
 				})
@@ -305,6 +313,7 @@ func TestWebhookStore(t *testing.T) {
 		for _, stmt := range []string{
 			`UPDATE notify.public_events SET simulated = false`,
 			`UPDATE notify.webhook_attempts SET http_status = 200`,
+			`UPDATE notify.webhook_attempt_starts SET signed_at_utc = now()`,
 			`TRUNCATE notify.public_events CASCADE`,
 		} {
 			_, err := su.Exec(ctx, stmt)
@@ -480,11 +489,32 @@ func TestWebhookStore(t *testing.T) {
 			t.Fatalf("takeover: %+v, %v", d2, err)
 		}
 
-		attempt := func(fence int64) error {
+		// A worker writes its attempt's start, goes IN_FLIGHT, sends, then
+		// writes the outcome (45.G3). Each step is fenced.
+		type started struct{ id, pub string }
+		start := func(fence int64) (started, error) {
+			a := started{ids.NewInternal(), ids.NewPublic(ids.DeliveryAttempt)}
+			return a, inTenant(ctx, gov, f.scope, func(q *store.Queries, _ pgx.Tx) error {
+				return q.InsertAttemptStart(ctx, store.InsertAttemptStartParams{
+					AttemptID: a.id, PublicID: a.pub, DeliveryID: f.delivery, TenantID: f.scope.TenantID,
+					AttemptNumber: 1, FenceEpoch: fence, SigningKeyID: f.key, SignedAtUtc: now,
+				})
+			})
+		}
+		inFlight := func(fence int64) (int64, error) {
+			var n int64
+			err := inTenant(ctx, gov, f.scope, func(q *store.Queries, _ pgx.Tx) error {
+				var err error
+				n, err = q.MarkDeliveryInFlight(ctx, store.MarkDeliveryInFlightParams{Now: now, DeliveryID: f.delivery, FenceEpoch: fence})
+				return err
+			})
+			return n, err
+		}
+		attempt := func(a started, fence int64) error {
 			return inTenant(ctx, gov, f.scope, func(q *store.Queries, _ pgx.Tx) error {
 				st := int32(204)
 				return q.InsertAttempt(ctx, store.InsertAttemptParams{
-					AttemptID: ids.NewInternal(), PublicID: ids.NewPublic(ids.DeliveryAttempt), DeliveryID: f.delivery,
+					AttemptID: a.id, PublicID: a.pub, DeliveryID: f.delivery,
 					TenantID: f.scope.TenantID, AttemptNumber: 1, FenceEpoch: fence, SigningKeyID: &f.key, SignedAtUtc: &now,
 					StartedAtUtc: now, FinishedAtUtc: now, OutcomeClass: "ACKNOWLEDGED", HttpStatus: &st,
 				})
@@ -502,15 +532,39 @@ func TestWebhookStore(t *testing.T) {
 			})
 			return n, err
 		}
-		want(t, "stale worker's attempt", attempt(1), restrictViolation)
+		_, err = start(1)
+		want(t, "stale worker's attempt start", err, restrictViolation)
+		if n, err := inFlight(1); err != nil || n != 0 {
+			t.Errorf("stale worker goes in flight: %d rows, %v; want 0", n, err)
+		}
+		want(t, "stale worker's attempt", attempt(started{ids.NewInternal(), ids.NewPublic(ids.DeliveryAttempt)}, 1), restrictViolation)
 		if n, err := outcome(1); err != nil || n != 0 {
 			t.Errorf("stale worker's outcome: %d rows, %v; want 0", n, err)
 		}
-		if err := attempt(2); err != nil {
-			t.Fatalf("current worker's attempt: %v", err)
+		want(t, "in flight before the attempt's start is written", exec(ctx, gov, f.scope,
+			`UPDATE notify.webhook_deliveries SET status = 'IN_FLIGHT' WHERE delivery_id = $1`, f.delivery), restrictViolation)
+		cur, err := start(2)
+		if err != nil {
+			t.Fatalf("current worker's attempt start: %v", err)
 		}
+		if n, err := outcome(2); err != nil || n != 0 {
+			t.Errorf("outcome of a LEASED delivery: %d rows, %v; want 0 (not in flight yet)", n, err)
+		}
+		if n, err := inFlight(2); err != nil || n != 1 {
+			t.Fatalf("current worker goes in flight: %d rows, %v", n, err)
+		}
+		want(t, "leave IN_FLIGHT without an outcome", exec(ctx, gov, f.scope,
+			`UPDATE notify.webhook_deliveries SET status = 'QUEUED', lease_owner = NULL, lease_until_utc = NULL, next_due_at_utc = now()
+			 WHERE delivery_id = $1`, f.delivery), restrictViolation)
+		want(t, "a new lease while in flight", exec(ctx, gov, f.scope,
+			`UPDATE notify.webhook_deliveries SET status = 'LEASED', fence_epoch = fence_epoch + 1, lease_owner = 'w3' WHERE delivery_id = $1`,
+			f.delivery), restrictViolation)
 		if n, err := outcome(2); err != nil || n != 1 {
 			t.Fatalf("current worker's outcome: %d rows, %v", n, err)
+		}
+		want(t, "an attempt without its start", attempt(started{ids.NewInternal(), ids.NewPublic(ids.DeliveryAttempt)}, 2), foreignKeyViolation)
+		if err := attempt(cur, 2); err != nil {
+			t.Fatalf("current worker's attempt: %v", err)
 		}
 		want(t, "a final delivery cannot change", exec(ctx, gov, f.scope,
 			`UPDATE notify.webhook_deliveries SET status = 'QUEUED', completed_at_utc = NULL, next_due_at_utc = now() WHERE delivery_id = $1`,

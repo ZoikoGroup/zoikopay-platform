@@ -37,6 +37,9 @@ const (
 	TransportConnect                      // connection refused or reset
 	TransportTLS                          // certificate or handshake failure
 	TransportUnsafe                       // the egress policy refused the URL, DNS answer or address
+	// TransportAbandoned: the worker stopped after it started the attempt and
+	// before it wrote the outcome. Whether the endpoint got it is unknown.
+	TransportAbandoned
 )
 
 // ClassifyStatus maps an HTTP status code to its outcome (04-07 §9 table).
@@ -56,7 +59,7 @@ func ClassifyStatus(code int) OutcomeClass {
 // ClassifyTransport maps a failure below HTTP to its outcome.
 func ClassifyTransport(t Transport) OutcomeClass {
 	switch t {
-	case TransportTimeout, TransportConnect:
+	case TransportTimeout, TransportConnect, TransportAbandoned:
 		return OutcomeNoAnswer
 	default:
 		return OutcomeBlocked
@@ -68,14 +71,26 @@ type DeliveryStatus string
 
 // Delivery states.
 const (
-	DeliveryQueued         DeliveryStatus = "QUEUED"
-	DeliveryLeased         DeliveryStatus = "LEASED"
+	DeliveryQueued DeliveryStatus = "QUEUED"
+	DeliveryLeased DeliveryStatus = "LEASED"
+	// DeliveryInFlight: the attempt's start is written and the request is
+	// being sent (04-07 §9). Shown publicly as LEASED (45.17).
+	DeliveryInFlight       DeliveryStatus = "IN_FLIGHT"
 	DeliveryAcknowledged   DeliveryStatus = "ACKNOWLEDGED"
 	DeliveryRetryScheduled DeliveryStatus = "RETRY_SCHEDULED"
 	DeliveryQuarantined    DeliveryStatus = "QUARANTINED"
 	DeliveryExhausted      DeliveryStatus = "EXHAUSTED"
 	DeliveryHeld           DeliveryStatus = "HELD"
 )
+
+// Public is the status the API shows: IN_FLIGHT is a step inside LEASED there
+// (OPEN_QUESTIONS Q45 45.17), so the public contract keeps its states.
+func (s DeliveryStatus) Public() DeliveryStatus {
+	if s == DeliveryInFlight {
+		return DeliveryLeased
+	}
+	return s
+}
 
 // Final reports whether no further attempt is made without an explicit resend.
 func (s DeliveryStatus) Final() bool {

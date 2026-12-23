@@ -107,6 +107,20 @@ FROM (
 WHERE d.delivery_id = due.delivery_id
 RETURNING d.*;
 
+-- name: LockLeasedDelivery :one
+-- The delivery while this dispatcher still holds a live lease on it (the
+-- current fence, not run out), locked until the attempt's start is written.
+-- No row: the lease moved on or ran out, and nothing is sent.
+SELECT * FROM notify.webhook_deliveries
+WHERE delivery_id = @delivery_id AND status = 'LEASED' AND fence_epoch = @fence_epoch AND lease_until_utc > @now
+FOR UPDATE;
+
+-- name: MarkDeliveryInFlight :execrows
+-- Goes from LEASED to IN_FLIGHT once the attempt's start is written, only for
+-- the current fence epoch: a dispatcher whose lease moved on sends nothing (0 rows).
+UPDATE notify.webhook_deliveries SET status = 'IN_FLIGHT', updated_at_utc = @now
+WHERE delivery_id = @delivery_id AND status = 'LEASED' AND fence_epoch = @fence_epoch;
+
 -- name: RecordDeliveryOutcome :execrows
 -- Ends the lease with the attempt's result, only for the current fence epoch:
 -- a stale dispatcher changes nothing (0 rows).
@@ -114,7 +128,7 @@ UPDATE notify.webhook_deliveries
 SET status = @status, attempts = attempts + 1, next_due_at_utc = sqlc.narg(next_due_at_utc),
     lease_owner = NULL, lease_until_utc = NULL, last_class = @last_class::text, updated_at_utc = @now,
     completed_at_utc = sqlc.narg(completed_at_utc)
-WHERE delivery_id = @delivery_id AND status = 'LEASED' AND fence_epoch = @fence_epoch;
+WHERE delivery_id = @delivery_id AND status = 'IN_FLIGHT' AND fence_epoch = @fence_epoch;
 
 -- name: HoldDelivery :execrows
 -- Ends the lease without an attempt (the endpoint cannot receive now).
@@ -138,6 +152,20 @@ VALUES (
     @attempt_id, @public_id, @delivery_id, @tenant_id, @attempt_number, @fence_epoch, sqlc.narg(signing_key_id),
     sqlc.narg(signed_at_utc), @started_at_utc, @finished_at_utc, @outcome_class, sqlc.narg(http_status),
     sqlc.narg(transport_error), sqlc.narg(response_sha256), sqlc.narg(connected_ip));
+
+-- name: InsertAttemptStart :exec
+-- Written before the send (04-07 §9 IN_FLIGHT); the fence trigger refuses a stale lease.
+INSERT INTO notify.webhook_attempt_starts (
+    attempt_id, public_id, delivery_id, tenant_id, attempt_number, fence_epoch, signing_key_id, signed_at_utc)
+VALUES (@attempt_id, @public_id, @delivery_id, @tenant_id, @attempt_number, @fence_epoch, @signing_key_id, @signed_at_utc);
+
+-- name: GetOpenAttemptStart :one
+-- The attempt an IN_FLIGHT delivery's worker started and never finished.
+SELECT s.* FROM notify.webhook_attempt_starts s
+WHERE s.delivery_id = @delivery_id AND s.fence_epoch = @fence_epoch
+  AND NOT EXISTS (SELECT 1 FROM notify.webhook_attempts a WHERE a.attempt_id = s.attempt_id)
+ORDER BY s.attempt_number DESC
+LIMIT 1;
 
 -- name: ListAttempts :many
 SELECT * FROM notify.webhook_attempts WHERE delivery_id = @delivery_id ORDER BY attempt_number;

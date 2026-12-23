@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/zoiko/zoikopay/internal/notify/domain"
 	"github.com/zoiko/zoikopay/internal/notify/store"
 	"github.com/zoiko/zoikopay/internal/platform/db"
 	"github.com/zoiko/zoikopay/internal/platform/ids"
@@ -108,7 +109,7 @@ func (s *Service) ListDeliveries(ctx context.Context, ref EndpointRef, page Page
 		for _, r := range rows {
 			out = append(out, DeliveryView{
 				DeliveryID: r.PublicID, EndpointID: ep.PublicID, EventID: r.EventPublicID, EventType: r.EventType,
-				Kind: r.Kind, ResendOf: r.ResendOfPublicID, Status: r.Status, Attempts: int(r.Attempts),
+				Kind: r.Kind, ResendOf: r.ResendOfPublicID, Status: publicStatus(r.Status), Attempts: int(r.Attempts),
 				LastOutcome: r.LastClass, NextDue: r.NextDueAtUtc, ExpiresAt: r.ExpiresAtUtc, CreatedAt: r.CreatedAtUtc,
 				CompletedAt: r.CompletedAtUtc,
 			})
@@ -123,6 +124,12 @@ func (s *Service) ListDeliveries(ctx context.Context, ref EndpointRef, page Page
 		out = out[:limit-1]
 	}
 	return out, more, nil
+}
+
+// publicStatus is a delivery's status as the API shows it: IN_FLIGHT is
+// shown as LEASED (45.17).
+func publicStatus(status string) string {
+	return string(domain.DeliveryStatus(status).Public())
 }
 
 // GetDelivery returns one delivery of the merchant with its attempts.
@@ -145,7 +152,7 @@ func (s *Service) GetDelivery(ctx context.Context, scope db.Tenant, merchantID, 
 		}
 		out = DeliveryView{
 			DeliveryID: d.PublicID, EndpointID: d.EndpointPublicID, EventID: d.EventPublicID, EventType: d.EventType,
-			Kind: d.Kind, ResendOf: d.ResendOfPublicID, Status: d.Status, Attempts: int(d.Attempts),
+			Kind: d.Kind, ResendOf: d.ResendOfPublicID, Status: publicStatus(d.Status), Attempts: int(d.Attempts),
 			LastOutcome: d.LastClass, NextDue: d.NextDueAtUtc, ExpiresAt: d.ExpiresAtUtc, CreatedAt: d.CreatedAtUtc,
 			CompletedAt: d.CompletedAtUtc, AttemptList: []AttemptView{},
 		}

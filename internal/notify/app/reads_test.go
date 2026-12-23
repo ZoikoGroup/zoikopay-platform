@@ -39,3 +39,15 @@ func TestPageLimits(t *testing.T) {
 		t.Errorf("page after: %d, %v, %v", n, got, err)
 	}
 }
+
+// IN_FLIGHT is a step inside LEASED in the API (45.17); every other status
+// is shown as it is.
+func TestPublicStatus(t *testing.T) {
+	for in, want := range map[string]string{
+		"IN_FLIGHT": "LEASED", "LEASED": "LEASED", "QUEUED": "QUEUED", "ACKNOWLEDGED": "ACKNOWLEDGED", "HELD": "HELD",
+	} {
+		if got := publicStatus(in); got != want {
+			t.Errorf("publicStatus(%s) = %s; want %s", in, got, want)
+		}
+	}
+}

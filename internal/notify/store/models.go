@@ -143,6 +143,17 @@ type NotifyWebhookAttempt struct {
 	ConnectedIp    *string
 }
 
+type NotifyWebhookAttemptStart struct {
+	AttemptID     string
+	PublicID      string
+	DeliveryID    string
+	TenantID      string
+	AttemptNumber int32
+	FenceEpoch    int64
+	SigningKeyID  string
+	SignedAtUtc   time.Time
+}
+
 type NotifyWebhookDelivery struct {
 	DeliveryID     string
 	PublicID       string

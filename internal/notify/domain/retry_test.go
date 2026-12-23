@@ -42,12 +42,25 @@ func TestClassifyEveryStatus(t *testing.T) {
 	}
 }
 
+func TestInFlightIsPubliclyLeased(t *testing.T) {
+	if DeliveryInFlight.Public() != DeliveryLeased || DeliveryInFlight.Final() {
+		t.Error("IN_FLIGHT is shown as LEASED (45.17) and is not final")
+	}
+	for _, s := range []DeliveryStatus{DeliveryQueued, DeliveryLeased, DeliveryAcknowledged, DeliveryRetryScheduled, DeliveryQuarantined, DeliveryExhausted, DeliveryHeld} {
+		if s.Public() != s {
+			t.Errorf("%s is shown as %s", s, s.Public())
+		}
+	}
+}
+
 func TestClassifyTransport(t *testing.T) {
 	want := map[Transport]OutcomeClass{
 		TransportTimeout: OutcomeNoAnswer, // unknown, not failed
 		TransportConnect: OutcomeNoAnswer,
 		TransportTLS:     OutcomeBlocked,
 		TransportUnsafe:  OutcomeBlocked,
+		// A worker stopped mid-send: whether it arrived is unknown, so it is retried.
+		TransportAbandoned: OutcomeNoAnswer,
 	}
 	for tr, w := range want {
 		if got := ClassifyTransport(tr); got != w {

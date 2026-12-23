@@ -284,7 +284,10 @@ type Stats struct {
 	Sent    int // attempts made and recorded
 	Stale   int // attempts made whose result was refused (the lease had moved on)
 	Settled int // deliveries ended without an attempt (expired or held)
-	Unsent  int // leased deliveries not sent: their key may no longer sign; the next lease decides
+	Unsent  int // leased deliveries not sent: their key may no longer sign, or the lease ran out before the send
+	// Abandoned counts attempts another worker started and never finished:
+	// recorded as no answer once their lease ran out, then retried (45.G3).
+	Abandoned int
 }
 
 // RunOnce sends every due delivery once. Several dispatchers may run at the
@@ -311,13 +314,16 @@ func (s *Service) RunOnce(ctx context.Context, worker string) (Stats, error) {
 	return st, errors.Join(errs...)
 }
 
-// job is a leased delivery and what is needed to send it.
+// job is a leased delivery and what is needed to send it. attemptID and
+// attemptPublicID are set when the attempt's start is written (sign).
 type job struct {
-	scope    db.Tenant
-	delivery store.NotifyWebhookDelivery
-	endpoint store.NotifyWebhookEndpoint
-	event    store.NotifyPublicEvent
-	key      store.NotifyWebhookSigningKey
+	scope           db.Tenant
+	delivery        store.NotifyWebhookDelivery
+	endpoint        store.NotifyWebhookEndpoint
+	event           store.NotifyPublicEvent
+	key             store.NotifyWebhookSigningKey
+	attemptID       string
+	attemptPublicID string
 }
 
 var errStale = errors.New("stale lease")
@@ -333,8 +339,8 @@ func (s *Service) deliver(ctx context.Context, worker string, d store.DueSchedul
 		return err
 	}
 	res, signedAt, started, finished, err := s.attempt(ctx, j)
-	if errors.Is(err, errKeyChanged) {
-		st.Unsent++
+	if errors.Is(err, errKeyChanged) || errors.Is(err, errStale) {
+		st.Unsent++ // nothing was sent; the next lease decides
 		return nil
 	}
 	if err != nil {
@@ -364,7 +370,7 @@ func (s *Service) lease(ctx context.Context, worker string, d store.DueScheduleR
 			LeaseOwner: worker, LeaseUntilUtc: now.Add(s.cfg.LeaseFor), Now: now, DeliveryID: d.DeliveryID,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return s.realign(ctx, q, d.DeliveryID, now)
+			return s.realign(ctx, q, scope, d.DeliveryID, now, st)
 		}
 		if err != nil {
 			return err
@@ -434,22 +440,59 @@ func (s *Service) settle(ctx context.Context, q *store.Queries, dl store.NotifyW
 }
 
 // realign fixes a schedule row whose delivery could not be leased: finished,
-// held, leased by a live worker, or not due yet. A row locked by another
-// worker right now is left alone.
-func (s *Service) realign(ctx context.Context, q *store.Queries, deliveryID string, now time.Time) error {
+// held, leased or in flight with a live worker, in flight with a worker that
+// stopped, or not due yet. A row locked by another worker right now is left
+// alone.
+func (s *Service) realign(ctx context.Context, q *store.Queries, scope db.Tenant, deliveryID string, now time.Time, st *Stats) error {
 	dl, err := q.GetDelivery(ctx, deliveryID)
 	if err != nil {
 		return err
 	}
 	status := domain.DeliveryStatus(dl.Status)
+	leased := status == domain.DeliveryLeased || status == domain.DeliveryInFlight
 	switch {
 	case status.Final() || status == domain.DeliveryHeld:
 		return q.FinishSchedule(ctx, store.FinishScheduleParams{Now: now, DeliveryID: deliveryID})
-	case status == domain.DeliveryLeased && dl.LeaseUntilUtc != nil && dl.LeaseUntilUtc.After(now):
+	case leased && dl.LeaseUntilUtc != nil && dl.LeaseUntilUtc.After(now):
 		return q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: *dl.LeaseUntilUtc, DeliveryID: deliveryID})
+	case status == domain.DeliveryInFlight:
+		return s.abandon(ctx, q, scope, dl, now, st)
 	case dl.NextDueAtUtc != nil && dl.NextDueAtUtc.After(now):
 		return q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: *dl.NextDueAtUtc, DeliveryID: deliveryID})
 	}
+	return nil
+}
+
+// abandon ends an IN_FLIGHT delivery whose lease ran out before its worker
+// wrote the outcome (it stopped, or is still waiting past the lease): the
+// started attempt is recorded as no answer, transport ABANDONED, because
+// whether the endpoint got it is unknown (04-07 §9). It counts like any
+// unanswered attempt and the delivery retries on its schedule. If the worker
+// still answers later, its result is refused as stale.
+func (s *Service) abandon(ctx context.Context, q *store.Queries, scope db.Tenant, dl store.NotifyWebhookDelivery, now time.Time, st *Stats) error {
+	start, err := q.GetOpenAttemptStart(ctx, store.GetOpenAttemptStartParams{DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch})
+	if err != nil {
+		return fmt.Errorf("open attempt of in-flight delivery: %w", err)
+	}
+	if int(start.AttemptNumber) != int(dl.Attempts)+1 {
+		return fmt.Errorf("open attempt %d of in-flight delivery with %d attempts", start.AttemptNumber, dl.Attempts)
+	}
+	finished := *dl.LeaseUntilUtc // the worker had until then to answer
+	if finished.Before(start.SignedAtUtc) {
+		finished = start.SignedAtUtc
+	}
+	err = s.writeOutcome(ctx, q, scope, dl, outcome{
+		attemptID: start.AttemptID, publicID: start.PublicID, keyID: start.SigningKeyID,
+		signedAt: start.SignedAtUtc, started: start.SignedAtUtc, finished: finished,
+		res: Result{Transport: domain.TransportAbandoned},
+	}, now)
+	if errors.Is(err, errStale) {
+		return nil // another dispatcher recorded it first
+	}
+	if err != nil {
+		return err
+	}
+	st.Abandoned++
 	return nil
 }
 
@@ -491,12 +534,16 @@ func (s *Service) attempt(ctx context.Context, j *job) (res Result, signedAt, st
 // sign makes this attempt's signature in a short transaction that holds the
 // leased key's row FOR SHARE (04-07 WH-INV-13). A revoke, roll or expiry since
 // the lease is seen here and nothing is signed (errKeyChanged); a revoke or
-// roll that starts now waits until the signature is made. The send itself
+// roll that starts now waits until the signature is made. In the same
+// transaction the attempt's start is written and the delivery goes IN_FLIGHT
+// (04-07 §9, 45.G3), so a worker that stops during the send leaves a record;
+// a lease that ran out or moved on sends nothing (errStale). The send itself
 // stays outside any transaction.
 func (s *Service) sign(ctx context.Context, j *job) (h http.Header, signedAt time.Time, err error) {
 	epID := j.endpoint.PublicID
 	err = db.InTenantTx(ctx, s.pool, j.scope, func(tx pgx.Tx) error {
-		key, err := store.New(tx).LockSigningKey(ctx, j.key.KeyID)
+		q := store.New(tx)
+		key, err := q.LockSigningKey(ctx, j.key.KeyID)
 		if err != nil {
 			return fmt.Errorf("lock signing key: %w", err)
 		}
@@ -517,9 +564,38 @@ func (s *Service) sign(ctx context.Context, j *job) (h http.Header, signedAt tim
 			return fmt.Errorf("sign: %w", err)
 		}
 		h = deliveryHeaders(ts, key.PublicID, sig, j.event.PublicID, j.delivery.PublicID, epID)
-		return nil
+		return s.start(ctx, q, j, signedAt)
 	})
 	return h, signedAt, err
+}
+
+// start writes the attempt's start and moves the delivery to IN_FLIGHT, only
+// while this worker's lease is current and has not run out.
+func (s *Service) start(ctx context.Context, q *store.Queries, j *job, signedAt time.Time) error {
+	dl, err := q.LockLeasedDelivery(ctx, store.LockLeasedDeliveryParams{
+		DeliveryID: j.delivery.DeliveryID, FenceEpoch: j.delivery.FenceEpoch, Now: &signedAt,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errStale
+	}
+	if err != nil {
+		return fmt.Errorf("lock leased delivery: %w", err)
+	}
+	j.attemptID, j.attemptPublicID = s.ids.NewInternal(), s.ids.NewPublic(ids.DeliveryAttempt)
+	if err := q.InsertAttemptStart(ctx, store.InsertAttemptStartParams{
+		AttemptID: j.attemptID, PublicID: j.attemptPublicID, DeliveryID: dl.DeliveryID, TenantID: j.scope.TenantID,
+		AttemptNumber: dl.Attempts + 1, FenceEpoch: dl.FenceEpoch, SigningKeyID: j.key.KeyID, SignedAtUtc: signedAt,
+	}); err != nil {
+		return fmt.Errorf("write attempt start: %w", err)
+	}
+	n, err := q.MarkDeliveryInFlight(ctx, store.MarkDeliveryInFlightParams{Now: signedAt, DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch})
+	if err != nil {
+		return fmt.Errorf("mark in flight: %w", err)
+	}
+	if n != 1 {
+		return errStale
+	}
+	return nil
 }
 
 // signingKey is the domain view of a key row.
@@ -529,74 +605,89 @@ func signingKey(k store.NotifyWebhookSigningKey) domain.Key {
 
 var transportNames = map[domain.Transport]string{
 	domain.TransportTimeout: "TIMEOUT", domain.TransportConnect: "CONNECT",
-	domain.TransportTLS: "TLS", domain.TransportUnsafe: "UNSAFE",
+	domain.TransportTLS: "TLS", domain.TransportUnsafe: "UNSAFE", domain.TransportAbandoned: "ABANDONED",
 }
 
 // record stores the attempt and what follows it, only under the current
 // fence: a stale worker gets errStale and changes nothing.
 func (s *Service) record(ctx context.Context, j *job, res Result, signedAt, started, finished time.Time) error {
-	class := res.Class()
-	dl := j.delivery
-	attempt := int(dl.Attempts) + 1
-	next := s.cfg.Schedule(j.scope.Environment).After(class, attempt, dl.CreatedAtUtc, finished, res.RetryAfter, s.rnd)
 	return db.InTenantTx(ctx, s.pool, j.scope, func(tx pgx.Tx) error {
-		q := store.New(tx)
-		p := store.RecordDeliveryOutcomeParams{
-			Status: string(next.Status), LastClass: string(class), Now: finished, DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch,
-		}
-		if next.Status == domain.DeliveryRetryScheduled {
-			p.NextDueAtUtc = &next.DueAt
-		}
-		if next.Status.Final() {
-			p.CompletedAtUtc = &finished
-		}
-		n, err := q.RecordDeliveryOutcome(ctx, p)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return errStale
-		}
-		a := store.InsertAttemptParams{
-			AttemptID: s.ids.NewInternal(), PublicID: s.ids.NewPublic(ids.DeliveryAttempt), DeliveryID: dl.DeliveryID,
-			TenantID: j.scope.TenantID, AttemptNumber: int32(attempt), FenceEpoch: dl.FenceEpoch, //nolint:gosec // G115: attempts are at most 20.
-			SigningKeyID: &j.key.KeyID, SignedAtUtc: &signedAt, StartedAtUtc: started, FinishedAtUtc: finished,
-			OutcomeClass: string(class),
-		}
-		if res.Transport != 0 {
-			name := transportNames[res.Transport]
-			a.TransportError = &name
-		} else {
-			status := int32(res.Status) //nolint:gosec // G115: an HTTP status code.
-			a.HttpStatus, a.ResponseSha256 = &status, &res.ResponseSHA256
-		}
-		if res.ConnectedIP.IsValid() {
-			ip := res.ConnectedIP.String()
-			a.ConnectedIp = &ip
-		}
-		if err := q.InsertAttempt(ctx, a); err != nil {
-			return err
-		}
-		if next.Status.Final() {
-			if err := q.FinishSchedule(ctx, store.FinishScheduleParams{Now: finished, DeliveryID: dl.DeliveryID}); err != nil {
-				return err
-			}
-		} else if err := q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: next.DueAt, DeliveryID: dl.DeliveryID}); err != nil {
-			return err
-		}
-		if err := s.noteOutcome(ctx, q, dl, class, finished); err != nil {
-			return err
-		}
-		if class == domain.OutcomeAcknowledged && dl.Kind == "TEST" {
-			if err := s.verify(ctx, q, dl.EndpointID, finished); err != nil {
-				return err
-			}
-			if dl.SignWithKeyID != nil {
-				return s.confirmRoll(ctx, q, dl, finished)
-			}
-		}
-		return nil
+		return s.writeOutcome(ctx, store.New(tx), j.scope, j.delivery, outcome{
+			attemptID: j.attemptID, publicID: j.attemptPublicID, keyID: j.key.KeyID,
+			signedAt: signedAt, started: started, finished: finished, res: res,
+		}, finished)
 	})
+}
+
+// outcome is one started attempt's result, ready to record.
+type outcome struct {
+	attemptID, publicID, keyID  string
+	signedAt, started, finished time.Time
+	res                         Result
+}
+
+// writeOutcome ends the IN_FLIGHT delivery dl with the attempt's outcome at
+// time at, under dl's fence (errStale if it moved on), writes the attempt
+// with its start's IDs, and schedules what follows.
+func (s *Service) writeOutcome(ctx context.Context, q *store.Queries, scope db.Tenant, dl store.NotifyWebhookDelivery, o outcome, at time.Time) error {
+	class := o.res.Class()
+	attempt := int(dl.Attempts) + 1
+	next := s.cfg.Schedule(scope.Environment).After(class, attempt, dl.CreatedAtUtc, at, o.res.RetryAfter, s.rnd)
+	p := store.RecordDeliveryOutcomeParams{
+		Status: string(next.Status), LastClass: string(class), Now: at, DeliveryID: dl.DeliveryID, FenceEpoch: dl.FenceEpoch,
+	}
+	if next.Status == domain.DeliveryRetryScheduled {
+		p.NextDueAtUtc = &next.DueAt
+	}
+	if next.Status.Final() {
+		p.CompletedAtUtc = &at
+	}
+	n, err := q.RecordDeliveryOutcome(ctx, p)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errStale
+	}
+	a := store.InsertAttemptParams{
+		AttemptID: o.attemptID, PublicID: o.publicID, DeliveryID: dl.DeliveryID,
+		TenantID: scope.TenantID, AttemptNumber: int32(attempt), FenceEpoch: dl.FenceEpoch, //nolint:gosec // G115: attempts are at most 20.
+		SigningKeyID: &o.keyID, SignedAtUtc: &o.signedAt, StartedAtUtc: o.started, FinishedAtUtc: o.finished,
+		OutcomeClass: string(class),
+	}
+	if o.res.Transport != 0 {
+		name := transportNames[o.res.Transport]
+		a.TransportError = &name
+	} else {
+		status := int32(o.res.Status) //nolint:gosec // G115: an HTTP status code.
+		a.HttpStatus, a.ResponseSha256 = &status, &o.res.ResponseSHA256
+	}
+	if o.res.ConnectedIP.IsValid() {
+		ip := o.res.ConnectedIP.String()
+		a.ConnectedIp = &ip
+	}
+	if err := q.InsertAttempt(ctx, a); err != nil {
+		return err
+	}
+	if next.Status.Final() {
+		if err := q.FinishSchedule(ctx, store.FinishScheduleParams{Now: at, DeliveryID: dl.DeliveryID}); err != nil {
+			return err
+		}
+	} else if err := q.RescheduleDelivery(ctx, store.RescheduleDeliveryParams{DueAtUtc: next.DueAt, DeliveryID: dl.DeliveryID}); err != nil {
+		return err
+	}
+	if err := s.noteOutcome(ctx, q, dl, class, at); err != nil {
+		return err
+	}
+	if class == domain.OutcomeAcknowledged && dl.Kind == "TEST" {
+		if err := s.verify(ctx, q, dl.EndpointID, at); err != nil {
+			return err
+		}
+		if dl.SignWithKeyID != nil {
+			return s.confirmRoll(ctx, q, dl, at)
+		}
+	}
+	return nil
 }
 
 // confirmRoll switches to the NEXT key a roll test was signed with, once

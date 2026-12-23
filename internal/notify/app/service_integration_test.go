@@ -220,6 +220,38 @@ func (w *world) endpointStatus(t *testing.T, publicID string) (string, bool) {
 	return status, verified
 }
 
+type startRow struct {
+	Number   int
+	Fence    int64
+	Finished bool // its outcome is recorded under the same attempt ID
+}
+
+// starts lists a delivery's attempt starts (45.G3) and whether each has its
+// outcome.
+func (w *world) starts(t *testing.T, deliveryPublicID string) []startRow {
+	t.Helper()
+	rows, err := w.su.Query(w.ctx, `SELECT s.attempt_number, s.fence_epoch, a.attempt_id IS NOT NULL
+		FROM notify.webhook_attempt_starts s JOIN notify.webhook_deliveries d USING (delivery_id)
+		LEFT JOIN notify.webhook_attempts a ON a.attempt_id = s.attempt_id AND a.public_id = s.public_id
+		WHERE d.public_id = $1 ORDER BY s.attempt_number`, deliveryPublicID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []startRow
+	for rows.Next() {
+		var r startRow
+		if err := rows.Scan(&r.Number, &r.Fence, &r.Finished); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func run(t *testing.T, ctx context.Context, s *Service, worker string) Stats {
 	t.Helper()
 	st, err := s.RunOnce(ctx, worker)
@@ -398,24 +430,159 @@ func TestWebhookDispatcher(t *testing.T) {
 		}()
 		<-arrived
 
-		// Another dispatcher, after the slow one's lease ran out.
+		// Another dispatcher, after the slow one's lease ran out: the slow
+		// attempt was started (IN_FLIGHT), so it is recorded as no answer
+		// (45.G3) and the delivery is sent again under a new fence.
 		later := &clock{t: m.clk.Now().Add(31 * time.Second)}
 		fast, err := New(w.gov, w.sealer, m.h.sender, m.svc.cfg, WithClock(later.Now), WithRand(func() float64 { return 0 }))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st := run(t, ctx, fast, "fast"); st.Sent != 1 {
-			t.Fatalf("takeover stats %+v; want one attempt", st)
+		st1 := run(t, ctx, fast, "fast")
+		d := w.delivery(t, te.DeliveryID)
+		if d.NextDue != nil && d.NextDue.After(later.Now()) {
+			later.Advance(d.NextDue.Sub(later.Now()))
 		}
+		st2 := run(t, ctx, fast, "fast")
 		close(release)
+		if st1 != (Stats{Abandoned: 1}) || st2 != (Stats{Sent: 1}) {
+			t.Fatalf("takeover stats %+v then %+v; want the slow attempt abandoned, then one attempt", st1, st2)
+		}
 		if st := <-slow; st.Stale != 1 || st.Sent != 0 {
 			t.Errorf("slow dispatcher stats %+v; want its result refused as stale", st)
 		}
-		if d := w.delivery(t, te.DeliveryID); d.Status != "ACKNOWLEDGED" || d.Fence != 2 || d.Attempts != 1 {
-			t.Errorf("delivery %+v; want ACKNOWLEDGED under fence 2", d)
+		if d := w.delivery(t, te.DeliveryID); d.Status != "ACKNOWLEDGED" || d.Fence != 2 || d.Attempts != 2 {
+			t.Errorf("delivery %+v; want ACKNOWLEDGED under fence 2 after two attempts", d)
 		}
-		if a := w.attempts(t, te.DeliveryID); len(a) != 1 || a[0].Fence != 2 || a[0].Class != "ACKNOWLEDGED" {
-			t.Errorf("attempts %+v; want only the current worker's", a)
+		a := w.attempts(t, te.DeliveryID)
+		if len(a) != 2 || a[0].Fence != 1 || a[0].Class != "NO_ANSWER" || a[0].Transport == nil || *a[0].Transport != "ABANDONED" ||
+			a[1].Fence != 2 || a[1].Class != "ACKNOWLEDGED" {
+			t.Errorf("attempts %+v; want the slow one as abandoned, then the current worker's", a)
+		}
+		if s := w.starts(t, te.DeliveryID); len(s) != 2 || !s[0].Finished || !s[1].Finished {
+			t.Errorf("attempt starts %+v; want two, each with its outcome", s)
+		}
+	})
+
+	t.Run("an attempt is on record before it is sent; in flight shows as leased", func(t *testing.T) {
+		m := w.merchant(t, "TEST")
+		c := m.create(t, ctx)
+		te := m.test(t, ctx, c.EndpointID)
+
+		arrived, release := make(chan struct{}), make(chan struct{})
+		var first atomic.Bool
+		hold := func(http.ResponseWriter, *http.Request) bool {
+			if first.CompareAndSwap(false, true) {
+				close(arrived)
+				<-release
+			}
+			return false // then answered as usual
+		}
+		m.rcv.hook.Store(&hold)
+		var once sync.Once
+		free := func() { once.Do(func() { close(release) }) }
+		defer free()
+
+		done := make(chan Stats, 1)
+		go func() {
+			st, err := m.svc.RunOnce(ctx, "w1")
+			if err != nil {
+				t.Errorf("w1: %v", err)
+			}
+			done <- st
+		}()
+		<-arrived
+		// While the endpoint holds the request.
+		d, s, a := w.delivery(t, te.DeliveryID), w.starts(t, te.DeliveryID), w.attempts(t, te.DeliveryID)
+		v, err := m.svc.GetDelivery(ctx, m.scope, m.id, te.DeliveryID)
+		free()
+		if st := <-done; st != (Stats{Sent: 1}) {
+			t.Errorf("stats %+v; want one attempt", st)
+		}
+		if d.Status != "IN_FLIGHT" || d.Attempts != 0 || d.Fence != 1 {
+			t.Errorf("delivery during the send %+v; want IN_FLIGHT, no outcome yet", d)
+		}
+		if len(s) != 1 || s[0].Number != 1 || s[0].Fence != 1 || s[0].Finished || len(a) != 0 {
+			t.Errorf("during the send: starts %+v, outcomes %+v; want one open start", s, a)
+		}
+		if err != nil || v.Status != "LEASED" {
+			t.Errorf("public status during the send %q, %v; want LEASED (45.17)", v.Status, err)
+		}
+		if s := w.starts(t, te.DeliveryID); len(s) != 1 || !s[0].Finished {
+			t.Errorf("starts after the send %+v; want its outcome recorded under the same attempt", s)
+		}
+		if d := w.delivery(t, te.DeliveryID); d.Status != "ACKNOWLEDGED" || d.Attempts != 1 {
+			t.Errorf("delivery after the send %+v; want ACKNOWLEDGED", d)
+		}
+	})
+
+	t.Run("a worker that stops mid-send: the attempt counts as no answer and the delivery retries", func(t *testing.T) {
+		m := w.merchant(t, "TEST")
+		c := m.create(t, ctx)
+		te := m.test(t, ctx, c.EndpointID)
+
+		arrived := make(chan struct{})
+		var first atomic.Bool
+		hang := func(_ http.ResponseWriter, r *http.Request) bool {
+			if !first.CompareAndSwap(false, true) {
+				return false
+			}
+			close(arrived)
+			// The server sees the client go only once the body is read.
+			_, _ = io.Copy(io.Discard, r.Body)
+			select {
+			case <-r.Context().Done(): // the worker is gone
+			case <-time.After(20 * time.Second): // never hang the suite
+			}
+			return true
+		}
+		m.rcv.hook.Store(&hang)
+		wctx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			_, err := m.svc.RunOnce(wctx, "stops")
+			done <- err
+		}()
+		<-arrived
+		stop() // the worker stops mid-send; it writes no outcome
+		if err := <-done; err == nil {
+			t.Fatal("the stopped worker reported no error")
+		}
+		if d := w.delivery(t, te.DeliveryID); d.Status != "IN_FLIGHT" || d.Attempts != 0 {
+			t.Fatalf("after the stop %+v; want IN_FLIGHT with no outcome", d)
+		}
+		if st := run(t, ctx, m.svc, "w2"); st != (Stats{}) {
+			t.Errorf("before the lease runs out %+v; want nothing done", st)
+		}
+
+		m.clk.Advance(31 * time.Second)
+		if st := run(t, ctx, m.svc, "w2"); st != (Stats{Abandoned: 1}) {
+			t.Fatalf("after the lease ran out %+v; want one abandoned attempt", st)
+		}
+		d := w.delivery(t, te.DeliveryID)
+		if d.Status != "RETRY_SCHEDULED" || d.Attempts != 1 || d.Fence != 1 || d.NextDue == nil {
+			t.Fatalf("delivery %+v; want RETRY_SCHEDULED after one attempt", d)
+		}
+		if a := w.attempts(t, te.DeliveryID); len(a) != 1 || a[0].Class != "NO_ANSWER" || a[0].Status != nil ||
+			a[0].Transport == nil || *a[0].Transport != "ABANDONED" {
+			t.Errorf("attempts %+v; want one NO_ANSWER, transport ABANDONED", a)
+		}
+		if v, err := m.svc.GetDelivery(ctx, m.scope, m.id, te.DeliveryID); err != nil || v.Status != "RETRY_SCHEDULED" ||
+			len(v.AttemptList) != 1 || v.AttemptList[0].Outcome != "NO_ANSWER" {
+			t.Errorf("delivery view %+v, %v; want the abandoned attempt as no answer", v, err)
+		}
+
+		if d.NextDue.After(m.clk.Now()) {
+			m.clk.Advance(d.NextDue.Sub(m.clk.Now()))
+		}
+		if st := run(t, ctx, m.svc, "w3"); st != (Stats{Sent: 1}) {
+			t.Fatalf("retry %+v; want one attempt", st)
+		}
+		if d := w.delivery(t, te.DeliveryID); d.Status != "ACKNOWLEDGED" || d.Attempts != 2 || d.Fence != 2 {
+			t.Errorf("delivery %+v; want ACKNOWLEDGED on the second attempt", d)
+		}
+		if s := w.starts(t, te.DeliveryID); len(s) != 2 || !s[0].Finished || !s[1].Finished {
+			t.Errorf("attempt starts %+v; want two, each with its outcome", s)
 		}
 	})
 
