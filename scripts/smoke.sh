@@ -11,7 +11,7 @@ cd "$root"
 logdir="$(mktemp -d)"
 trap 'rm -rf "$logdir"' EXIT
 
-services=(gateway:8080 execution:8081 finance:8082 governance:8083 outbox-relay:8084 mockpsp:8090)
+services=(gateway:8080 execution:8081 finance:8082 governance:8083 outbox-relay:8084 vault:8085 mockpsp:8090)
 failed=0
 
 for entry in "${services[@]}"; do

@@ -10,6 +10,19 @@ import (
 	"time"
 )
 
+const committedRefundedMinor = `-- name: CommittedRefundedMinor :one
+SELECT coalesce(sum(amount_minor), 0)::bigint AS total
+FROM payment.refunds
+WHERE intent_id = $1 AND status IN ('REQUESTED','PROCESSING','SUCCEEDED','UNKNOWN')
+`
+
+func (q *Queries) CommittedRefundedMinor(ctx context.Context, intentID string) (int64, error) {
+	row := q.db.QueryRow(ctx, committedRefundedMinor, intentID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
 const completeWork = `-- name: CompleteWork :exec
 UPDATE payment.work_schedule SET done_at_utc = $1
 WHERE kind = $2 AND ref_id = $3 AND done_at_utc IS NULL
@@ -123,7 +136,7 @@ func (q *Queries) GetAttemptByOperation(ctx context.Context, operationID string)
 }
 
 const getIntentByPublicID = `-- name: GetIntentByPublicID :one
-SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc FROM payment.payment_intents
+SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc, mandate_id FROM payment.payment_intents
 WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
 `
 
@@ -167,8 +180,61 @@ func (q *Queries) GetIntentByPublicID(ctx context.Context, arg GetIntentByPublic
 		&i.ExpiresAtUtc,
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
+		&i.MandateID,
 	)
 	return i, err
+}
+
+const getMandateByPublicID = `-- name: GetMandateByPublicID :one
+SELECT mandate_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, payment_method_ref, customer_reference, currency, currency_spec_version, max_amount_minor, billing_interval, description, consent_text, consent_text_sha256, consented_at_utc, status, created_by, created_at_utc, revoked_at_utc, revoked_by FROM payment.mandates
+WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
+`
+
+type GetMandateByPublicIDParams struct {
+	PublicID    string
+	MerchantID  string
+	Environment string
+}
+
+func (q *Queries) GetMandateByPublicID(ctx context.Context, arg GetMandateByPublicIDParams) (PaymentMandate, error) {
+	row := q.db.QueryRow(ctx, getMandateByPublicID, arg.PublicID, arg.MerchantID, arg.Environment)
+	var i PaymentMandate
+	err := row.Scan(
+		&i.MandateID,
+		&i.PublicID,
+		&i.Environment,
+		&i.TenantID,
+		&i.MerchantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.PaymentMethodRef,
+		&i.CustomerReference,
+		&i.Currency,
+		&i.CurrencySpecVersion,
+		&i.MaxAmountMinor,
+		&i.BillingInterval,
+		&i.Description,
+		&i.ConsentText,
+		&i.ConsentTextSha256,
+		&i.ConsentedAtUtc,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAtUtc,
+		&i.RevokedAtUtc,
+		&i.RevokedBy,
+	)
+	return i, err
+}
+
+const getMandatePublicID = `-- name: GetMandatePublicID :one
+SELECT public_id FROM payment.mandates WHERE mandate_id = $1
+`
+
+func (q *Queries) GetMandatePublicID(ctx context.Context, mandateID string) (string, error) {
+	row := q.db.QueryRow(ctx, getMandatePublicID, mandateID)
+	var public_id string
+	err := row.Scan(&public_id)
+	return public_id, err
 }
 
 const getOperation = `-- name: GetOperation :one
@@ -222,6 +288,77 @@ func (q *Queries) GetOperationByPublicID(ctx context.Context, arg GetOperationBy
 		&i.Resolution,
 		&i.PolicyVersion,
 		&i.CreatedAtUtc,
+		&i.ResolvedAtUtc,
+	)
+	return i, err
+}
+
+const getRefundByOperation = `-- name: GetRefundByOperation :one
+SELECT refund_id, public_id, intent_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, operation_id, economic_effect_id, amount_minor, currency, reason, merchant_reference, status, aggregate_version, status_reason_code, created_at_utc, updated_at_utc, resolved_at_utc FROM payment.refunds WHERE operation_id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetRefundByOperation(ctx context.Context, operationID string) (PaymentRefund, error) {
+	row := q.db.QueryRow(ctx, getRefundByOperation, operationID)
+	var i PaymentRefund
+	err := row.Scan(
+		&i.RefundID,
+		&i.PublicID,
+		&i.IntentID,
+		&i.Environment,
+		&i.TenantID,
+		&i.MerchantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.OperationID,
+		&i.EconomicEffectID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Reason,
+		&i.MerchantReference,
+		&i.Status,
+		&i.AggregateVersion,
+		&i.StatusReasonCode,
+		&i.CreatedAtUtc,
+		&i.UpdatedAtUtc,
+		&i.ResolvedAtUtc,
+	)
+	return i, err
+}
+
+const getRefundByPublicID = `-- name: GetRefundByPublicID :one
+SELECT refund_id, public_id, intent_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, operation_id, economic_effect_id, amount_minor, currency, reason, merchant_reference, status, aggregate_version, status_reason_code, created_at_utc, updated_at_utc, resolved_at_utc FROM payment.refunds
+WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
+`
+
+type GetRefundByPublicIDParams struct {
+	PublicID    string
+	MerchantID  string
+	Environment string
+}
+
+func (q *Queries) GetRefundByPublicID(ctx context.Context, arg GetRefundByPublicIDParams) (PaymentRefund, error) {
+	row := q.db.QueryRow(ctx, getRefundByPublicID, arg.PublicID, arg.MerchantID, arg.Environment)
+	var i PaymentRefund
+	err := row.Scan(
+		&i.RefundID,
+		&i.PublicID,
+		&i.IntentID,
+		&i.Environment,
+		&i.TenantID,
+		&i.MerchantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.OperationID,
+		&i.EconomicEffectID,
+		&i.AmountMinor,
+		&i.Currency,
+		&i.Reason,
+		&i.MerchantReference,
+		&i.Status,
+		&i.AggregateVersion,
+		&i.StatusReasonCode,
+		&i.CreatedAtUtc,
+		&i.UpdatedAtUtc,
 		&i.ResolvedAtUtc,
 	)
 	return i, err
@@ -295,11 +432,13 @@ const insertIntent = `-- name: InsertIntent :exec
 INSERT INTO payment.payment_intents (
     intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference,
     amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref,
-    intent_status, status_reason_code, aggregate_version, policy_version, expires_at_utc, created_at_utc, updated_at_utc)
+    intent_status, status_reason_code, aggregate_version, policy_version, expires_at_utc, created_at_utc, updated_at_utc,
+    mandate_id)
 VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13,
-    $14, $15, $16, $17, $18, $19, $19)
+    $14, $15, $16, $17, $18, $19, $19,
+    $20)
 `
 
 type InsertIntentParams struct {
@@ -322,6 +461,7 @@ type InsertIntentParams struct {
 	PolicyVersion         string
 	ExpiresAtUtc          *time.Time
 	CreatedAtUtc          time.Time
+	MandateID             *string
 }
 
 // BC-03 queries (sqlc). Every query runs inside a tenant transaction
@@ -347,6 +487,65 @@ func (q *Queries) InsertIntent(ctx context.Context, arg InsertIntentParams) erro
 		arg.AggregateVersion,
 		arg.PolicyVersion,
 		arg.ExpiresAtUtc,
+		arg.CreatedAtUtc,
+		arg.MandateID,
+	)
+	return err
+}
+
+const insertMandate = `-- name: InsertMandate :exec
+INSERT INTO payment.mandates (
+    mandate_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, payment_method_ref,
+    customer_reference, currency, currency_spec_version, max_amount_minor, billing_interval, description,
+    consent_text, consent_text_sha256, consented_at_utc, status, created_by, created_at_utc)
+VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11, $12, $13, $14,
+    $15, $16, $17, 'ACTIVE', $18, $19)
+`
+
+type InsertMandateParams struct {
+	MandateID           string
+	PublicID            string
+	Environment         string
+	TenantID            string
+	MerchantID          string
+	CellID              string
+	LegalEntityID       string
+	PaymentMethodRef    string
+	CustomerReference   string
+	Currency            string
+	CurrencySpecVersion string
+	MaxAmountMinor      int64
+	BillingInterval     string
+	Description         string
+	ConsentText         string
+	ConsentTextSha256   string
+	ConsentedAtUtc      time.Time
+	CreatedBy           string
+	CreatedAtUtc        time.Time
+}
+
+func (q *Queries) InsertMandate(ctx context.Context, arg InsertMandateParams) error {
+	_, err := q.db.Exec(ctx, insertMandate,
+		arg.MandateID,
+		arg.PublicID,
+		arg.Environment,
+		arg.TenantID,
+		arg.MerchantID,
+		arg.CellID,
+		arg.LegalEntityID,
+		arg.PaymentMethodRef,
+		arg.CustomerReference,
+		arg.Currency,
+		arg.CurrencySpecVersion,
+		arg.MaxAmountMinor,
+		arg.BillingInterval,
+		arg.Description,
+		arg.ConsentText,
+		arg.ConsentTextSha256,
+		arg.ConsentedAtUtc,
+		arg.CreatedBy,
 		arg.CreatedAtUtc,
 	)
 	return err
@@ -444,6 +643,110 @@ func (q *Queries) InsertOperation(ctx context.Context, arg InsertOperationParams
 	return err
 }
 
+const insertRefund = `-- name: InsertRefund :exec
+INSERT INTO payment.refunds (
+    refund_id, public_id, intent_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id,
+    operation_id, economic_effect_id, amount_minor, currency, reason, merchant_reference,
+    status, aggregate_version, status_reason_code, created_at_utc, updated_at_utc, resolved_at_utc)
+VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11, $12, $13, $14,
+    $15, $16, $17, $18, $19, $20)
+`
+
+type InsertRefundParams struct {
+	RefundID          string
+	PublicID          string
+	IntentID          string
+	Environment       string
+	TenantID          string
+	MerchantID        string
+	CellID            string
+	LegalEntityID     string
+	OperationID       string
+	EconomicEffectID  string
+	AmountMinor       int64
+	Currency          string
+	Reason            string
+	MerchantReference *string
+	Status            string
+	AggregateVersion  int64
+	StatusReasonCode  *string
+	CreatedAtUtc      time.Time
+	UpdatedAtUtc      time.Time
+	ResolvedAtUtc     *time.Time
+}
+
+func (q *Queries) InsertRefund(ctx context.Context, arg InsertRefundParams) error {
+	_, err := q.db.Exec(ctx, insertRefund,
+		arg.RefundID,
+		arg.PublicID,
+		arg.IntentID,
+		arg.Environment,
+		arg.TenantID,
+		arg.MerchantID,
+		arg.CellID,
+		arg.LegalEntityID,
+		arg.OperationID,
+		arg.EconomicEffectID,
+		arg.AmountMinor,
+		arg.Currency,
+		arg.Reason,
+		arg.MerchantReference,
+		arg.Status,
+		arg.AggregateVersion,
+		arg.StatusReasonCode,
+		arg.CreatedAtUtc,
+		arg.UpdatedAtUtc,
+		arg.ResolvedAtUtc,
+	)
+	return err
+}
+
+const insertRefundTransition = `-- name: InsertRefundTransition :exec
+INSERT INTO payment.refund_transitions (
+    transition_id, refund_id, tenant_id, aggregate_version, input, from_status, to_status,
+    operation_id, observation_id, actor, reason_code, correlation_id, recorded_at_utc)
+VALUES (
+    $1, $2, $3, $4, $5, $6, $7,
+    $8, $9, $10, $11, $12, $13)
+`
+
+type InsertRefundTransitionParams struct {
+	TransitionID     string
+	RefundID         string
+	TenantID         string
+	AggregateVersion int64
+	Input            string
+	FromStatus       *string
+	ToStatus         string
+	OperationID      string
+	ObservationID    *string
+	Actor            string
+	ReasonCode       *string
+	CorrelationID    string
+	RecordedAtUtc    time.Time
+}
+
+func (q *Queries) InsertRefundTransition(ctx context.Context, arg InsertRefundTransitionParams) error {
+	_, err := q.db.Exec(ctx, insertRefundTransition,
+		arg.TransitionID,
+		arg.RefundID,
+		arg.TenantID,
+		arg.AggregateVersion,
+		arg.Input,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.OperationID,
+		arg.ObservationID,
+		arg.Actor,
+		arg.ReasonCode,
+		arg.CorrelationID,
+		arg.RecordedAtUtc,
+	)
+	return err
+}
+
 const insertTransition = `-- name: InsertTransition :exec
 INSERT INTO payment.intent_transitions (
     transition_id, intent_id, tenant_id, aggregate_version, input, from_status, to_status,
@@ -491,7 +794,7 @@ func (q *Queries) InsertTransition(ctx context.Context, arg InsertTransitionPara
 }
 
 const listIntents = `-- name: ListIntents :many
-SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc FROM payment.payment_intents
+SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc, mandate_id FROM payment.payment_intents
 WHERE merchant_id = $1 AND environment = $2 AND public_id > $3
 ORDER BY public_id
 LIMIT $4
@@ -549,6 +852,60 @@ func (q *Queries) ListIntents(ctx context.Context, arg ListIntentsParams) ([]Pay
 			&i.ExpiresAtUtc,
 			&i.CreatedAtUtc,
 			&i.UpdatedAtUtc,
+			&i.MandateID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRefundsByIntent = `-- name: ListRefundsByIntent :many
+SELECT refund_id, public_id, intent_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, operation_id, economic_effect_id, amount_minor, currency, reason, merchant_reference, status, aggregate_version, status_reason_code, created_at_utc, updated_at_utc, resolved_at_utc FROM payment.refunds
+WHERE intent_id = $1 AND merchant_id = $2 AND environment = $3
+ORDER BY created_at_utc DESC
+`
+
+type ListRefundsByIntentParams struct {
+	IntentID    string
+	MerchantID  string
+	Environment string
+}
+
+func (q *Queries) ListRefundsByIntent(ctx context.Context, arg ListRefundsByIntentParams) ([]PaymentRefund, error) {
+	rows, err := q.db.Query(ctx, listRefundsByIntent, arg.IntentID, arg.MerchantID, arg.Environment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentRefund
+	for rows.Next() {
+		var i PaymentRefund
+		if err := rows.Scan(
+			&i.RefundID,
+			&i.PublicID,
+			&i.IntentID,
+			&i.Environment,
+			&i.TenantID,
+			&i.MerchantID,
+			&i.CellID,
+			&i.LegalEntityID,
+			&i.OperationID,
+			&i.EconomicEffectID,
+			&i.AmountMinor,
+			&i.Currency,
+			&i.Reason,
+			&i.MerchantReference,
+			&i.Status,
+			&i.AggregateVersion,
+			&i.StatusReasonCode,
+			&i.CreatedAtUtc,
+			&i.UpdatedAtUtc,
+			&i.ResolvedAtUtc,
 		); err != nil {
 			return nil, err
 		}
@@ -600,7 +957,7 @@ func (q *Queries) ListTransitions(ctx context.Context, intentID string) ([]Payme
 }
 
 const lockIntentByID = `-- name: LockIntentByID :one
-SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc FROM payment.payment_intents WHERE intent_id = $1 FOR UPDATE
+SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc, mandate_id FROM payment.payment_intents WHERE intent_id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockIntentByID(ctx context.Context, intentID string) (PaymentPaymentIntent, error) {
@@ -637,12 +994,13 @@ func (q *Queries) LockIntentByID(ctx context.Context, intentID string) (PaymentP
 		&i.ExpiresAtUtc,
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
+		&i.MandateID,
 	)
 	return i, err
 }
 
 const lockIntentByPublicID = `-- name: LockIntentByPublicID :one
-SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc FROM payment.payment_intents
+SELECT intent_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, merchant_reference, amount_requested_minor, currency, currency_spec_version, capture_method, payment_method_token_ref, intent_status, status_reason_code, aggregate_version, active_operation_id, latest_operation_id, authorized_minor, captured_minor, reserved_capture_minor, policy_version, cancel_requested_at_utc, expiry_flagged_at_utc, frozen_at_utc, action_ref, action_expires_at_utc, expires_at_utc, created_at_utc, updated_at_utc, mandate_id FROM payment.payment_intents
 WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
 FOR UPDATE
 `
@@ -687,6 +1045,49 @@ func (q *Queries) LockIntentByPublicID(ctx context.Context, arg LockIntentByPubl
 		&i.ExpiresAtUtc,
 		&i.CreatedAtUtc,
 		&i.UpdatedAtUtc,
+		&i.MandateID,
+	)
+	return i, err
+}
+
+const lockMandateByPublicID = `-- name: LockMandateByPublicID :one
+SELECT mandate_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, payment_method_ref, customer_reference, currency, currency_spec_version, max_amount_minor, billing_interval, description, consent_text, consent_text_sha256, consented_at_utc, status, created_by, created_at_utc, revoked_at_utc, revoked_by FROM payment.mandates
+WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
+FOR UPDATE
+`
+
+type LockMandateByPublicIDParams struct {
+	PublicID    string
+	MerchantID  string
+	Environment string
+}
+
+func (q *Queries) LockMandateByPublicID(ctx context.Context, arg LockMandateByPublicIDParams) (PaymentMandate, error) {
+	row := q.db.QueryRow(ctx, lockMandateByPublicID, arg.PublicID, arg.MerchantID, arg.Environment)
+	var i PaymentMandate
+	err := row.Scan(
+		&i.MandateID,
+		&i.PublicID,
+		&i.Environment,
+		&i.TenantID,
+		&i.MerchantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.PaymentMethodRef,
+		&i.CustomerReference,
+		&i.Currency,
+		&i.CurrencySpecVersion,
+		&i.MaxAmountMinor,
+		&i.BillingInterval,
+		&i.Description,
+		&i.ConsentText,
+		&i.ConsentTextSha256,
+		&i.ConsentedAtUtc,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAtUtc,
+		&i.RevokedAtUtc,
+		&i.RevokedBy,
 	)
 	return i, err
 }
@@ -723,6 +1124,25 @@ func (q *Queries) OpenRecoveryCase(ctx context.Context, arg OpenRecoveryCasePara
 	return result.RowsAffected(), nil
 }
 
+const revokeMandate = `-- name: RevokeMandate :execrows
+UPDATE payment.mandates SET status = 'REVOKED', revoked_at_utc = $1, revoked_by = $2
+WHERE mandate_id = $3 AND status = 'ACTIVE'
+`
+
+type RevokeMandateParams struct {
+	RevokedAtUtc *time.Time
+	RevokedBy    *string
+	MandateID    string
+}
+
+func (q *Queries) RevokeMandate(ctx context.Context, arg RevokeMandateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeMandate, arg.RevokedAtUtc, arg.RevokedBy, arg.MandateID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const scheduleWork = `-- name: ScheduleWork :exec
 INSERT INTO payment.work_schedule (kind, ref_id, environment, tenant_id, cell_id, legal_entity_id, due_at_utc)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -750,6 +1170,59 @@ func (q *Queries) ScheduleWork(ctx context.Context, arg ScheduleWorkParams) erro
 		arg.DueAtUtc,
 	)
 	return err
+}
+
+const shareLockMandateByPublicID = `-- name: ShareLockMandateByPublicID :one
+SELECT mandate_id, public_id, environment, tenant_id, merchant_id, cell_id, legal_entity_id, payment_method_ref, customer_reference, currency, currency_spec_version, max_amount_minor, billing_interval, description, consent_text, consent_text_sha256, consented_at_utc, status, created_by, created_at_utc, revoked_at_utc, revoked_by FROM payment.mandates
+WHERE public_id = $1 AND merchant_id = $2 AND environment = $3
+FOR SHARE
+`
+
+type ShareLockMandateByPublicIDParams struct {
+	PublicID    string
+	MerchantID  string
+	Environment string
+}
+
+func (q *Queries) ShareLockMandateByPublicID(ctx context.Context, arg ShareLockMandateByPublicIDParams) (PaymentMandate, error) {
+	row := q.db.QueryRow(ctx, shareLockMandateByPublicID, arg.PublicID, arg.MerchantID, arg.Environment)
+	var i PaymentMandate
+	err := row.Scan(
+		&i.MandateID,
+		&i.PublicID,
+		&i.Environment,
+		&i.TenantID,
+		&i.MerchantID,
+		&i.CellID,
+		&i.LegalEntityID,
+		&i.PaymentMethodRef,
+		&i.CustomerReference,
+		&i.Currency,
+		&i.CurrencySpecVersion,
+		&i.MaxAmountMinor,
+		&i.BillingInterval,
+		&i.Description,
+		&i.ConsentText,
+		&i.ConsentTextSha256,
+		&i.ConsentedAtUtc,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAtUtc,
+		&i.RevokedAtUtc,
+		&i.RevokedBy,
+	)
+	return i, err
+}
+
+const shareLockMandateStatusByID = `-- name: ShareLockMandateStatusByID :one
+SELECT status FROM payment.mandates WHERE mandate_id = $1 FOR SHARE
+`
+
+func (q *Queries) ShareLockMandateStatusByID(ctx context.Context, mandateID string) (string, error) {
+	row := q.db.QueryRow(ctx, shareLockMandateStatusByID, mandateID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const updateAttempt = `-- name: UpdateAttempt :exec
@@ -858,4 +1331,40 @@ type UpdateOperationResolutionParams struct {
 func (q *Queries) UpdateOperationResolution(ctx context.Context, arg UpdateOperationResolutionParams) error {
 	_, err := q.db.Exec(ctx, updateOperationResolution, arg.Resolution, arg.ResolvedAtUtc, arg.OperationID)
 	return err
+}
+
+const updateRefund = `-- name: UpdateRefund :execrows
+UPDATE payment.refunds SET
+    status = $1,
+    aggregate_version = $2,
+    status_reason_code = $3,
+    updated_at_utc = $4,
+    resolved_at_utc = $5
+WHERE refund_id = $6 AND aggregate_version = $7
+`
+
+type UpdateRefundParams struct {
+	Status           string
+	NewVersion       int64
+	StatusReasonCode *string
+	UpdatedAtUtc     time.Time
+	ResolvedAtUtc    *time.Time
+	RefundID         string
+	ExpectedVersion  int64
+}
+
+func (q *Queries) UpdateRefund(ctx context.Context, arg UpdateRefundParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateRefund,
+		arg.Status,
+		arg.NewVersion,
+		arg.StatusReasonCode,
+		arg.UpdatedAtUtc,
+		arg.ResolvedAtUtc,
+		arg.RefundID,
+		arg.ExpectedVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

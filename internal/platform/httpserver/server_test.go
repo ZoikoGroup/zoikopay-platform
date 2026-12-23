@@ -111,3 +111,12 @@ func TestServeShutsDownOnContextCancel(t *testing.T) {
 		t.Fatal("server did not shut down")
 	}
 }
+
+func TestMetricsExposesPrometheusOutput(t *testing.T) {
+	s := httpserver.New(httpserver.Config{Name: "execution", Checks: []health.Check{ok}}, discardLogger())
+	_ = get(t, s, "/livez")
+	rec := get(t, s, "/metrics")
+	if !strings.Contains(rec.Body.String(), "zoikopay_http_requests_total") {
+		t.Fatalf("expected zoikopay_http_requests_total in /metrics output:\n%s", rec.Body.String())
+	}
+}

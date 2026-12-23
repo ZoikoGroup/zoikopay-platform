@@ -13,6 +13,7 @@ import (
 	"github.com/zoiko/zoikopay/internal/payment/store"
 	"github.com/zoiko/zoikopay/internal/platform/ids"
 	"github.com/zoiko/zoikopay/internal/platform/money"
+	"github.com/zoiko/zoikopay/internal/platform/outbox"
 )
 
 // errConcurrent means the compare-and-swap lost a race (PI-INV-08). It is
@@ -71,8 +72,9 @@ type applyMeta struct {
 
 // applied reports what apply created.
 type applied struct {
-	intent store.PaymentPaymentIntent
-	newOp  *store.PaymentPaymentOperation
+	intent        store.PaymentPaymentIntent
+	newOp         *store.PaymentPaymentOperation
+	dispatchEvent *outbox.Event
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -292,6 +294,10 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, l loaded, d domain.Decis
 		}
 		if _, err := s.writer().Append(ctx, tx, ev); err != nil {
 			return out, fmt.Errorf("append %s: %w", typ, err)
+		}
+		if e == domain.EmitAttemptRequested {
+			evCopy := ev
+			out.dispatchEvent = &evCopy
 		}
 	}
 

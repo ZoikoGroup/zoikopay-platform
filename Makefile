@@ -12,6 +12,7 @@ SPECTRAL_IMG := stoplight/spectral:6.15.0
 ZP_PG_PORT           ?= 55432
 ZP_MIGRATOR_PASSWORD ?= local-dev-only-migrator
 ZP_MIGRATOR_DSN      ?= postgres://zp_migrator:$(ZP_MIGRATOR_PASSWORD)@localhost:$(ZP_PG_PORT)/zoikopay?sslmode=disable
+ZP_VAULT_MIGRATOR_DSN ?= postgres://zp_migrator:$(ZP_MIGRATOR_PASSWORD)@localhost:$(ZP_PG_PORT)/zoikopay_vault?sslmode=disable
 ZP_APP_PASSWORD      ?= local-dev-only-app
 
 OPENAPI_SPECS := $(wildcard api/openapi/*.v1.yaml)
@@ -87,6 +88,18 @@ keycloak-email-test: ## The same, then send a test verification email to the sen
 migrate-verify: ## Check migration files offline (names, order, expand-contract annotations)
 	go run ./cmd/migrate verify -dir db/migrations
 
+.PHONY: migrate-verify-vault
+migrate-verify-vault: ## Check isolated vault migration files offline
+	go run ./cmd/migrate verify -dir db/vault_migrations
+
+.PHONY: migrate-vault
+migrate-vault: ## Verify and apply isolated vault migrations against zoikopay_vault
+	ZP_VAULT_MIGRATOR_DSN="$(ZP_VAULT_MIGRATOR_DSN)" go run ./cmd/migrate up -dir db/vault_migrations -dsn-env ZP_VAULT_MIGRATOR_DSN
+
+.PHONY: migrate-status-vault
+migrate-status-vault: ## Show isolated vault migration status
+	ZP_VAULT_MIGRATOR_DSN="$(ZP_VAULT_MIGRATOR_DSN)" go run ./cmd/migrate status -dir db/vault_migrations -dsn-env ZP_VAULT_MIGRATOR_DSN
+
 ## ---- quality ---------------------------------------------------------------
 
 .PHONY: build
@@ -111,7 +124,7 @@ vuln: ## govulncheck
 	$(TOOL) govulncheck ./...
 
 .PHONY: test
-test: migrate-verify ## Unit tests with the race detector, plus offline migration checks (no Docker needed)
+test: migrate-verify migrate-verify-vault ## Unit tests with the race detector, plus offline migration checks (no Docker needed)
 	go test -race -count=1 ./...
 
 .PHONY: smoke
@@ -125,7 +138,7 @@ run-%:
 
 .PHONY: test-integration
 test-integration: ## Integration tests (Testcontainers; needs Docker)
-	go test -race -count=1 -tags integration -timeout 15m ./...
+	go test -race -p=1 -count=1 -tags integration -timeout 15m ./...
 
 .PHONY: tidy
 tidy: ## go mod tidy for app and tools modules

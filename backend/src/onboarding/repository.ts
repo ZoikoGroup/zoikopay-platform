@@ -3,6 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto';
 import { AppError } from '../types/errors.js';
 import type { Application } from './service.js';
+import { sanitizeRecord, sanitizeMatches, type FieldEvidence, type StoredAttempt, type VerificationRecord } from './verificationEvidence.js';
 export interface Event {
     name: string;
     detail: Record<string, unknown>;
@@ -17,7 +18,11 @@ export interface Repository {
     command(tenant: string, actor: string, key: string, digest: string, id: string, request: string, change: (current: Application | undefined) => Promise<{
         app: Application;
         event: Event;
+        /** Provider attempts to append to onboarding.verification_attempts in the same transaction. */
+        records?: VerificationRecord[];
     }>, registration?: RegistrationScope): Promise<Application>;
+    /** Stored provider attempts for metrics. Absent when the storage does not keep them. */
+    verificationAttempts?(tenant: string, applicationIds: readonly string[]): Promise<{ storage: 'DATABASE' | 'NOT_MIGRATED'; records: StoredAttempt[] }>;
     history(tenant: string, id: string, after: number): Promise<Record<string, unknown>[]>;
 }
 export function cipher(key: string) {
@@ -76,7 +81,8 @@ export class PgRepository implements Repository {
     async command(t: string, actor: string, key: string, digest: string, id: string, request: string, change: (a: Application | undefined) => Promise<{
         app: Application;
         event: Event;
-    }>, registration?: RegistrationScope) {
+        records?: VerificationRecord[];
+    }>, registration?: RegistrationScope): Promise<Application> {
         return this.tx(t, async (c) => {
             if (registration) await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['registration:'+t+':'+registration.legalEntity]);
             await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [t + ':' + actor + ':' + key]);
@@ -102,16 +108,34 @@ export class PgRepository implements Repository {
                 cipher: string;
             } | undefined;
             const current = row ? this.crypto.open<Application>(row.cipher, t + ':' + id) : undefined;
-            const { app, event } = await change(current);
+            const { app, event, records } = await change(current);
             if (current && (app.version !== current.version + 1 || app.owner !== current.owner || app.tenant !== current.tenant || app.id !== current.id || app.legalEntity !== current.legalEntity))
                 throw Error('Invalid version or immutable application binding');
             if (current)
                 await c.query('UPDATE onboarding.applications SET version=$3,state=$4,cipher=$5,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2', [t, id, app.version, app.state, this.crypto.seal(app, t + ':' + id)]);
             else
                 await c.query('INSERT INTO onboarding.applications(tenant_id,id,legal_entity_id,owner_sub,version,state,cipher) VALUES($1,$2,$3,$4,$5,$6,$7)', [t, id, app.legalEntity, app.owner, app.version, app.state, this.crypto.seal(app, t + ':' + id)]);
-            await c.query('INSERT INTO onboarding.audit(tenant_id,application_id,version,actor_sub,event,request_id,detail) VALUES($1,$2,$3,$4,$5,$6,$7)', [t, id, app.version, actor, event.name, request, event.detail]);
+            const clean = (records ?? []).map(sanitizeRecord).filter((r): r is VerificationRecord => Boolean(r));
+            await c.query('INSERT INTO onboarding.audit(tenant_id,application_id,version,actor_sub,event,request_id,detail) VALUES($1,$2,$3,$4,$5,$6,$7)', [t, id, app.version, actor, event.name, request, { ...event.detail, ...(clean.length ? { verificationAttempts: clean } : {}) }]);
             await c.query('INSERT INTO onboarding.commands(tenant_id,actor_sub,key,digest,response_cipher) VALUES($1,$2,$3,$4,$5)', [t, actor, key, digest, this.crypto.seal(app, t + ':command:' + actor + ':' + key)]);
+            // Same transaction: an attempt is stored exactly when its result is. Before migration 0002 the audit event
+            // above still carries the evidence; only the queryable index is missing.
+            if (clean.length && await this.attemptsTable(c))
+                for (const r of clean) await c.query('INSERT INTO onboarding.verification_attempts(tenant_id,application_id,application_version,check_id,check_kind,check_slot,provider,outcome,reason,provider_reference,country,binding,fallback,matches) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)', [t, id, app.version, r.checkId, r.kind, r.slot, r.provider, r.outcome, r.reason, r.reference ?? null, r.country, r.binding, r.fallback, JSON.stringify(r.matches)]);
             return app;
+        });
+    }
+    private attemptsPresent?: boolean;
+    /** Migration 0002 present? Checked once per process; never creates anything (the runtime role runs no DDL). */
+    private async attemptsTable(c: PoolClient) {
+        this.attemptsPresent ??= Boolean((await c.query("SELECT to_regclass('onboarding.verification_attempts') AS t")).rows[0]?.t);
+        return this.attemptsPresent;
+    }
+    async verificationAttempts(t: string, applicationIds: readonly string[]) {
+        return this.tx(t, async (c) => {
+            if (!await this.attemptsTable(c)) return { storage: 'NOT_MIGRATED' as const, records: [] };
+            const rows = (await c.query("SELECT at,country,provider,check_kind,outcome,reason,fallback,matches FROM onboarding.verification_attempts WHERE tenant_id=$1 AND application_id=ANY($2::uuid[]) AND at > clock_timestamp() - interval '90 days' ORDER BY id DESC LIMIT 10000", [t, applicationIds])).rows as { at: Date; country: string; provider: string; check_kind: string; outcome: StoredAttempt['outcome']; reason: string; fallback: boolean; matches: unknown }[];
+            return { storage: 'DATABASE' as const, records: rows.map(r => ({ at: r.at.toISOString(), country: r.country, provider: r.provider, kind: r.check_kind, outcome: r.outcome, reason: r.reason, fallback: r.fallback, matches: sanitizeMatches(Array.isArray(r.matches) ? r.matches as FieldEvidence[] : []) })) };
         });
     }
     async history(t: string, id: string, after: number) { return this.tx(t, async (c) => (await c.query('SELECT id,version,actor_sub,event,request_id,detail,at FROM onboarding.audit WHERE tenant_id=$1 AND application_id=$2 AND id>$3 ORDER BY id LIMIT 50', [t, id, after])).rows as Record<string, unknown>[]); }

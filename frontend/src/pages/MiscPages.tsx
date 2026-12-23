@@ -43,11 +43,20 @@ export function NotFoundPage() {
   );
 }
 
-export function ForbiddenRoute() {
+export function ForbiddenRoute({ title, requiredPermission }: { title?: string; requiredPermission?: string }) {
   return (
     <>
-      <PageHead title="Not available" />
-      <div className="card"><NoPermission /></div>
+      <PageHead
+        title={title ?? "Not available"}
+        description={title ? "Restricted access — additional authorization is required for this module." : undefined}
+      />
+      <div className="card">
+        <NoPermission>
+          {requiredPermission
+            ? `Your role does not include ${requiredPermission} access for this module. Backend authorization and tenant scope remain enforced.`
+            : undefined}
+        </NoPermission>
+      </div>
     </>
   );
 }

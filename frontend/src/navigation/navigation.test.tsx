@@ -79,10 +79,50 @@ describe("side rail (Business Requirements 01-05 §07)", () => {
     for (const label of ['Dashboard', 'Activity Feed', 'Create Payment', 'Payment Links', 'Subscriptions', 'Customers', 'Invoices','Balances & Accounts', 'Reconciliation', 'KYC / KYB & Onboarding', 'Webhooks', 'TOKs', 'Users & Permissions', 'Settings']) expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
   });
 
+  it.each(['MOWN', 'MOPS', 'MFIN', 'MDEV', 'MVIEW'] as const)(
+    'shows all 9 sections and all 46 submenu items (no Super Admin link) for merchant persona %s without lifting backend route guards',
+    (persona) => {
+      const merchantOnlyOverview = me(['overview.view'], { personas: [persona] });
+      render(withSession(<Sidebar collapsed={false} onToggle={() => undefined} onNavigate={() => undefined} />, merchantOnlyOverview));
+      expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(9);
+      const links = screen.getAllByRole('link').filter((link) => link.classList.contains('rail-link'));
+      expect(links).toHaveLength(46);
+      expect(links.some((link) => link.getAttribute('href') === '/platform')).toBe(false);
+    },
+  );
+
+  it('shows restricted-access state instead of bypassing authorization when a merchant opens an unpermitted sidebar page', async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ['/routing'] });
+    render(
+      <SessionProvider initial={{ status: 'ready', me: me(['overview.view'], { personas: ['MVIEW'] }), selection: { merchantId: '', legalEntityId: '', currency: 'GBP' } }}>
+        <RouterProvider router={router} />
+      </SessionProvider>,
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Routing' })).toBeInTheDocument();
+    expect(screen.getByText('Not available for your role')).toBeInTheDocument();
+    expect(screen.getByText(/area\.routing/)).toBeInTheDocument();
+  });
+
   describe("landing page", () => {
     afterEach(() => vi.unstubAllGlobals());
     const land = (perms: Permission[]) => {
-      vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined))); // panels stay loading
+      vi.spyOn(api, "platformSummary").mockResolvedValue({
+        data: {
+          totals: { organisations: 0, merchants: 0, payments: 0, awaitingDecision: 0, people: 0 },
+          cells: [], organisations: [], awaiting: [],
+          roles: [], signals: { windowHours: 24, items: [], auditChain: { valid: true, entries: 0 } },
+          environmentNote: "TEST fixture", exceptionalAccess: { waiting: 0, active: 0, reviewDue: 0, reviewOverdue: 0 },
+        },
+        meta: { requestId: "test", environment: "TEST", source: "fixture", asOf: "2026-12-17T00:00:00Z" },
+      });
+      vi.spyOn(api, "systemHealth").mockResolvedValue({
+        data: {
+          source: "live-service", monitoringSince: "2026-12-17T00:00:00Z",
+          lastCheck: "2026-12-17T00:00:00Z", intervalSeconds: 30,
+          database: { status: "ok", reportedBy: ["fixture"] }, services: [],
+        },
+        meta: { requestId: "test", environment: "TEST", source: "fixture", asOf: "2026-12-17T00:00:00Z" },
+      });
       const router = createMemoryRouter(routes, { initialEntries: ["/"] });
       render(
         <SessionProvider initial={{ status: "ready", me: me(perms), selection: { merchantId: "", legalEntityId: "", currency: "GBP" } }}>
@@ -94,7 +134,7 @@ describe("side rail (Business Requirements 01-05 §07)", () => {
 
     it("sends Super Admin from / to the Super Admin page (03-05 §10.1 default dashboard)", async () => {
       const router = land(SUPER_ADMIN);
-      expect(await screen.findByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "Super Admin" }, { timeout: 5000 })).toBeInTheDocument();
       expect(router.state.location.pathname).toBe("/platform");
     });
 

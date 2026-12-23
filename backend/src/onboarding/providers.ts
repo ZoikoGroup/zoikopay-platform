@@ -1,3 +1,6 @@
+import type { MatchResult } from './matching.js';
+import type { StructureResult } from './verificationEvidence.js';
+import { PROVIDERS } from './verificationCoverage.js';
 /** Trusted integration boundary. No adapter may infer PASS from format, upload or missing credentials. */
 export type Outcome = 'PASSED' | 'FAILED' | 'PENDING' | 'UNAVAILABLE' | 'UNKNOWN';
 export interface ProviderResult {
@@ -6,14 +9,24 @@ export interface ProviderResult {
     reference?: string;
     reason: string;
     source: 'PROVIDER_SANDBOX';
+    simulated?: boolean;
+    mode?: 'SANDBOX' | 'MOCK_SIMULATION';
     binding: string;
     checkedAt: string;
+    /** Per-field comparison results; sanitised before storage. */
+    matches?: MatchResult[];
+    /** Ownership structure from a registry beneficial-owner source returned with this result. */
+    structure?: StructureResult;
 }
 export interface VerificationAdapter {
     id: string;
     environment: 'sandbox';
     checks: string[];
+    /** True when a lookup is read-only and may be repeated after an uncertain response instead of inquiring. */
+    repeatable?: boolean;
     verify(request: {
+        /** Values the provider must check, built from the bound application. Never logged or stored by adapters. */
+        input?: Readonly<Record<string, string>>;
         reference: string;
         binding: string;
         check: string;
@@ -28,8 +41,8 @@ export interface VerificationAdapter {
     /** Signature validation must use raw bytes, constant-time comparison and the provider's actual contract. */
     verifyCallback(raw: Buffer, headers: Record<string, string>): ProviderResult;
 }
-export const providerDependencies = [
-    { id: 'CASHFREE_SECUREID', checks: ['PAN', 'GST', 'BUSINESS', 'BANK'], status: 'UNAVAILABLE', reason: 'Authorised sandbox account, product entitlements, approved fixtures and private credentials required.' },
-    { id: 'SUMSUB', checks: ['IDENTITY', 'SANCTIONS', 'OWNERSHIP', 'AUTHORITY', 'DOCUMENT_AUTHENTICITY', 'ADDRESS', 'EDD'], status: 'UNAVAILABLE', reason: 'Authorised sandbox token, signing key, webhook secret, entitled levels and approved fictional media required.' },
-    { id: 'CKYCR', checks: ['IDENTITY'], status: 'UNAVAILABLE', reason: 'Reporting-entity or authorised-partner access, approved contract, certificates and subject consent required.' },
-];
+/** Derived from the coverage registry. UNAVAILABLE until authorised sandbox credentials are configured; never PASS. */
+export const providerDependencies = Object.values(PROVIDERS).map(p => ({
+    id: p.id, checks: p.checks, status: 'UNAVAILABLE' as const, configuration: p.status,
+    reason: p.status === 'DEFERRED' ? 'Deferred: ' + p.blockers[0] : 'Not configured: authorised sandbox credentials (' + p.credentials.join(', ') + '), entitlements and approved test data required.',
+}));

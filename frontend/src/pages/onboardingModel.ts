@@ -1,4 +1,4 @@
-import type { Profile, Requirement } from '../../../backend/src/onboarding/policy';
+import type { Profile, Requirement } from '../contracts/onboarding';
 export type { Profile, Requirement };
 export const address = () => ({ line1: '', line2: '', city: '', region: '', postal: '' });
 export const newPerson = () => ({ id: crypto.randomUUID(), name: '', email: '', phone: '', title: '', dob: '', address: address(), pan: '', identityType: 'OTHER' as const, identityReference: '', ownership: 0, roles: ['REPRESENTATIVE'] as Profile['people'][number]['roles'] });
@@ -10,9 +10,9 @@ export const stages = [
  { title: 'Review and submit', steps: [['review', 'Review and submit']] }
 ];
 export const normalStep = (step: string) => step === 'businessStructure' ? 'businessType' : step === 'extras' ? 'fraud' : stages.some(s => s.steps.some(x => x[0] === step)) ? step : 'businessType';
-export { issuesForStep } from '../../../backend/src/onboarding/policy';
+export { issuesForStep, draftStepComplete, recommendedFraudTier } from '../contracts/onboarding';
 export const steps = stages.flatMap(x => x.steps);
-export const labels: Record<string, string> = { INDIVIDUAL: 'Individual', SOLE_PROPRIETOR: 'Sole proprietor', PARTNERSHIP: 'Partnership', LLP: 'LLP', COMPANY: 'Private limited company', TRUST: 'Trust', PAN_CARD: 'PAN card', REGISTRATION: 'Registration certificate', UDYAM: 'Udyam registration', SHOP_LICENSE: 'Shop licence', TAX_RETURN: 'Tax return', GST_CERTIFICATE: 'GST certificate', IEC_LICENSE: 'IEC licence', UTILITY_BILL: 'Utility bill', BANK_STATEMENT: 'Bank statement', GOVERNMENT_ADDRESS: 'Government address proof', CANCELLED_CHEQUE: 'Cancelled cheque', PASSPORT: 'Passport', DRIVING_LICENSE: 'Driving licence', VOTER_ID: 'Voter ID', OTHER: 'Other accepted identity document', CONSTITUTION: 'Governing document', OWNERSHIP_DECLARATION: 'Ownership declaration', AUTHORIZATION: 'Signatory authorization', EDD_EVIDENCE: 'Additional business evidence' };
+export const labels: Record<string, string> = { INDIVIDUAL: 'Individual', SOLE_PROPRIETOR: 'Sole proprietor', PARTNERSHIP: 'Partnership', LLP: 'LLP', COMPANY: 'Private limited company', TRUST: 'Trust', PAN_CARD: 'PAN card', REGISTRATION: 'Registration certificate', UDYAM: 'Udyam registration', SHOP_LICENSE: 'Shop licence', TAX_RETURN: 'Tax return', GST_CERTIFICATE: 'GST certificate', IEC_LICENSE: 'IEC licence', UTILITY_BILL: 'Utility bill', BANK_STATEMENT: 'Bank statement', GOVERNMENT_ADDRESS: 'Government address proof', CANCELLED_CHEQUE: 'Cancelled cheque', PASSPORT: 'Passport', NATIONAL_ID: 'National identity card', DRIVING_LICENSE: 'Driving licence', VOTER_ID: 'Voter ID', AADHAAR: 'Aadhaar (last 4 digits only)', DIGILOCKER_AADHAAR: 'Aadhaar through DigiLocker (no upload)', OTHER: 'Other accepted identity document', CONSTITUTION: 'Governing document', OWNERSHIP_DECLARATION: 'Ownership declaration', AUTHORIZATION: 'Signatory authorization', EDD_EVIDENCE: 'Additional business evidence' };
 
 export const referenceHeadings: Record<string, string> = {
  businessType: 'Set up your business profile', businessStructure: 'Choose your business structure', tax: 'Business tax records', business: 'Your business at a glance',

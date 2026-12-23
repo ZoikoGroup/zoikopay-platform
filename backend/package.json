@@ -15,6 +15,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "node --env-file-if-exists=.env scripts/e2e-auth.mjs",
+    "test:ocr": "node --env-file-if-exists=.env --import tsx scripts/ocr/smoke_test.mts",
+    "test:ocr:acceptance": "node --env-file-if-exists=.env --import tsx scripts/ocr/acceptance_test.mts",
     "test:local-setup": "node --test scripts/local-onboarding-env.test.mjs"
   },
   "dependencies": {
@@ -36,12 +38,12 @@
     "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
-    "eslint": "10.14.0",
+    "eslint": "10.17.0",
     "globals": "17.14.0",
     "supertest": "7.3.2",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2",
+    "typescript-eslint": "8.76.0",
     "vitest": "5.1.0"
   }
 }

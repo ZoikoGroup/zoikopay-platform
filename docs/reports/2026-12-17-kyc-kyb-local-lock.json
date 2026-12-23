@@ -1,0 +1,41 @@
+{
+  "scope": "LOCAL_TEST_IMPLEMENTATION_AND_FUNCTIONAL_SECURITY_ACCEPTANCE",
+  "status": "COMPLETE & LOCKED",
+  "lockedAt": "2026-12-17T08:58:22.072861+05:30",
+  "actualOcrDocuments": 36,
+  "singleCharacterCasesBlocked": 297,
+  "backendPassed": 958,
+  "frontendPassed": 479,
+  "countryConfigurationChecks": 1494,
+  "externalProviderTesting": "BLOCKED",
+  "productionReadiness": false,
+  "paymentsEnabled": false,
+  "uiChanged": false,
+  "commitPushDeployPerformed": false,
+  "limits": [
+    "Synthetic printed documents only; no representative real-document validation",
+    "14 of 29 clean documents require review; 6 have unrecognized OCR-corrupted labels",
+    "No real external provider credentials or entitlement approval",
+    "No real reviewer organisation grants added; full approval path uses isolated test fixtures",
+    "Native-code isolation, confidence calibration and unprovisioned languages/layouts remain outstanding"
+  ],
+  "sourceSha256": {
+    "backend/src/onboarding/ocr.ts": "f2a69381f2df2101031c0bd3f24de8b09b5ffd6b7c2fc75803791ea7fc4fb575",
+    "backend/src/onboarding/ocrEngine.ts": "72924f277ed576c939cf1441f12b43c0fa08a5cfe717ba14ff87e0af455ed74b",
+    "backend/src/onboarding/service.ts": "7d9eb4f86337fd39ca96f89a1f9603b1fe60ff8cae90d5906bf59ad500aff095",
+    "backend/src/onboarding/matching.ts": "ec0493b9f0f18be76a342b0e73e30a5d6aee44f21ac1ef09f7a608921f169e29",
+    "backend/src/onboarding/policy.ts": "7aaa798ace6d686861b54275c99c671328f73a1db6eb0d771a8bcc7271675184",
+    "backend/src/onboarding/countryConfig.ts": "28a12fd7e1f2d93996e5fb597e514888a0e01b995e706bb9a6a0d88cd9917eb9",
+    "backend/src/onboarding/countryTax.ts": "4bd1b7de2121a1910613eca2c09492ee78b4587cfeb376200ae101104dc6ee2f",
+    "backend/src/onboarding/countryRegistry.ts": "a491c96f20286a620ffc875b3f6bae1d7679d94382a76821216e7b76b811b5db",
+    "backend/src/onboarding/verificationCoverage3.ts": "7434e0faec24b1b104c5ce7874ef9f6a557b34bc67d2df04b288777745290e94",
+    "backend/src/onboarding/verificationGate.ts": "a16c94b18371e05e265045fe8c9f474f56af661c9f25ac87c497b3d8ae850508",
+    "backend/scripts/ocr/paddle_worker.py": "b10aef23e96a0cb7c753ba95524b95fe6e246e27b40019ad0efa16fc0ac34ace",
+    "backend/scripts/ocr/acceptance_generate.py": "c528ede8f598131952f8bfc4e57f4c573ec15703b9c142471ec09e59d656646e",
+    "backend/scripts/ocr/acceptance_test.mts": "e8ce1d04274846b209090d634a64eb173228d66c7ed44889a7347f51baa8b246",
+    "backend/scripts/ocr/audit_acceptance_metrics.py": "f31d44780505b3a6a8bccd909b50d3418b1222ef1cec0acc078634694dbab7dd",
+    "backend/test/ocr.test.ts": "0202efa5e31bf65ef378d7339def60f0d7b27b2ec2ff1f1d2c48dc6daa9eecd3",
+    "backend/test/onboardingPersisted.test.ts": "0b1edeb1504aca56ed1f0279e53d67855b084cc80c7e236995ecbd21f66d6348",
+    "backend/test/verificationGovernance.test.ts": "45c167d9fc9879711ba5fb5902e19b1ace729d63b6361a3d57ab3bd7efb5698e"
+  }
+}

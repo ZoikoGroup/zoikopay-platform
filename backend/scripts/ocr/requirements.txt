@@ -1,0 +1,5 @@
+# CPU inference; install in a dedicated Python 3.12 environment. No cloud client or telemetry dependency is used by Zoiko.
+paddlepaddle==3.2.2
+paddleocr==3.3.2
+pypdfium2==4.30.0
+Pillow==13.0.0

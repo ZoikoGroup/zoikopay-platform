@@ -29,6 +29,9 @@ type Service struct {
 	Dependencies func(log *slog.Logger) []health.Dependency
 	// Register mounts the binary's routes. It may be nil.
 	Register func(s *httpserver.Server, log *slog.Logger) error
+	// Start launches an optional background worker after dependencies connect.
+	// It must exit promptly when ctx is canceled.
+	Start func(ctx context.Context, log *slog.Logger) error
 }
 
 // Main runs the service and exits the process with a non-zero code on error.
@@ -74,7 +77,30 @@ func run(svc Service, log *slog.Logger) error {
 			return fmt.Errorf("register routes: %w", err)
 		}
 	}
-	return srv.Run(ctx)
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+
+	var bgErr chan error
+	if svc.Start != nil {
+		bgErr = make(chan error, 1)
+		go func() {
+			err := svc.Start(runCtx, log)
+			bgErr <- err
+			if err != nil && !errors.Is(err, context.Canceled) {
+				runCancel()
+			}
+		}()
+	}
+
+	httpErr := srv.Run(runCtx)
+	runCancel()
+	if bgErr != nil {
+		bg := <-bgErr
+		if httpErr == nil && bg != nil && !errors.Is(bg, context.Canceled) {
+			return bg
+		}
+	}
+	return httpErr
 }
 
 // connectAll opens each dependency, retrying transient failures until timeout.

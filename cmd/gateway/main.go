@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	stdhttp "net/http"
 	"os"
 	"strconv"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/zoiko/zoikopay/internal/platform/health"
 	"github.com/zoiko/zoikopay/internal/platform/httpserver"
 	"github.com/zoiko/zoikopay/internal/platform/probe"
+	"github.com/zoiko/zoikopay/internal/platform/serviceauth"
 )
 
 // envEnvironment names the deployment's environment, TEST or LIVE. It is
@@ -118,10 +120,41 @@ func main() {
 			if err != nil {
 				return err
 			}
+			envName := os.Getenv(envEnvironment)
+			var execProxy *merchanthttp.ExecutionProxy
+			if execURL := os.Getenv("ZP_EXECUTION_URL"); execURL != "" {
+				signer, tlsCfg, err := serviceauth.SignerAndTLSFromEnv(envName)
+				if err != nil {
+					return fmt.Errorf("configure D1->D2 service auth: %w", err)
+				}
+				if signer != nil {
+					tr := &stdhttp.Transport{}
+					if tlsCfg != nil {
+						tr.TLSClientConfig = tlsCfg
+					}
+					cellID := os.Getenv("ZP_DEFAULT_CELL_ID")
+					if cellID == "" {
+						cellID = "cell_uk_01"
+					}
+					leID := os.Getenv("ZP_DEFAULT_LEGAL_ENTITY_ID")
+					if leID == "" {
+						leID = "le_uk"
+					}
+					execProxy = &merchanthttp.ExecutionProxy{
+						BaseURL:       execURL,
+						Client:        &stdhttp.Client{Timeout: 10 * time.Second, Transport: tr},
+						Signer:        signer,
+						Environment:   envName,
+						CellID:        cellID,
+						LegalEntityID: leID,
+						ClientID:      "d1-gateway",
+					}
+				}
+			}
 			if err := merchanthttp.Mount(s.Mux(), merchanthttp.Deps{Pool: pool, Verifier: verifier, Resolver: resolver, Log: log,
-				Audit: governance.NewAuditLog(auditPool), Environment: os.Getenv(envEnvironment),
+				Audit: governance.NewAuditLog(auditPool), Environment: envName,
 				InvitationTTL: invitationTTL, RequestTTL: requestTTL,
-				SandboxGrantTTL: sandboxTTL, SandboxDailyLimit: sandboxLimit}); err != nil {
+				SandboxGrantTTL: sandboxTTL, SandboxDailyLimit: sandboxLimit, Execution: execProxy}); err != nil {
 				return err
 			}
 			log.Info("public API mounted", "environment", os.Getenv(envEnvironment), "issuer", cfg.Issuer, "audience", cfg.Audience,
