@@ -452,3 +452,11 @@ it('keeps the cursor in the box while the draft saves automatically',async()=>{
  await new Promise(r=>setTimeout(r,100));
  expect(document.activeElement).toBe(gstin); expect(gstin).toBeEnabled();
 });
+
+it('names the missing home address part on the representative step without linking to another step',async()=>{
+ await open('representative');
+ fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+ const box=(await screen.findByText('Complete these details to continue')).closest('.onboarding-validation') as HTMLElement;
+ expect(within(box).getByText('Home address: enter the PIN code.')).toBeVisible();
+ expect(within(box).queryByRole('button',{name:'Fix in Business owners'})).toBeNull();
+});
