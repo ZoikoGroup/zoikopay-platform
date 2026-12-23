@@ -89,9 +89,10 @@ button:disabled {
   border-radius: var(--radius-sm);
 }
 
+/* Selected text must be visible on white boxes, so people can see what they copy. */
 ::selection {
-  background: var(--white);
-  color: var(--black);
+  background: #b3d4fc;
+  color: #0b1b2b;
 }
 
 .num,

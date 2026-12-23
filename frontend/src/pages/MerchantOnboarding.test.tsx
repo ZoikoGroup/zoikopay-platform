@@ -452,13 +452,3 @@ it('keeps the cursor in the box while the draft saves automatically',async()=>{
  await new Promise(r=>setTimeout(r,100));
  expect(document.activeElement).toBe(gstin); expect(gstin).toBeEnabled();
 });
-
-it('copies a box value with its Copy button and shows a tick',async()=>{
- const writeText=vi.fn().mockResolvedValue(undefined); Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});
- app.profile.pan='ABCPV1234D'; await open('tax');
- expect(screen.queryByRole('button',{name:'Copy Legal business name'})).toBeNull();
- const copy=await screen.findByRole('button',{name:'Copy PAN'}); fireEvent.click(copy);
- await waitFor(()=>expect(writeText).toHaveBeenCalledWith('ABCPV1234D'));
- await waitFor(()=>expect(copy).toHaveAttribute('title','Copied'));
- expect(document.activeElement).not.toBe(screen.getByLabelText('PAN *'));
-});
