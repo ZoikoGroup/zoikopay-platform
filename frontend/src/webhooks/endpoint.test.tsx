@@ -69,7 +69,7 @@ describe("endpoint page: signing secret", () => {
 describe("endpoint page: deliveries", () => {
   it("shows statuses in words, opens every attempt, and offers a resend only for finished event deliveries", async () => {
     const noAnswer = delivery({ id: "dlv_" + "4".repeat(32), status: "retry_scheduled", last_outcome: "no_answer", attempt_count: 2, next_attempt_at: iso(-60_000) });
-    const gaveUp = delivery({ id: "dlv_" + "5".repeat(32), status: "exhausted", last_outcome: "no_answer", attempt_count: 10, created_at: iso(7_200_000) });
+    const gaveUp = delivery({ id: "dlv_" + "5".repeat(32), status: "exhausted", last_outcome: "no_answer", attempt_count: 10, created_at: iso(7_200_000), completed_at: iso(3_600_000) });
     const calls = backend([
       [/GET \/api\/v1\/webhooks\/context/, context(true)],
       [/GET .*\/webhook_endpoints\/we_1+$/, endpoint({ id: WE })],
@@ -91,10 +91,17 @@ describe("endpoint page: deliveries", () => {
     expect(await within(drawer).findAllByText("No answer (timed out): will retry")).toHaveLength(2);
     expect(within(drawer).getByText(/ZoikoPay-Signature: v1,t=\d+,kid=kid_a+,sig=…/)).toBeInTheDocument();
     expect(within(drawer).queryByRole("button", { name: /Resend/ })).toBeNull();
+    // A delivery still retrying gives up later; it has not given up.
+    expect(within(drawer).getByText("Gives up at")).toBeInTheDocument();
+    expect(within(drawer).getByText("(24 hours after it was created)")).toBeInTheDocument();
+    expect(within(drawer).queryByText(/Given up at|Gave up at/)).toBeNull();
     fireEvent.click(within(drawer).getByRole("button", { name: "Close details" }));
 
     fireEvent.click(screen.getByRole("button", { name: `Open delivery ${gaveUp.id}` }));
-    fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /Resend this event/ }));
+    const gaveUpDrawer = await screen.findByRole("dialog");
+    expect(await within(gaveUpDrawer).findByText("Gave up at")).toBeInTheDocument();
+    expect(within(gaveUpDrawer).queryByText(/Gives up at|24 hours after/)).toBeNull();
+    fireEvent.click(await within(gaveUpDrawer).findByRole("button", { name: /Resend this event/ }));
     expect(await screen.findByText(`Resent as dlv_${"6".repeat(32)}.`)).toBeInTheDocument();
     const resend = calls.find((c) => c.method === "POST" && /resend$/.test(c.url));
     expect(resend?.headers["Idempotency-Key"]).toMatch(/^"[0-9a-f-]{36}"$/);

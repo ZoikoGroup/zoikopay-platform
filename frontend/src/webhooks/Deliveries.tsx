@@ -9,7 +9,7 @@ import { formatDateTime } from "../services/format";
 import { newKey, webhooks, type Delivery, type Endpoint } from "./api";
 import type { ApiError } from "../services/http";
 import { asApiError, Problem, useAction } from "./shared";
-import { attemptWords, deliveryWords, KIND_WORDS } from "./words";
+import { attemptWords, deliveryWords, KIND_WORDS, limitWords } from "./words";
 
 const PAGE = 50;
 const FINAL = ["acknowledged", "quarantined", "exhausted"];
@@ -37,6 +37,7 @@ export function DeliveryDrawer({ merchant, endpoint, id, canManage, onClose, onR
   const action = useAction();
   const d = res.data;
   const last = d?.attempts?.[d.attempts.length - 1];
+  const limit = d && limitWords(d);
   return (
     <Drawer title={<span className="mono">{id}</span>} subtitle={d ? `${KIND_WORDS[d.kind]} · ${d.event_type ?? ""}` : "Delivery"} onClose={onClose}
       footer={d && canManage && canResend(d, endpoint) ? (
@@ -54,7 +55,7 @@ export function DeliveryDrawer({ merchant, endpoint, id, canManage, onClose, onR
             {d.resend_of && <><dt>Resend of</dt><dd className="mono">{d.resend_of}</dd></>}
             <dt>Created</dt><dd>{formatDateTime(d.created_at)}</dd>
             {d.next_attempt_at && <><dt>Next attempt</dt><dd>{formatDateTime(d.next_attempt_at)}</dd></>}
-            <dt>Given up at</dt><dd>{formatDateTime(d.expires_at)} <span className="subtle">(24 hours after it was created)</span></dd>
+            {limit?.when && <><dt>{limit.term}</dt><dd>{formatDateTime(limit.when)}{limit.note && <> <span className="subtle">({limit.note})</span></>}</dd></>}
           </dl>
           <div className="table-wrap">
             <table className="table">

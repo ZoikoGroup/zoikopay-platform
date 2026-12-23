@@ -31,6 +31,20 @@ export function deliveryWords(d: Pick<Delivery, "status" | "last_outcome" | "nex
   }
 }
 
+/**
+ * When a delivery stops trying, in the right tense: the limit still ahead
+ * while it is unfinished, when it gave up, or when it finished. A delivery
+ * gives up after its retries or 24 hours after it was created, whichever
+ * comes first, so only the limit still ahead names the 24 hours.
+ */
+export function limitWords(d: Pick<Delivery, "status" | "expires_at" | "completed_at">): { term: string; when?: string; note?: string } {
+  switch (d.status) {
+    case "acknowledged": case "quarantined": return { term: "Finished", when: d.completed_at };
+    case "exhausted": return { term: "Gave up at", when: d.completed_at ?? d.expires_at };
+    default: return { term: "Gives up at", when: d.expires_at, note: "24 hours after it was created" };
+  }
+}
+
 /** One attempt's result: the HTTP status, or "no answer" (a timeout is never a failure), and how we classified it. */
 export function attemptWords(a: Attempt): string {
   switch (a.outcome) {
