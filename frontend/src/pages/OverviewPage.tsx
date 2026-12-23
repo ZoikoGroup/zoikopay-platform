@@ -90,7 +90,7 @@ function saveList(key: string, list: string[]) {
 const TIPS: { key: string; title: string; text: string; to: string; label: string; permission: Permission }[] = [
   { key: 'products', title: 'Set up your product catalogue', text: 'Add products and prices so you can create payment links, invoices and subscriptions.', to: '/commerce?screen=ZP-COM-002', label: 'Open product catalogue', permission: 'area.payment_operations' },
   { key: 'recovery', title: 'Recover failed payments', text: 'Retry failed subscription payments automatically and send reminder emails.', to: '/billing?screen=ZP-STR-008', label: 'Explore revenue recovery', permission: 'area.payment_operations' },
-  { key: 'webhooks', title: 'Check your webhook endpoints', text: 'Make sure your systems hear about payments, refunds and disputes.', to: '/developers?view=webhook-endpoints', label: 'Review webhooks', permission: 'area.developers' },
+  { key: 'webhooks', title: 'Check your webhook endpoints', text: 'Make sure your systems hear about your payments. Refund and dispute events come later.', to: '/developers?view=webhook-endpoints', label: 'Review webhooks', permission: 'area.developers' },
   { key: 'payouts', title: 'Review your payout schedule', text: 'Choose how often available funds are paid out to your bank.', to: '/money?screen=ZP-STR-014', label: 'Payout schedule', permission: 'area.finance' },
 ];
 

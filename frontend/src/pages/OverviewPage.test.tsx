@@ -66,4 +66,14 @@ describe('Command Center dashboard', () => {
     expect(screen.getByRole('button', { name: 'Minimise recommendations' })).toBeInTheDocument();
     localStorage.clear();
   });
+  it('promises only the webhook events that exist: payments now, refunds and disputes later', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => envelope(url.includes('/onboarding/keys') ? null
+      : url.includes('/onboarding') ? { sandbox: { merchantId: 'mer_sbx' }, emailVerified: true } : fixture(url))));
+    render(withSession(<OverviewPage />, me(['overview.view', 'area.developers'], { personas: ['MOWN'] })));
+    const tip = (await screen.findByText('Check your webhook endpoints')).closest('li, article, div')!;
+    expect(tip).toHaveTextContent('Make sure your systems hear about your payments. Refund and dispute events come later.');
+    expect(tip).not.toHaveTextContent(/hear about payments, refunds and disputes/);
+    expect(screen.getByRole('link', { name: /Review webhooks/ })).toHaveAttribute('href', '/developers?view=webhook-endpoints');
+    localStorage.clear();
+  });
 });
