@@ -273,7 +273,7 @@ func loadKeys(ctx context.Context, q *store.Queries, endpointID string) ([]domai
 	}
 	keys := make([]domain.Key, len(rows))
 	for i, r := range rows {
-		keys[i] = domain.Key{ID: r.KeyID, State: domain.KeyState(r.State), CreatedAt: r.CreatedAtUtc}
+		keys[i] = signingKey(r)
 	}
 	return keys, rows, nil
 }

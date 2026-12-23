@@ -87,7 +87,7 @@ func webhookWorkers(log *slog.Logger, pool db.Beginner, getenv func(string) stri
 		Tick: func(ctx context.Context) error {
 			st, err := svc.RunOnce(ctx, worker)
 			if st != (app.Stats{}) {
-				log.Info("webhook deliveries", "sent", st.Sent, "stale", st.Stale, "settled", st.Settled)
+				log.Info("webhook deliveries", "sent", st.Sent, "stale", st.Stale, "settled", st.Settled, "unsent", st.Unsent)
 			}
 			return err
 		},

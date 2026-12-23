@@ -115,6 +115,37 @@ func TestNextKeyExpiresAfterTheOverlap(t *testing.T) {
 	}
 }
 
+// A key signs only while it may (04-07 WH-INV-13): ACTIVE always; NEXT only
+// for its own roll test and only inside the overlap; RETIRED and REVOKED never.
+func TestCanSign(t *testing.T) {
+	t0 := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	cases := []struct {
+		state    KeyState
+		rollTest bool
+		age      time.Duration
+		want     bool
+	}{
+		{KeyActive, false, 0, true},
+		{KeyActive, true, 0, true},
+		{KeyActive, false, 48 * time.Hour, true},
+		{KeyNext, true, 0, true},
+		{KeyNext, true, 59 * time.Minute, true},
+		{KeyNext, true, time.Hour, false}, // expired: the overlap ran out
+		{KeyNext, false, 0, false},        // a NEXT key never signs events
+		{KeyRetired, false, 0, false},
+		{KeyRetired, true, 0, false},
+		{KeyRevoked, false, 0, false},
+		{KeyRevoked, true, 0, false},
+		{KeyState("UNKNOWN"), false, 0, false},
+	}
+	for _, c := range cases {
+		k := Key{ID: "kid_a", State: c.state, CreatedAt: t0}
+		if got := CanSign(k, c.rollTest, t0.Add(c.age), time.Hour); got != c.want {
+			t.Errorf("CanSign(%s, rollTest=%v, age %s) = %v; want %v", c.state, c.rollTest, c.age, got, c.want)
+		}
+	}
+}
+
 func TestEmergencyRollAndRevokeAll(t *testing.T) {
 	t0 := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	keys, _ := StartRoll(NewKeyring("kid_a", t0), "kid_b", t0)

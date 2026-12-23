@@ -72,6 +72,21 @@ func CheckKeyring(keys []Key) error {
 // SigningKey returns the key that signs deliveries: the ACTIVE one.
 func SigningKey(keys []Key) (Key, bool) { return find(keys, KeyActive) }
 
+// CanSign reports whether k may sign a new delivery at now (04-07 WH-INV-13).
+// The ACTIVE key signs every delivery. A roll test (45.3) is signed with its
+// own key while that key is NEXT and younger than the overlap limit, or once
+// it is ACTIVE. A retired, revoked or expired key never signs.
+func CanSign(k Key, rollTest bool, now time.Time, overlap time.Duration) bool {
+	switch k.State {
+	case KeyActive:
+		return true
+	case KeyNext:
+		return rollTest && now.Sub(k.CreatedAt) < overlap
+	default:
+		return false
+	}
+}
+
 // NextKey returns the key of a roll in progress.
 func NextKey(keys []Key) (Key, bool) { return find(keys, KeyNext) }
 

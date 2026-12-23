@@ -284,6 +284,7 @@ type Stats struct {
 	Sent    int // attempts made and recorded
 	Stale   int // attempts made whose result was refused (the lease had moved on)
 	Settled int // deliveries ended without an attempt (expired or held)
+	Unsent  int // leased deliveries not sent: their key may no longer sign; the next lease decides
 }
 
 // RunOnce sends every due delivery once. Several dispatchers may run at the
@@ -321,12 +322,21 @@ type job struct {
 
 var errStale = errors.New("stale lease")
 
+// errKeyChanged: the leased key was revoked, retired or expired before it
+// signed. Nothing is sent; when the lease runs out the delivery is leased
+// again with the endpoint's current key, or settled if it has none.
+var errKeyChanged = errors.New("signing key can no longer sign")
+
 func (s *Service) deliver(ctx context.Context, worker string, d store.DueScheduleRow, st *Stats) error {
 	j, err := s.lease(ctx, worker, d, st)
 	if err != nil || j == nil {
 		return err
 	}
 	res, signedAt, started, finished, err := s.attempt(ctx, j)
+	if errors.Is(err, errKeyChanged) {
+		st.Unsent++
+		return nil
+	}
 	if err != nil {
 		return err // the lease runs out and another pass retries
 	}
@@ -379,7 +389,7 @@ func (s *Service) lease(ctx context.Context, worker string, d store.DueScheduleR
 			if key, kerr = q.GetSigningKey(ctx, *dl.SignWithKeyID); kerr != nil {
 				return kerr
 			}
-			if ks := domain.KeyState(key.State); ks != domain.KeyNext && ks != domain.KeyActive {
+			if !domain.CanSign(signingKey(key), true, now, s.cfg.Overlap()) {
 				st.Settled++
 				return s.settle(ctx, q, dl, now, true)
 			}
@@ -458,26 +468,16 @@ func deliveryHeaders(ts int64, keyID, sig, eventID, deliveryID, endpointID strin
 
 // attempt signs with a fresh timestamp and sends, outside any transaction.
 func (s *Service) attempt(ctx context.Context, j *job) (res Result, signedAt, started, finished time.Time, err error) {
-	tenant, epID := j.scope.TenantID, j.endpoint.PublicID
-	url, err := s.sealer.Open(j.endpoint.UrlCiphertext, j.endpoint.UrlKekID, Binding{Purpose: purposeURL, TenantID: tenant, EndpointID: epID})
+	url, err := s.sealer.Open(j.endpoint.UrlCiphertext, j.endpoint.UrlKekID, Binding{
+		Purpose: purposeURL, TenantID: j.scope.TenantID, EndpointID: j.endpoint.PublicID,
+	})
 	if err != nil {
 		return Result{}, signedAt, started, finished, fmt.Errorf("open endpoint URL: %w", err)
 	}
-	secret, err := s.sealer.Open(j.key.SecretCiphertext, j.key.KekID, Binding{
-		Purpose: purposeSecret, TenantID: tenant, EndpointID: epID, KeyID: j.key.PublicID,
-	})
+	h, signedAt, err := s.sign(ctx, j)
 	if err != nil {
-		return Result{}, signedAt, started, finished, fmt.Errorf("open signing secret: %w", err)
+		return Result{}, signedAt, started, finished, err
 	}
-	defer clear(secret)
-
-	signedAt = s.now().UTC()
-	ts := signedAt.Unix()
-	sig, err := domain.Sign(secret, domain.NewMessage(ts, epID, j.event.PublicID, j.delivery.PublicID, j.event.Payload))
-	if err != nil {
-		return Result{}, signedAt, started, finished, fmt.Errorf("sign: %w", err)
-	}
-	h := deliveryHeaders(ts, j.key.PublicID, sig, j.event.PublicID, j.delivery.PublicID, epID)
 
 	started = s.now().UTC()
 	res = s.sender.Send(ctx, s.cfg.Policy(j.scope.Environment), Request{URL: string(url), Header: h, Body: j.event.Payload})
@@ -486,6 +486,45 @@ func (s *Service) attempt(ctx context.Context, j *job) (res Result, signedAt, st
 		finished = started
 	}
 	return res, signedAt, started, finished, nil
+}
+
+// sign makes this attempt's signature in a short transaction that holds the
+// leased key's row FOR SHARE (04-07 WH-INV-13). A revoke, roll or expiry since
+// the lease is seen here and nothing is signed (errKeyChanged); a revoke or
+// roll that starts now waits until the signature is made. The send itself
+// stays outside any transaction.
+func (s *Service) sign(ctx context.Context, j *job) (h http.Header, signedAt time.Time, err error) {
+	epID := j.endpoint.PublicID
+	err = db.InTenantTx(ctx, s.pool, j.scope, func(tx pgx.Tx) error {
+		key, err := store.New(tx).LockSigningKey(ctx, j.key.KeyID)
+		if err != nil {
+			return fmt.Errorf("lock signing key: %w", err)
+		}
+		signedAt = s.now().UTC()
+		if !domain.CanSign(signingKey(key), j.delivery.SignWithKeyID != nil, signedAt, s.cfg.Overlap()) {
+			return errKeyChanged
+		}
+		secret, err := s.sealer.Open(key.SecretCiphertext, key.KekID, Binding{
+			Purpose: purposeSecret, TenantID: j.scope.TenantID, EndpointID: epID, KeyID: key.PublicID,
+		})
+		if err != nil {
+			return fmt.Errorf("open signing secret: %w", err)
+		}
+		defer clear(secret)
+		ts := signedAt.Unix()
+		sig, err := domain.Sign(secret, domain.NewMessage(ts, epID, j.event.PublicID, j.delivery.PublicID, j.event.Payload))
+		if err != nil {
+			return fmt.Errorf("sign: %w", err)
+		}
+		h = deliveryHeaders(ts, key.PublicID, sig, j.event.PublicID, j.delivery.PublicID, epID)
+		return nil
+	})
+	return h, signedAt, err
+}
+
+// signingKey is the domain view of a key row.
+func signingKey(k store.NotifyWebhookSigningKey) domain.Key {
+	return domain.Key{ID: k.KeyID, State: domain.KeyState(k.State), CreatedAt: k.CreatedAtUtc}
 }
 
 var transportNames = map[domain.Transport]string{

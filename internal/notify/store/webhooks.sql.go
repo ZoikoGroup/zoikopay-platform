@@ -1631,6 +1631,31 @@ func (q *Queries) ListSubscriptions(ctx context.Context, endpointID string) ([]N
 	return items, nil
 }
 
+const lockSigningKey = `-- name: LockSigningKey :one
+SELECT key_id, public_id, endpoint_id, tenant_id, secret_ciphertext, kek_id, state, created_at_utc, activated_at_utc, retired_at_utc, revoked_at_utc FROM notify.webhook_signing_keys WHERE key_id = $1 FOR SHARE
+`
+
+// Holds a key while one delivery is signed with it (04-07 WH-INV-13): FOR SHARE
+// makes a revoke or roll that starts now wait until the signature is made.
+func (q *Queries) LockSigningKey(ctx context.Context, keyID string) (NotifyWebhookSigningKey, error) {
+	row := q.db.QueryRow(ctx, lockSigningKey, keyID)
+	var i NotifyWebhookSigningKey
+	err := row.Scan(
+		&i.KeyID,
+		&i.PublicID,
+		&i.EndpointID,
+		&i.TenantID,
+		&i.SecretCiphertext,
+		&i.KekID,
+		&i.State,
+		&i.CreatedAtUtc,
+		&i.ActivatedAtUtc,
+		&i.RetiredAtUtc,
+		&i.RevokedAtUtc,
+	)
+	return i, err
+}
+
 const markIntakeProcessed = `-- name: MarkIntakeProcessed :execrows
 UPDATE notify.event_intake SET processed_at_utc = $1::timestamptz
 WHERE event_id = $2 AND processed_at_utc IS NULL AND parked_at_utc IS NULL

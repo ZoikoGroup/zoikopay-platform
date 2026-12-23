@@ -225,6 +225,11 @@ FROM held WHERE s.delivery_id = held.delivery_id AND s.done_at_utc IS NULL;
 -- name: GetSigningKey :one
 SELECT * FROM notify.webhook_signing_keys WHERE key_id = @key_id;
 
+-- name: LockSigningKey :one
+-- Holds a key while one delivery is signed with it (04-07 WH-INV-13): FOR SHARE
+-- makes a revoke or roll that starts now wait until the signature is made.
+SELECT * FROM notify.webhook_signing_keys WHERE key_id = @key_id FOR SHARE;
+
 -- name: GetSigningKeyByPublicID :one
 SELECT * FROM notify.webhook_signing_keys WHERE public_id = @public_id AND endpoint_id = @endpoint_id;
 

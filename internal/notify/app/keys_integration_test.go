@@ -3,12 +3,17 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/zoiko/zoikopay/internal/notify/domain"
+	"github.com/zoiko/zoikopay/internal/notify/store"
+	"github.com/zoiko/zoikopay/internal/platform/db"
 )
 
 // keyChecks covers the two-phase and emergency secret rolls (45.3; docs/plans/webhooks.md
@@ -260,6 +265,107 @@ func keyChecks(t *testing.T, w *world) {
 		}
 		if _, err := m.svc.ListKeys(ctx, ref(m, c.EndpointID)); err != nil {
 			t.Errorf("a deleted endpoint's keys stay readable: %v", err)
+		}
+	})
+
+	// leaseOne leases m's due delivery the way RunOnce does and stops before
+	// the send, so a test can change the keys in between.
+	leaseOne := func(t *testing.T, m *merchant) *job {
+		t.Helper()
+		var due []store.DueScheduleRow
+		if err := db.InTx(ctx, w.gov, func(tx pgx.Tx) error {
+			var err error
+			due, err = store.New(tx).DueSchedule(ctx, store.DueScheduleParams{Now: m.clk.Now(), MaxRows: 1000})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range due {
+			if d.TenantID != m.scope.TenantID {
+				continue
+			}
+			var st Stats
+			j, err := m.svc.lease(ctx, "w1", d, &st)
+			if err != nil || j == nil {
+				t.Fatalf("lease: %+v, %v", st, err)
+			}
+			return j
+		}
+		t.Fatal("nothing due")
+		return nil
+	}
+
+	t.Run("a key revoked after the lease never signs; the next lease signs with the new key (WH-INV-13)", func(t *testing.T) {
+		m := w.merchant(t, "TEST")
+		c := verified(t, m)
+		te := m.test(t, ctx, c.EndpointID)
+		j := leaseOne(t, m)
+		if j.key.PublicID != c.KeyID {
+			t.Fatalf("leased with %s; want %s", j.key.PublicID, c.KeyID)
+		}
+		fresh, err := m.svc.EmergencyRoll(ctx, ref(m, c.EndpointID), "suspected leak")
+		if err != nil {
+			t.Fatal(err)
+		}
+		trust(m, fresh)
+		hits := m.rcv.hits.Load()
+		if _, _, _, _, err := m.svc.attempt(ctx, j); !errors.Is(err, errKeyChanged) {
+			t.Fatalf("attempt after the revoke: %v; want errKeyChanged", err)
+		}
+		if n := m.rcv.hits.Load(); n != hits {
+			t.Fatalf("the revoked key signed %d request(s)", n-hits)
+		}
+		if d := w.delivery(t, te.DeliveryID); d.Status != "LEASED" || d.Attempts != 0 {
+			t.Errorf("delivery %+v; want still LEASED with no attempt", d)
+		}
+		m.clk.Advance(31 * time.Second) // the lease runs out
+		if st := run(t, ctx, m.svc, "w1"); st.Sent != 1 {
+			t.Fatalf("after the lease: %+v; want one attempt", st)
+		}
+		if kid := lastKid(t, m); kid != fresh.KeyID {
+			t.Errorf("signed with %s; want the new key %s", kid, fresh.KeyID)
+		}
+		if d := w.delivery(t, te.DeliveryID); d.Status != "ACKNOWLEDGED" || d.Attempts != 1 {
+			t.Errorf("delivery %+v; want ACKNOWLEDGED after one attempt", d)
+		}
+	})
+
+	t.Run("a revoke waits while a signature holds the key (WH-INV-13)", func(t *testing.T) {
+		m := w.merchant(t, "TEST")
+		c := verified(t, m)
+		var keyID string
+		if err := w.su.QueryRow(ctx, `SELECT key_id FROM notify.webhook_signing_keys WHERE public_id = $1`, c.KeyID).Scan(&keyID); err != nil {
+			t.Fatal(err)
+		}
+		// Hold the key the way sign does, as the dispatcher's role.
+		tx, err := w.gov.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := db.SetTenant(ctx, tx, m.scope); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.New(tx).LockSigningKey(ctx, keyID); err != nil {
+			t.Fatal(err)
+		}
+		short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		_, err = m.svc.EmergencyRoll(short, ref(m, c.EndpointID), "suspected leak")
+		cancel()
+		if err == nil {
+			t.Fatal("an emergency roll revoked a key while a signature held it")
+		}
+		if s := states(t, m, c.EndpointID); s[c.KeyID] != "ACTIVE" || len(s) != 1 {
+			t.Fatalf("key states %v; want only the held key, still ACTIVE", s)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.svc.EmergencyRoll(ctx, ref(m, c.EndpointID), "suspected leak"); err != nil {
+			t.Fatalf("roll once the signature is made: %v", err)
+		}
+		if s := states(t, m, c.EndpointID); s[c.KeyID] != "REVOKED" {
+			t.Errorf("key states %v; want the old key REVOKED", s)
 		}
 	})
 }
