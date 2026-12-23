@@ -169,15 +169,20 @@ func mustPrefixes(list ...string) []netip.Prefix {
 
 // Blocked ranges (04-07 §8): loopback, private, shared, link-local (including
 // cloud metadata at 169.254.169.254), documentation, benchmarking, relay,
-// multicast and reserved addresses.
+// multicast and reserved addresses. Cloud metadata services elsewhere sit in
+// those ranges too (AWS fd00:ec2::254, Alibaba 100.100.100.200, Oracle
+// 192.0.0.192), except the ones listed in metadataV4.
 var (
 	blockedV4 = mustPrefixes("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
 		"192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
 		"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4")
 	blockedV6 = mustPrefixes("::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "fc00::/7",
 		"fe80::/10", "fec0::/10", "ff00::/8")
-	nat64  = netip.MustParsePrefix("64:ff9b::/96")
-	sixTo4 = netip.MustParsePrefix("2002::/16")
+	// metadataV4: cloud platform services on public addresses (WH-INV-19):
+	// Azure's WireServer and host agent at 168.63.129.16.
+	metadataV4 = mustPrefixes("168.63.129.16/32")
+	nat64      = netip.MustParsePrefix("64:ff9b::/96")
+	sixTo4     = netip.MustParsePrefix("2002::/16")
 )
 
 // CheckAddress reports whether a resolved address may be connected to for t.
@@ -235,6 +240,11 @@ func blockedReason(a netip.Addr, via string) (string, bool) {
 	}
 	list := blockedV6
 	if a.Is4() {
+		for _, p := range metadataV4 {
+			if p.Contains(a) {
+				return via + "cloud metadata service " + p.String(), true
+			}
+		}
 		list = blockedV4
 	}
 	for _, p := range list {

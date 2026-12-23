@@ -111,6 +111,41 @@ func TestBlockedAddresses(t *testing.T) {
 	}
 }
 
+// TestCloudMetadataAddresses: every major cloud's metadata service is refused
+// (WH-INV-19), including Azure's on a public address and the IPv4 forms
+// carried in IPv6; its neighbors stay public.
+func TestCloudMetadataAddresses(t *testing.T) {
+	metadata := map[string]string{
+		"169.254.169.254":        "AWS, GCP, Azure, DigitalOcean, OpenStack",
+		"fd00:ec2::254":          "AWS (IPv6)",
+		"168.63.129.16":          "Azure WireServer",
+		"100.100.100.200":        "Alibaba Cloud",
+		"192.0.0.192":            "Oracle Cloud",
+		"169.254.0.23":           "Tencent Cloud",
+		"::ffff:168.63.129.16":   "Azure WireServer, IPv4-mapped",
+		"64:ff9b::a83f:8110":     "Azure WireServer, NAT64",
+		"2002:a83f:8110::1":      "Azure WireServer, 6to4",
+		"::ffff:100.100.100.200": "Alibaba Cloud, IPv4-mapped",
+	}
+	for s, who := range metadata {
+		a := netip.MustParseAddr(s)
+		if _, ok := BlockedAddress(a); !ok {
+			t.Errorf("%s (%s) is not blocked", s, who)
+		}
+		if err := CheckAddress(Target{Host: "hooks.shop.example.com"}, a); !errors.Is(err, ErrUnsafeAddress) {
+			t.Errorf("%s (%s) accepted for a public target", s, who)
+		}
+	}
+	if why, _ := BlockedAddress(netip.MustParseAddr("168.63.129.16")); why != "cloud metadata service 168.63.129.16/32" {
+		t.Errorf("168.63.129.16: reason %q", why)
+	}
+	for _, s := range []string{"168.63.129.15", "168.63.129.17", "168.63.128.16"} {
+		if why, ok := BlockedAddress(netip.MustParseAddr(s)); ok {
+			t.Errorf("%s blocked: %s", s, why)
+		}
+	}
+}
+
 func TestLocalTargetAcceptsLoopbackOnly(t *testing.T) {
 	local := Target{Host: "localhost", Local: true}
 	for _, s := range []string{"127.0.0.1", "127.0.0.53", "::1", "::ffff:127.0.0.1"} {
