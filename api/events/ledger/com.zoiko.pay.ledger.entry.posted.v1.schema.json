@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:zoikopay:schema:com.zoiko.pay.ledger.entry.posted.v1",
+  "title": "com.zoiko.pay.ledger.entry.posted.v1",
+  "description": "Balanced double-entry ledger journal posted by BC-05 once per economic_effect_id (09-01; ADR 0009 §2.3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "journal_id",
+    "economic_effect_id",
+    "rounding_policy_id",
+    "currency",
+    "total_debit_minor",
+    "total_credit_minor",
+    "posted_at"
+  ],
+  "properties": {
+    "journal_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "economic_effect_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "rounding_policy_id": {
+      "type": "string",
+      "enum": [
+        "round_v1_half_even",
+        "exact_no_rounding"
+      ]
+    },
+    "currency": {
+      "type": "string",
+      "enum": [
+        "EUR",
+        "GBP",
+        "INR",
+        "USD"
+      ]
+    },
+    "total_debit_minor": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,14}$"
+    },
+    "total_credit_minor": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,14}$"
+    },
+    "posted_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

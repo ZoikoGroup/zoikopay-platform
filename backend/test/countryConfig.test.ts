@@ -13,7 +13,7 @@ describe('global collection policy',()=>{
   expect(requirements(p).every(r=>r.basis.endsWith(':DRAFT_COLLECTION'))).toBe(true);
   expect(requirements(p).some(r=>r.key.startsWith('PAN:'))).toBe(false);
  });
- it('all other countries remain fail-closed',()=>{for(const c of countries){if(['IN','US','GB','CA'].includes(c.code))continue;const p={...blankProfile(),country:c.code};expect(countryConfig(c.code).submission).toBe(false);expect(requirements(p)).toEqual([]);expect(issues(p,true).some(i=>i.path==='country')).toBe(true);}});
+ it('all other countries collect the FATF baseline as drafts and cannot submit',()=>{for(const c of countries){if(['IN','US','GB','CA'].includes(c.code))continue;const p={...blankProfile(),country:c.code};expect(countryConfig(c.code).submission).toBe(false);expect(countryConfig(c.code).collection).toBe(true);expect(supportsVerification(p)).toBe(false);const r=requirements(p);expect(r.map(x=>x.key.split(':')[0])).toEqual(expect.arrayContaining(['TAX','ADDRESS','BANK','IDENTITY']));expect(r.every(x=>x.basis.endsWith(':DRAFT_COLLECTION'))).toBe(true);expect(r.some(x=>x.key.startsWith('PAN:'))).toBe(false);expect(issues(p,true).some(i=>i.path==='country')).toBe(true);}});
  it('preserves India verification support and PAN evidence',()=>{expect(supportsVerification(blankProfile())).toBe(true);expect(requirements(blankProfile()).some(r=>r.key==='PAN:business')).toBe(true);});
  it('validates routing checksums and does not treat format as verification',()=>{
   expect(validAba('021000021')).toBe(true);expect(validAba('021000022')).toBe(false);expect(validAba('000000000')).toBe(false);

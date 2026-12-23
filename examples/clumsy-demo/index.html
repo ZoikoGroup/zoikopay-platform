@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clumsy Store — Pay with Zoiko Pay (Sandbox Demo)</title>
+</head>
+<body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:16px">
+  <h1>Clumsy Storefront (Sandbox Demo)</h1>
+  <p>Order: <strong>CLUMSY-1001</strong> — Clumsy Canvas Backpack — £58.80 (incl. tax)</p>
+  <div id="zoiko-pay-btn"></div>
+  <script src="../../sdk/zoikopay-checkout.js"></script>
+  <script>
+    window.ZoikoPayCheckout.mountButton('#zoiko-pay-btn', {
+      label: 'Pay with Zoiko Pay',
+      createSession: function () {
+        return fetch('/clumsy/orders/CLUMSY-1001/pay', { method: 'POST' })
+          .then(function (r) {
+            if (!r.ok) throw new Error('Backend session creation failed');
+            return r.json();
+          });
+      }
+    });
+  </script>
+</body>
+</html>

@@ -7,8 +7,9 @@ import { hostedConfiguration } from '../hostedProvider.js';
 import { privateCredential } from '../providerSecurity.js';
 import { hash, type Repository } from '../repository.js';
 import type { Application } from '../service.js';
+import { DEFAULT_GOVERNANCE, type GateResult, type Governance } from '../verificationGate.js';
 import { VerificationWorker } from '../verificationWorker.js';
-import { subjectFor, type Screening, type ZoikoSanctionsAdapter } from './adapter.js';
+import { PROVIDER_ID, subjectFor, type Screening, type ZoikoSanctionsAdapter } from './adapter.js';
 import type { SanctionsLists } from './lists.js';
 import type { ScreeningRecords } from './records.js';
 
@@ -83,6 +84,21 @@ function due(app: Application, check: Application['checks'][number], now: number
         && !(check.recovery?.nextAttemptAt && Date.parse(check.recovery.nextAttemptAt) > now);
 }
 
+/**
+ * The verification worker admits only coverage-registry vendors by default (registryGate). ZOIKO_SANCTIONS
+ * is not a vendor: admit it for SANCTIONS checks only, and never in a jurisdiction the governance
+ * settings block for verification.
+ */
+export function screeningGate(governance: Governance = DEFAULT_GOVERNANCE) {
+    return (app: Application, check: Application['checks'][number], provider: string): GateResult => {
+        if (provider !== PROVIDER_ID || check.kind !== 'SANCTIONS') return { allowed: false, reason: 'provider_not_eligible_for_check' };
+        const person = app.profile.people.find(p => p.id === check.slot.split(':')[1]);
+        for (const code of [app.profile.country, person?.residenceCountry])
+            if (code && governance.restrictions[code]?.level === 'BLOCK_VERIFICATION') return { allowed: false, reason: 'jurisdiction_blocked' };
+        return { allowed: true };
+    };
+}
+
 export class ScreeningDispatcher {
     private worker: VerificationWorker;
     private running?: Promise<SweepResult>;
@@ -98,8 +114,9 @@ export class ScreeningDispatcher {
         private tenants: () => string[] | Promise<string[]>,
         private now: () => number = Date.now,
         private log?: Logger,
+        governance: Governance = DEFAULT_GOVERNANCE,
     ) {
-        this.worker = new VerificationWorker(repo, new Map([[adapter.id, adapter]]), now);
+        this.worker = new VerificationWorker(repo, new Map([[adapter.id, adapter]]), now, { gate: screeningGate(governance), governance });
     }
 
     refuse(reason: string) { this.refusal = reason; }

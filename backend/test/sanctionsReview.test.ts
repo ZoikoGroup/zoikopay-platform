@@ -17,6 +17,8 @@ import { errorHandler } from '../src/middleware/http.js';
 import { screeningRoutes } from '../src/onboarding/sanctions/routes.js';
 import { TEST_MEMBERSHIPS } from './memberships.js';
 import { MemoryScreeningRecords, fixtureLists, memoryRepository } from './sanctionsHelpers.js';
+import { syntheticOcrMatches } from './ocrFixture.js';
+import type { SanctionsScreeningRecord } from '../src/onboarding/kycWorkflows.js';
 
 const tenant = 'ten_019a0000000170008000000000000001';
 function actor(username: string, sub?: string): Principal {
@@ -33,11 +35,12 @@ function readyApplication(personName: string): Application {
     const profile = profileSchema.parse({
         country: 'IN', entity: 'SOLE_PROPRIETOR', legalName: 'Fictional Lantern Shoes', pan: 'ABCPV1234D', gstApplies: false, gstin: '', registration: '',
         address: { line1: 'Fictional test address', city: 'Test city', region: 'Test state', postal: '500001' }, operatingAddress: null, phone: '+919000000000', category: 'RETAIL', description: 'Fictional shoes',
-        people: [{ id: randomUUID(), name: personName, email: 'person@example.test', phone: '+919000000000', dob: '1971-03-14', pan: 'ABCPV1234D', address: { line1: 'Fictional test address', city: 'Test city', region: 'Test state', postal: '500001' }, identityType: 'PASSPORT', identityReference: 'FICTIONAL-PASSPORT', ownership: 100, roles: ['REPRESENTATIVE', 'OWNER'] }],
+        people: [{ id: randomUUID(), name: personName, email: 'person@example.test', phone: '+919000000000', dob: '1971-03-14', pan: 'ABCPV1234D', address: { line1: 'Fictional test address', city: 'Test city', region: 'Test state', postal: '500001' }, identityType: 'PASSPORT', identityReference: 'A1234567', ownership: 100, roles: ['REPRESENTATIVE', 'OWNER'] }],
         support: { email: 'support@example.test', showPhone: false, address: null }, bank: { holder: 'Fictional Person', account: '0000000000', ifsc: 'ABCD0123456' }, capabilities: ['CARD_PAYMENTS'], pep: false, complexOwnership: false, extras: { fraud: 'BASELINE', tax: false, climate: false }, descriptor: 'FICTIONAL SHOES',
     });
     const a: Application = { id: randomUUID(), tenant, legalEntity: owner.scope.legalEntityIds[0]!, owner: owner.sub, version: 3, state: 'UNDER_REVIEW', profile, step: 'review', documents: [], checks: [], decisions: [], updated: new Date().toISOString() };
     a.documents = requirements(profile).map(r => ({ id: randomUUID(), slot: r.key, type: r.types[0]!, filename: 'fictional.pdf', mime: 'application/pdf', hash: randomUUID(), content: '', scan: 'CLEAN' as const, active: true, expiry: '2030-01-01', version: 1 }));
+    syntheticOcrMatches(a); // main's approval rules need a current OCR match on every document
     a.consent = { actor: a.owner, version: 1, terms: TERMS, at: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000).toISOString(), external: true };
     a.binding = hash([a.profile, a.documents.map(d => [d.id, d.hash]), a.consent]);
     a.checks = requirements(profile).flatMap(r => r.checks.map(kind => ({ id: randomUUID(), slot: r.key, kind, state: kind === 'SANCTIONS' ? 'PENDING' as const : 'PASSED' as const, source: 'PROVIDER_SANDBOX' as const, reason: 'synthetic', binding: a.binding!, reference: 'zsr_fictional', attempts: 1 })));
@@ -133,6 +136,54 @@ describe('deciding a sanctions alert', () => {
         expect(approvalIssues(app)).toBe(true);
         for (const c of app.checks) if (c.kind !== 'SANCTIONS') Object.assign(c, { source: 'PROVIDER_SANDBOX', clearedBy: undefined });
         expect(approvalIssues(app)).toBe(false);
+    });
+});
+
+describe('with main\'s onboarding rules (merge of PR #16, 2026-12-24)', () => {
+    const clearReason = 'Different person: date of birth and nationality differ';
+
+    it('(a) whoever cleared a sanctions match cannot approve, though every other approval rule is met', async () => {
+        const s = await setup();
+        await s.alerts.decide(compliance, tenant, s.alertId, { decision: 'clear', reason: clearReason });
+        const app = s.memory.app(s.app.id)!;
+        // Main's rules (OCR, consents, restrictions, profile) all pass, so only the four-eyes rule is left.
+        expect(approvalIssues(app)).toBe(false);
+        await expect(s.review(compliance, 'approve')).rejects.toThrow(/cleared a sanctions match cannot approve/);
+        expect(s.memory.app(s.app.id)!.state).toBe('UNDER_REVIEW');
+        // A stored approval by the clearer never counts as an independent approval.
+        const forged = structuredClone(s.memory.app(s.app.id)!);
+        forged.state = 'APPROVED';
+        forged.decisions.push({ actor: compliance.sub, action: 'approve', reason: 'Fictional forged record', version: forged.version, binding: forged.binding!, at: new Date().toISOString() });
+        expect(activationReadiness(forged).kyc).toBe('NOT_VERIFIED');
+        // A different reviewer may approve.
+        expect((await s.review(secondCompliance, 'approve')).state).toBe('APPROVED');
+        expect(activationReadiness(s.memory.app(s.app.id)!).kyc).toBe('SANDBOX_APPROVED');
+    });
+
+    it('(b) our cleared check does not get past an open match in main\'s own sanctions screening', async () => {
+        const s = await setup();
+        await s.alerts.decide(compliance, tenant, s.alertId, { decision: 'clear', reason: clearReason });
+        const app = s.memory.app(s.app.id)!;
+        expect(approvalIssues(app)).toBe(false);
+        const person = app.profile.people[0]!;
+        // A possible match from main's screening (screenSanctions), for the same person and binding.
+        const record: SanctionsScreeningRecord = {
+            id: randomUUID(), subject: person.id, subjectType: 'INDIVIDUAL', provider: 'FICTIONAL_SCREENING_PROVIDER', reference: 'fictional-ref-1',
+            binding: app.binding!, screenedAt: new Date().toISOString(), outcome: 'POTENTIAL_MATCH', reason: 'fictional_possible_match', hits: [], matches: [],
+        };
+        app.sanctionsScreenings = [record];
+        expect(approvalIssues(app)).toBe(true);
+        await expect(s.review(secondCompliance, 'approve')).rejects.toThrow(/authoritative checks/);
+        // One reviewer dismissing it is not enough; main needs a second compliance officer to confirm.
+        Object.assign(record, { reviewDecision: 'DISMISS_FALSE_POSITIVE', reviewedBy: secondCompliance.sub, reviewedAt: new Date().toISOString() });
+        expect(approvalIssues(app)).toBe(true);
+        // A confirmed hit blocks approval whatever our check says.
+        Object.assign(record, { outcome: 'CONFIRMED_HIT', reviewDecision: undefined, reviewedBy: undefined });
+        expect(approvalIssues(app)).toBe(true);
+        // Main's two-person dismissal lifts the block; our clearer still may not approve.
+        Object.assign(record, { outcome: 'POTENTIAL_MATCH', reviewDecision: 'DISMISS_FALSE_POSITIVE', reviewedBy: secondCompliance.sub, confirmedBy: '00000000-0000-4000-8000-0000000000c3' });
+        expect(approvalIssues(app)).toBe(false);
+        await expect(s.review(compliance, 'approve')).rejects.toThrow(/cleared a sanctions match cannot approve/);
     });
 });
 

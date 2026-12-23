@@ -86,3 +86,22 @@ type GovernanceOutboxRequeueLog struct {
 	ParkReasonBefore *string
 	RequeuedAtUtc    time.Time
 }
+
+type GovernanceStaffGrant struct {
+	GrantID           string
+	Issuer            string
+	Subject           string
+	Environment       string
+	StaffPersona      string
+	Purpose           string
+	GrantedByIssuer   string
+	GrantedBySubject  string
+	ApprovedByIssuer  string
+	ApprovedBySubject string
+	GrantedAtUtc      time.Time
+	EffectiveFromUtc  time.Time
+	ExpiresAtUtc      time.Time
+	RevokedByIssuer   *string
+	RevokedBySubject  *string
+	RevokedAtUtc      *time.Time
+}

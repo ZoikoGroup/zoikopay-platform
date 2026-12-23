@@ -54,6 +54,7 @@ const (
 	ActionConfirm Action = "payment_intent.confirm"
 	ActionCapture Action = "payment_intent.capture"
 	ActionCancel  Action = "payment_intent.cancel"
+	ActionRefund  Action = "payment_intent.refund"
 )
 
 // PolicyRequest describes the payment the decision is about.
@@ -87,6 +88,12 @@ type TokenVault interface {
 	Verify(ctx context.Context, sc Scope, tokenRef string) error
 }
 
+// TokenConsumer is an optional extension of TokenVault that atomically binds and
+// consumes SINGLE_USE token references when confirming an intent.
+type TokenConsumer interface {
+	Consume(ctx context.Context, sc Scope, tokenRef, intentID string) error
+}
+
 // Service runs BC-03's use cases. Every command is one tenant transaction:
 // idempotency reservation, reducer, CAS update, audit and outbox commit
 // together, and no network call happens inside it (06-01 §6.1, §9.1).
@@ -94,9 +101,12 @@ type Service struct {
 	Pool        *pgxpool.Pool // zp_execution
 	Eligibility Eligibility
 	Vault       TokenVault
-	Now         func() time.Time
-	IDs         ids.Generator
-	Log         *slog.Logger
+	// Dispatch is an optional post-commit hook invoked outside any SQL transaction
+	// when a new attempt.requested or refund.requested event is written.
+	Dispatch func(ctx context.Context, tenant db.Tenant, merchantID, correlationID string, ev outbox.Event)
+	Now      func() time.Time
+	IDs      ids.Generator
+	Log      *slog.Logger
 }
 
 func (s *Service) now() time.Time {
@@ -151,10 +161,13 @@ func problem(err error) *apierror.Problem {
 
 // Result is a command's HTTP-level outcome.
 type Result struct {
-	Status   int  // 200, 201 or 202
-	Replayed bool // an identical retry returned the stored result
-	Intent   *IntentView
-	Op       *OperationView
+	Status        int  // 200, 201 or 202
+	Replayed      bool // an identical retry returned the stored result
+	Intent        *IntentView
+	Op            *OperationView
+	Refund        *RefundView
+	Mandate       *MandateView
+	dispatchEvent *outbox.Event
 }
 
 // inTenant runs fn in a tenant transaction.

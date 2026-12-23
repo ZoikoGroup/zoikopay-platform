@@ -36,6 +36,9 @@ type Deps struct {
 	// and the cap per rolling 24 hours. Required, no defaults.
 	SandboxGrantTTL   time.Duration
 	SandboxDailyLimit int
+	// Execution proxies authenticated /v1/payment_intents*, /v1/mandates* (TEST only), /v1/refunds*,
+	// /v1/operations*, and /v1/terminals/current to deployable D2 over D1ToD2ServiceAuth.
+	Execution *ExecutionProxy
 }
 
 const detailNotFound = "The requested resource was not found."
@@ -57,12 +60,13 @@ func Mount(mux *stdhttp.ServeMux, d Deps) error {
 		return err
 	}
 	api := stdhttp.NewServeMux()
-	h := &Handler{merchants: app.Merchants{Pool: d.Pool}, grants: grants, sandboxes: sandboxes, log: d.Log}
+	h := &Handler{merchants: app.Merchants{Pool: d.Pool}, grants: grants, sandboxes: sandboxes, execProxy: d.Execution, log: d.Log}
 	publicapi.HandlerWithOptions(h, publicapi.StdHTTPServerOptions{
 		BaseRouter:       api,
 		BaseURL:          "/v1",
 		ErrorHandlerFunc: paramError,
 	})
+	h.mountExecutionProxy(api)
 	api.HandleFunc("/v1/", func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		audit.Describe(r.Context(), "unknownRoute", "", "", "")
 		httpauth.WriteProblem(w, r, apierror.New(apierror.ResourceNotFound, detailNotFound))
@@ -96,6 +100,7 @@ type Handler struct {
 	merchants app.Merchants
 	grants    *app.GrantAdmin
 	sandboxes *app.Sandboxes
+	execProxy *ExecutionProxy
 	log       *slog.Logger
 }
 

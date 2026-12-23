@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/zoiko/zoikopay/internal/platform/health"
+	"github.com/zoiko/zoikopay/internal/platform/telemetry"
 	"github.com/zoiko/zoikopay/internal/platform/trace"
 )
 
@@ -51,6 +52,7 @@ func New(cfg Config, log *slog.Logger) *Server {
 	s.mux.HandleFunc("GET /livez", s.livez)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
 	s.mux.HandleFunc("GET /healthz", s.healthz)
+	s.mux.Handle("GET /metrics", telemetry.Default().Handler())
 	return s
 }
 

@@ -83,6 +83,9 @@ func TestUnknownCurrencyFailsClosed(t *testing.T) {
 	if spec, err := money.Currency("GBP").Spec(); err != nil || spec.ISOExponent != 2 {
 		t.Errorf("GBP spec = %+v, %v", spec, err)
 	}
+	if spec, err := money.Currency("INR").Spec(); err != nil || spec.ISOExponent != 2 {
+		t.Errorf("INR spec = %+v, %v", spec, err)
+	}
 }
 
 func TestArithmeticNeverMixesCurrenciesOrOverflows(t *testing.T) {
@@ -170,7 +173,7 @@ func TestSQLChecks(t *testing.T) {
 	if got := money.TransactionAmountCheckSQL("amount_minor"); got != "CHECK (amount_minor BETWEEN -999999999999999 AND 999999999999999)" {
 		t.Fatal(got)
 	}
-	if got := money.CurrencyCheckSQL("currency"); got != "CHECK (currency IN ('EUR', 'GBP', 'USD'))" {
+	if got := money.CurrencyCheckSQL("currency"); got != "CHECK (currency IN ('EUR', 'GBP', 'INR', 'USD'))" {
 		t.Fatal(got)
 	}
 }

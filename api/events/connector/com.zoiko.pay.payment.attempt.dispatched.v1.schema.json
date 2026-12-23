@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:zoikopay:schema:com.zoiko.pay.payment.attempt.dispatched.v1",
+  "title": "com.zoiko.pay.payment.attempt.dispatched.v1",
+  "description": "BC-04 confirmation that an instruction left the boundary under its immutable provider_instruction_key (06-01 §7.1; matches internal/payment/events.AttemptDispatched).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation_id",
+    "attempt_id",
+    "provider_instruction_key",
+    "provider_account_id",
+    "dispatched_at",
+    "environment"
+  ],
+  "properties": {
+    "operation_id": {
+      "type": "string",
+      "pattern": "^op_[0-9a-f]{32}$"
+    },
+    "attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider_instruction_key": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "provider_account_id": {
+      "type": "string"
+    },
+    "dispatched_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "TEST",
+        "LIVE"
+      ]
+    }
+  }
+}

@@ -27,7 +27,7 @@ describe.skipIf(!url)('atomic registration resume (explicit disposable PostgreSQ
  });
  it('the HTTP create endpoint resumes atomically and uses the server sandbox name',async()=>{
   const tenant='http-'+randomUUID(),p=scope(tenant),app=express();app.use(express.json());
-  app.use((req,_res,next)=>{req.principal=p;req.requestId=randomUUID();next();});app.use(onboardingRoutes(service,()=> 'Server sandbox name'));
+  app.use((req,_res,next)=>{req.principal=p;req.requestId=randomUUID();next();});app.use(onboardingRoutes(service,undefined,()=> 'Server sandbox name'));
   const send=()=>request(app).post('/applications?tenant='+tenant).set('Idempotency-Key',randomUUID()).send({profile:profile(),businessName:'Untrusted client name'});
   const [a,b]=await Promise.all([send(),send()]);expect(a.status).toBe(201);expect(b.status).toBe(201);expect(a.body.data.id).toBe(b.body.data.id);expect(a.body.data.draftName).toBe('Server sandbox name');
   const registration=await request(app).get('/registration?tenant='+tenant);expect(registration.body.data.openApplication.id).toBe(a.body.data.id);expect(registration.body.data.businessName).toBe('Server sandbox name');

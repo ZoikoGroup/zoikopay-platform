@@ -34,6 +34,9 @@ type Service struct {
 	// when the service shuts down, and each adds a "worker:<name>" readiness
 	// check. It may be nil.
 	Workers func(log *slog.Logger) ([]Worker, error)
+	// Start launches an optional background worker after dependencies connect.
+	// It must exit promptly when ctx is canceled.
+	Start func(ctx context.Context, log *slog.Logger) error
 }
 
 // Main runs the service and exits the process with a non-zero code on error.
@@ -91,13 +94,39 @@ func run(svc Service, log *slog.Logger) error {
 			return fmt.Errorf("register routes: %w", err)
 		}
 	}
-	workerCtx, stopWorkers := context.WithCancel(ctx)
+	// Workers and Start share runCtx: a Start that fails stops the listener and
+	// the workers, and a signal stops all three.
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+
+	workerCtx, stopWorkers := context.WithCancel(runCtx)
 	set.start(workerCtx, log)
 	defer func() {
 		stopWorkers()
 		set.wait() // before the dependencies close
 	}()
-	return srv.Run(ctx)
+
+	var bgErr chan error
+	if svc.Start != nil {
+		bgErr = make(chan error, 1)
+		go func() {
+			err := svc.Start(runCtx, log)
+			bgErr <- err
+			if err != nil && !errors.Is(err, context.Canceled) {
+				runCancel()
+			}
+		}()
+	}
+
+	httpErr := srv.Run(runCtx)
+	runCancel()
+	if bgErr != nil {
+		bg := <-bgErr
+		if httpErr == nil && bg != nil && !errors.Is(bg, context.Canceled) {
+			return bg
+		}
+	}
+	return httpErr
 }
 
 // connectAll opens each dependency, retrying transient failures until timeout.

@@ -8,7 +8,7 @@ import (
 
 // SpecVersion identifies this currency registry revision (02-05 §2:
 // currency_spec_version). Changing an exponent requires a new version.
-const SpecVersion = "iso-2026-11-r1"
+const SpecVersion = "iso-2026-12-r1"
 
 // Currency is an ISO 4217 alphabetic code that is in the registry.
 type Currency string
@@ -20,13 +20,12 @@ type CurrencySpec struct {
 	ISOExponent int
 }
 
-// registry lists the currencies the platform accepts. The pilot currency is
-// not chosen yet (OPEN_QUESTIONS Q8), so this holds the currencies the specs
-// and console use. Provider-specific exponents belong to each connector
-// (02-05: never rescale by guessing).
+// Registry matches Node/TS SUPPORTED_PAYMENT_CURRENCIES, OpenAPI contracts, and
+// db/migrations/payment/00003_align_currency_registry.sql (ADR 0009 §2.2).
 var registry = map[Currency]CurrencySpec{
 	"GBP": {Code: "GBP", ISOExponent: 2},
 	"EUR": {Code: "EUR", ISOExponent: 2},
+	"INR": {Code: "INR", ISOExponent: 2},
 	"USD": {Code: "USD", ISOExponent: 2},
 }
 

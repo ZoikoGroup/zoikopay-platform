@@ -28,13 +28,13 @@ function cameBack(): boolean {
 }
 
 export function LoginPage({ reason }: { reason?: string }) {
-  const [message] = useState(() => {
+  const [{ message, retryUnavailable }] = useState(() => {
     const code = takeQueryParam("auth_error");
-    if (code) return MESSAGES[code] ?? FALLBACK;
-    if (reason === "SESSION_EXPIRED") return MESSAGES.SESSION_EXPIRED;
-    return undefined;
+    if (code) return { message: MESSAGES[code] ?? FALLBACK, retryUnavailable: code === "SIGN_IN_UNAVAILABLE" };
+    if (reason === "SESSION_EXPIRED") return { message: MESSAGES.SESSION_EXPIRED, retryUnavailable: false };
+    return { message: undefined, retryUnavailable: false };
   });
-  const [auto] = useState(() => !message && !cameBack());
+  const [auto] = useState(() => (!message || retryUnavailable) && !cameBack());
   const form = useRef<HTMLFormElement>(null);
   const started = useRef(false);
 

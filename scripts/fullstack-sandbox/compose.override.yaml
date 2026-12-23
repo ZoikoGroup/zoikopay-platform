@@ -1,0 +1,6 @@
+# Isolated full-stack SANDBOX (project zpfst): Keycloak imports a copy of the realm whose console redirect
+# points at the isolated console origin (http://localhost:15173). The repository realm file is not changed.
+services:
+  keycloak:
+    volumes:
+      - ../../backend/.data/fullstack-sandbox/keycloak:/opt/keycloak/data/import:ro

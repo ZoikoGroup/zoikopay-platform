@@ -45,6 +45,7 @@ const (
 	OpConfirm OpKind = "CONFIRM"
 	OpCapture OpKind = "CAPTURE"
 	OpVoid    OpKind = "VOID"
+	OpRefund  OpKind = "REFUND"
 )
 
 // Resolution is an operation's outcome resolution (06-01 §2).

@@ -1620,3 +1620,21 @@ a.zp-strip-button:focus-visible { outline: 2px solid var(--white); outline-offse
 @media (prefers-reduced-motion: reduce) {
   .zp-setup-progress > span, .zp-group-chevron, .zp-tip { transition: none; }
 }
+
+/* Apple Pay button, drawn by Safari (Apple Pay on the web: "Displaying Apple Pay buttons using CSS").
+   Shown only when ApplePaySession.canMakePayments() is true; same width and height as the checkout's primary button. */
+.apple-pay-button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: buy;
+  -apple-pay-button-style: black;
+}
+.apple-pay-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

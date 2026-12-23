@@ -6,6 +6,10 @@ coverage.*
 deploy/compose/.env
 .env
 *.pem
+# Public certificates only (no private keys): Apple's root CA and synthetic Apple Pay test roots.
+!internal/vault/domain/apple_root_ca_g3.pem
+!internal/vault/domain/testdata/applepay/*.pem
+!backend/test/fixtures/applepay/*.pem
 *.key
 node_modules/
 frontend/dist/

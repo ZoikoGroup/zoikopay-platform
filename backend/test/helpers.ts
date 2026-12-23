@@ -164,7 +164,9 @@ export function makeTestApp<D extends MembershipDirectory = TestDirectory>(
     const now = services.now();
     const sid = randomUUID();
     const sess = {
-      cookie: { originalMaxAge: 1_800_000, expires: new Date(now + 1_800_000).toISOString(), httpOnly: true, path: "/" },
+      // The session store expires cookies by the real clock, so a test on a fixed fake date would otherwise get 401
+      // once that date is in the past. The app's own session rules use loginAt/authTime on the injected clock.
+      cookie: { originalMaxAge: 1_800_000, expires: new Date(Date.now() + 1_800_000).toISOString(), httpOnly: true, path: "/" },
       user: {
         sub: u.sub, username: u.username, displayName: u.displayName,
         loginAt: now - (o.loginAgoMs ?? 0), authTime: Math.floor(now / 1000),

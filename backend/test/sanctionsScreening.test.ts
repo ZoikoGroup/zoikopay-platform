@@ -32,7 +32,7 @@ describe('ZOIKO_SANCTIONS through the verification worker', () => {
         const s = await setup([{ name: 'Amelia Thornbury', dob: '1984-02-29' }]);
         expect(await s.dispatcher.sweep()).toEqual({ status: 'DONE', screened: 1, failed: 0 });
         const check = s.sanctionsCheck();
-        expect(check).toMatchObject({ state: 'PASSED', source: 'PROVIDER_SANDBOX', reason: 'provider_passed' });
+        expect(check).toMatchObject({ state: 'PASSED', source: 'PROVIDER_SANDBOX', reason: 'clear' });
         expect(check.reference).toBe('zsr_' + s.records.runs[0]!.id);
         expect(s.records.runs[0]).toMatchObject({ purpose: 'ONBOARDING', outcome: 'CLEAR', algorithm: 'ZP_NAME_DOB_1', threshold: 85, subjectKind: 'PERSON', checkId: check.id, binding: 'bound' });
         expect(s.records.runs[0]!.snapshots.map(x => x.source)).toEqual(['OFAC_SDN', 'OFAC_CONS', 'UK', 'UN']);
@@ -161,7 +161,8 @@ describe('only one provider decides SANCTIONS', () => {
     const config = (coverage: Record<string, string[]>) => JSON.stringify({
         environment: 'sandbox', tokenFile: '/run/fictional/token', secretFile: '/run/fictional/secret', webhookSecretFile: '/run/fictional/webhook',
         tenants: ['ten_fictional'], approvedFictionalApplications: ['00000000-0000-4000-8000-000000000001'], individualLevel: 'basic', businessLevel: 'kyb',
-        coverage, policyApprovalReference: 'fictional-approval-1', hostedOrigins: ['https://api.sumsub.com'], biometricCapture: false,
+        coverage, policyApprovalReference: 'fictional-approval-1', hostedOrigins: ['https://api.sumsub.com'], biometricCapture: false, countries: ['GB'],
+        sandboxConfirmation: { method: 'DASHBOARD_SANDBOX_MODE', confirmedBy: 'fictional operator', confirmedAt: '2026-12-01' },
     });
 
     it('allows screening when no Sumsub configuration is set or it leaves SANCTIONS alone', async () => {

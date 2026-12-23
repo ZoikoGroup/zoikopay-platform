@@ -2,7 +2,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OnboardingExtras } from './OnboardingExtras';
 import { blankProfile } from './onboardingModel';
-import { profileSchema } from '../../../backend/src/onboarding/policy';
+import { profileSchema } from '../contracts/onboarding';
 afterEach(cleanup);
 it('saves plan preferences without activating fraud, tax or climate services',()=>{
  const profile=blankProfile(),change=vi.fn();
@@ -11,6 +11,16 @@ it('saves plan preferences without activating fraud, tax or climate services',()
  expect(change).toHaveBeenCalledWith({fraud:'STANDARD'});
  expect(profile.extras).toEqual({fraud:'BASELINE',tax:false,climate:false});
  expect(screen.getByRole('status')).toHaveTextContent('No charges or contributions');
+});
+it('badges the tier recommended from the merchant’s own answers, without choosing it',()=>{
+ const change=vi.fn();
+ render(<OnboardingExtras step="fraud" profile={{...blankProfile(),capabilities:['CROSS_BORDER']}} onChange={change} onNext={vi.fn()}/>);
+ expect(screen.getAllByText('Recommended · preview')).toHaveLength(1);
+ expect(screen.getByRole('button',{name:/^Recommended · preview\s*Plus/})).toHaveAttribute('aria-pressed','false');
+ cleanup();
+ render(<OnboardingExtras step="fraud" profile={{...blankProfile(),pep:true}} onChange={change} onNext={vi.fn()}/>);
+ expect(screen.getByRole('button',{name:/^Recommended · preview\s*Pro/})).toBeVisible();
+ expect(change).not.toHaveBeenCalled();
 });
 it('persists validated preferences and rejects activation or unsupported rates',()=>{
  const p={...blankProfile(),extraPreferences:{fraud:'PLUS',climateBasisPoints:100,thresholdMinor:'10000',deferClimate:true,taxCategory:'Software'}};

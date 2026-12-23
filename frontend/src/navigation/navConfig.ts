@@ -60,6 +60,12 @@ export const NAV: NavItem[] = [
   { key: "workbench", label: "Workbench", path: "/workbench", icon: DevelopersGlyph, group: "Platform", permission: "area.developers", screens: MODULE_GROUPS.workbench },
 ];
 
+const MERCHANT_PERSONAS = new Set(["MOWN", "MOPS", "MFIN", "MDEV", "MVIEW"]);
+
+export function isMerchantAccount(me: Pick<Me, "personas">): boolean {
+  return me.personas.some((persona) => MERCHANT_PERSONAS.has(persona));
+}
+
 export function isVisible(item: NavItem, me: Pick<Me, "permissions">): boolean {
   return me.permissions.includes(item.permission);
 }

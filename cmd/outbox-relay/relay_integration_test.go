@@ -7,9 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -93,22 +99,48 @@ func TestRelayPaymentToNotifyIntake(t *testing.T) {
 		return n
 	}
 
-	var logs bytes.Buffer
-	ws, err := relayWorkers(slog.New(slog.NewTextHandler(&logs, nil)), relayPool, env(map[string]string{envEnvironment: "TEST"}))
-	if err != nil || len(ws) != 1 {
-		t.Fatalf("workers: %v, %v", ws, err)
+	// A stand-in for the ledger's payment endpoint (ZP_OUTBOX_DESTINATIONS).
+	var ledgerMu sync.Mutex
+	var ledger []string
+	ledgerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		ledgerMu.Lock()
+		ledger = append(ledger, r.Header.Get("Zoiko-Event-Id"))
+		ledgerMu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(ledgerSrv.Close)
+	ledgerGot := func(eventID string) bool {
+		ledgerMu.Lock()
+		defer ledgerMu.Unlock()
+		return slices.Contains(ledger, eventID)
 	}
+	withLedger := map[string]string{"payment": ledgerSrv.URL}
+	// The relay's own publisher: the notify intake, then the HTTP destination.
+	publisherFor := func(t *testing.T, destinations map[string]string) outbox.Publisher {
+		t.Helper()
+		pub, err := relayPublisher(slog.New(slog.NewTextHandler(io.Discard, nil)), relayPool, "TEST", destinations,
+			outbox.HTTPPublisher{Destinations: destinations})
+		if err != nil {
+			t.Fatalf("publisher: %v", err)
+		}
+		return pub
+	}
+	relay := outbox.Relay{Pool: relayPool, Schema: "payment", Publisher: publisherFor(t, withLedger)}
 
 	ea, eb := paymentEvent(tenantA, "pi_a", 1), paymentEvent(tenantB, "pi_b", 1)
 	stored := appendEvent(t, ea)
 	appendEvent(t, eb)
 
 	t.Run("each payment event arrives once, exact bytes, with the relay's environment", func(t *testing.T) {
-		if err := ws[0].Tick(ctx); err != nil {
-			t.Fatal(err)
+		if st, err := relay.RunOnce(ctx); err != nil || st.Published != 2 {
+			t.Fatalf("relay: %+v, %v; want 2 published", st, err)
 		}
 		if n := count(t, su, "", "notify.event_intake"); n != 2 {
 			t.Fatalf("intake rows = %d; want 2", n)
+		}
+		if !ledgerGot(ea.ID) || !ledgerGot(eb.ID) {
+			t.Errorf("the ledger destination did not get both events")
 		}
 		var envelope []byte
 		var environment string
@@ -227,6 +259,45 @@ func TestRelayPaymentToNotifyIntake(t *testing.T) {
 		var n int
 		if err := su.QueryRow(ctx, `SELECT count(*) FROM notify.event_intake WHERE event_id = $1::uuid`, bad.ID).Scan(&n); err != nil || n != 0 {
 			t.Errorf("a mismatched envelope reached the intake: %d, %v", n, err)
+		}
+	})
+
+	t.Run("without a ledger destination a payment event reaches the intake but stays unpublished until one exists", func(t *testing.T) {
+		ec := paymentEvent(tenantA, "pi_c", 1)
+		appendEvent(t, ec)
+		noLedger := outbox.Relay{Pool: relayPool, Schema: "payment", Publisher: publisherFor(t, nil),
+			Backoff: func(int) time.Duration { return 0 }}
+		if st, err := noLedger.RunOnce(ctx); err != nil || st.Failed != 1 || st.Published != 0 {
+			t.Fatalf("relay without a ledger: %+v, %v; want 1 failed, 0 published", st, err)
+		}
+		intakeRows := func() int {
+			var n int
+			if err := su.QueryRow(ctx, `SELECT count(*) FROM notify.event_intake WHERE event_id = $1::uuid`, ec.ID).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		if n := intakeRows(); n != 1 {
+			t.Errorf("intake rows for the event = %d; want 1", n)
+		}
+		var published bool
+		var lastErr string
+		if err := su.QueryRow(ctx, `SELECT published_at_utc IS NOT NULL, coalesce(last_error, '') FROM payment.outbox_events
+			WHERE event_id = $1::uuid`, ec.ID).Scan(&published, &lastErr); err != nil {
+			t.Fatal(err)
+		}
+		if published || !strings.Contains(lastErr, "not configured") {
+			t.Errorf("outbox row published=%v, last_error=%q; want unpublished with the missing destination", published, lastErr)
+		}
+		// Once the destination exists the retry publishes it, and the intake ignores the repeat.
+		if st, err := relay.RunOnce(ctx); err != nil || st.Published != 1 {
+			t.Fatalf("relay with a ledger: %+v, %v; want 1 published", st, err)
+		}
+		if n := intakeRows(); n != 1 {
+			t.Errorf("intake rows after the retry = %d; want 1", n)
+		}
+		if !ledgerGot(ec.ID) {
+			t.Error("the ledger destination did not get the retried event")
 		}
 	})
 }

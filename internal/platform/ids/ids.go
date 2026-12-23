@@ -30,10 +30,13 @@ type Prefix string
 // Prefixes fixed by ADR 0001 §6. Others are added when their resource is
 // first built (OPEN_QUESTIONS Q10, Q15).
 const (
-	PaymentIntent Prefix = "pi_"
-	Operation     Prefix = "op_"
-	Refund        Prefix = "re_"
-	Merchant      Prefix = "mer_"
+	PaymentIntent      Prefix = "pi_"
+	Operation          Prefix = "op_"
+	Refund             Prefix = "re_"
+	Merchant           Prefix = "mer_"
+	PaymentMethod      Prefix = "pm_"
+	PaymentMethodToken Prefix = "pmt_"
+	TokenSession       Prefix = "tks_"
 	// Tenant is proposed, not yet frozen: first built by BC-01 (ADR 0001 §6, Q15).
 	Tenant Prefix = "ten_"
 	// Grant administration (BC-01, OPEN_QUESTIONS Q40). Proposed, not yet frozen.
@@ -46,6 +49,24 @@ const (
 	PublicEvent     Prefix = "evt_"
 	Delivery        Prefix = "dlv_"
 	DeliveryAttempt Prefix = "dlat_"
+	// Financial subledger, settlements, payouts, disputes & recon (Phase 3, BC-05/BC-06).
+	Beneficiary     Prefix = "ben_"
+	SettlementBatch Prefix = "stl_"
+	Payout          Prefix = "po_"
+	Dispute         Prefix = "dsp_"
+	BankStatement   Prefix = "stmt_"
+	ReconException  Prefix = "rex_"
+	// Payment intelligence, routing, risk & FX (Phase 4).
+	FxQuote      Prefix = "fxq_"
+	RiskSignal   Prefix = "rsk_"
+	Challenge3DS Prefix = "tds_"
+	// Global billing, subscriptions, invoices & mandates (Phase 5).
+	Plan         Prefix = "pln_"
+	Subscription Prefix = "sub_"
+	Invoice      Prefix = "invp_"
+	PaymentLink  Prefix = "plk_"
+	Mandate      Prefix = "mdt_"
+	Coupon       Prefix = "cpn_"
 )
 
 const suffixLen = 32

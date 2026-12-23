@@ -18,6 +18,8 @@ const (
 	TypeAuthorizationConfirmed = "com.zoiko.pay.payment.authorization.confirmed.v1"
 	TypeCaptureConfirmed       = "com.zoiko.pay.payment.capture.confirmed.v1"
 	TypeOutcomeUnknown         = "com.zoiko.pay.payment.outcome.unknown.v1"
+	TypeRefundRequested        = "com.zoiko.pay.payment.refund.requested.v1"
+	TypeRefundConfirmed        = "com.zoiko.pay.payment.refund.confirmed.v1"
 
 	// Consumed from BC-04.
 	TypeAttemptDispatched = "com.zoiko.pay.payment.attempt.dispatched.v1"
@@ -89,6 +91,30 @@ type OutcomeUnknown struct {
 	ProviderInstructionKey string `json:"provider_instruction_key"`
 	ProviderAccountID      string `json:"provider_account_id,omitempty"`
 	Environment            string `json:"environment"`
+}
+
+// RefundRequested is payment.refund.requested.v1: durable refund command for BC-04.
+type RefundRequested struct {
+	RefundID               string      `json:"refund_id"`
+	PaymentIntentID        string      `json:"payment_intent_id"`
+	OperationID            string      `json:"operation_id"`
+	ProviderInstructionKey string      `json:"provider_instruction_key"`
+	EconomicEffectID       string      `json:"economic_effect_id"`
+	Amount                 money.Minor `json:"amount_minor"`
+	Currency               string      `json:"currency"`
+	Reason                 string      `json:"reason"`
+	Environment            string      `json:"environment"`
+}
+
+// RefundConfirmed is payment.refund.confirmed.v1: verified refund confirmation for BC-05.
+type RefundConfirmed struct {
+	RefundID         string      `json:"refund_id"`
+	PaymentIntentID  string      `json:"payment_intent_id"`
+	OperationID      string      `json:"operation_id"`
+	EconomicEffectID string      `json:"economic_effect_id"`
+	Amount           money.Minor `json:"amount_minor"`
+	Currency         string      `json:"currency"`
+	ObservationID    string      `json:"observation_id"`
 }
 
 // OutcomeObserved is the data of provider.outcome.observed.v1 as Payments

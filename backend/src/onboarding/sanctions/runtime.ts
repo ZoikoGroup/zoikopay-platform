@@ -3,6 +3,7 @@
  * ONBOARDING_SANCTIONS_SCREENING=enabled, and never built in production (app.ts).
  */
 import type { Repository } from '../repository.js';
+import type { Governance } from '../verificationGate.js';
 import { SanctionsScreener, ZoikoSanctionsAdapter } from './adapter.js';
 import { ScreeningDispatcher, sumsubSanctionsConflict, type Logger } from './dispatcher.js';
 import { SanctionsLists } from './lists.js';
@@ -19,6 +20,8 @@ export interface SanctionsRuntimeOptions {
     tenants: () => string[] | Promise<string[]>;
     sumsubConfigFile?: string;
     log: Logger;
+    /** Restrictions and EDD levels (verificationGate); screening never runs where verification is blocked. */
+    governance?: Governance;
 }
 
 export class SanctionsRuntime {
@@ -37,7 +40,7 @@ export class SanctionsRuntime {
         this.lists = new SanctionsLists(this.store);
         this.screener = new SanctionsScreener(this.lists, this.records);
         this.adapter = new ZoikoSanctionsAdapter(this.screener);
-        this.dispatcher = new ScreeningDispatcher(options.repo, this.adapter, this.lists, this.records, options.tenants, Date.now, options.log);
+        this.dispatcher = new ScreeningDispatcher(options.repo, this.adapter, this.lists, this.records, options.tenants, Date.now, options.log, options.governance);
         this.rescreener = new Rescreener(options.repo, this.screener, this.lists, this.store, options.tenants, Date.now, options.log);
     }
 

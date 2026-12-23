@@ -23,11 +23,15 @@ case "$svc" in
   finance)      role=zp_finance ;;
   governance)   role=zp_governance ;;
   outbox-relay) role=zp_relay ;;
+  vault)        role=zp_vault ;;
   mockpsp)      role= ;;
   *) echo "unknown service: $svc" >&2; exit 2 ;;
 esac
 
-if [ -n "$role" ]; then
+if [ "$svc" = vault ]; then
+  export ZP_VAULT_DATABASE_URL="postgres://zp_vault:${ZP_APP_PASSWORD:-local-dev-only-app}@localhost:${ZP_PG_PORT:-55432}/zoikopay_vault?sslmode=disable"
+  unset ZP_DATABASE_URL
+elif [ -n "$role" ]; then
   export ZP_DATABASE_URL="postgres://${role}:${ZP_APP_PASSWORD:-local-dev-only-app}@localhost:${ZP_PG_PORT:-55432}/zoikopay?sslmode=disable"
 fi
 if [ "$svc" = gateway ]; then
@@ -52,6 +56,15 @@ export ZP_ACCESS_REQUEST_TTL="${ZP_ACCESS_REQUEST_TTL:-72h}"
 export ZP_SANDBOX_GRANT_TTL="${ZP_SANDBOX_GRANT_TTL:-2160h}"
 export ZP_SANDBOX_DAILY_LIMIT="${ZP_SANDBOX_DAILY_LIMIT:-200}"
 export ZP_S3_ENDPOINT="http://localhost:${ZP_MINIO_PORT:-9000}"
+export ZP_DEV_PKI_DIR="${ZP_DEV_PKI_DIR:-$root/.data/dev-pki}"
+export ZP_EXECUTION_MTLS_ADDR="${ZP_EXECUTION_MTLS_ADDR:-:8481}"
+export ZP_EXECUTION_URL="${ZP_EXECUTION_URL:-https://127.0.0.1:8481}"
+export ZP_VAULT_MTLS_ADDR="${ZP_VAULT_MTLS_ADDR:-:8482}"
+export ZP_VAULT_URL="${ZP_VAULT_URL:-https://127.0.0.1:8482}"
+export ZP_FINANCE_MTLS_ADDR="${ZP_FINANCE_MTLS_ADDR:-:8483}"
+export ZP_FINANCE_URL="${ZP_FINANCE_URL:-https://127.0.0.1:8483}"
+export ZP_VAULT_PUBLIC_URL="${ZP_VAULT_PUBLIC_URL:-http://127.0.0.1:8085}"
+export ZP_MOCKPSP_URL="${ZP_MOCKPSP_URL:-http://127.0.0.1:8090}"
 if [ "$svc" = governance ]; then
   # Webhook dispatcher (OPEN_QUESTIONS Q45): off unless ZP_WEBHOOKS=on, TEST only.
   # `make webhook-kek` creates the git-ignored key file; it is never printed.

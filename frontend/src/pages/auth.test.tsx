@@ -56,13 +56,20 @@ describe("LoginPage (console side of the one sign-in page)", () => {
   it.each([
     ["SIGN_IN_EXPIRED", /took too long/],
     ["SIGN_IN_FAILED", /could not be verified/],
-    ["SIGN_IN_UNAVAILABLE", /temporarily unavailable/],
     ["SOMETHING_ELSE", /could not be completed/],
   ])("explains %s in words", (code, text) => {
     window.history.replaceState({}, "", `/?auth_error=${code}`);
     render(<LoginPage />);
     expect(screen.getByRole("alert")).toHaveTextContent(text);
     expect(submitted).toHaveLength(0);
+  });
+
+  it("retries a temporary sign-in outage once without changing other explanations", () => {
+    window.history.replaceState({}, "", "/?auth_error=SIGN_IN_UNAVAILABLE");
+    render(<LoginPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/temporarily unavailable/);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toHaveAttribute("action", "/auth/signin");
   });
 
   it("says when the session expired instead of redirecting at once", () => {

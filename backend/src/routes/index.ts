@@ -2,8 +2,13 @@ import type { AccountAdmin } from '../integrations/accounts.js';
 import { passkeyRoutes, PasskeyStore } from '../security/passkeys.js';
 import { securityEnrollmentController } from '../controllers/securityEnrollmentController.js';
 import { onboardingRoutes } from '../onboarding/routes.js';
+import { paymentIntegrationDashboardRoutes } from '../payments/routes.js';
+import { financeDashboardRoutes } from '../payments/financeRoutes.js';
+import type { FinanceLedgerService } from '../payments/financeClient.js';
+import type { PaymentIntegrationService } from '../payments/store.js';
 import { AppError } from '../types/errors.js';
 import type { OnboardingService } from '../onboarding/service.js';
+import type { VerificationEventProcessor } from '../onboarding/webhookProcessor.js';
 import type { Config } from "../config.js";
 import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -60,7 +65,7 @@ export function authRoutes(s: Services, idp: IdentityProvider, config: Config, a
  * route declares the permission it needs. Services then apply object-level
  * scope checks; the route guard alone is never the whole decision.
  */
-export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false, screening?: ScreeningAlerts, webhooks?: WebhooksBackend): Router {
+export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: OnboardingService, legacyKycExercises = false, webhookProcessor?: VerificationEventProcessor, paymentIntegration?: PaymentIntegrationService, financeLedger?: FinanceLedgerService, screening?: ScreeningAlerts, webhooks?: WebhooksBackend): Router {
   const r = Router();
   const c = apiController(s, health, new NotificationService(), new SandboxService());
   const can = (...p: Parameters<typeof requireAny>[1][]) => requireAny(s, ...p);
@@ -146,6 +151,8 @@ export function apiRoutes(s: Services, health: HealthMonitor, onboarding?: Onboa
   r.get("/exceptional-access/:id/payments/:paymentId", can("area.exceptional"), c.xaPayment);
   // Sanctions screening alerts for reviewers (Q44); before /onboarding so its routes come first.
   r.use('/onboarding/screening', screeningRoutes(screening));
-  r.use('/onboarding', onboardingRoutes(onboarding, (p,tenant) => { const sandbox=s.onboarding.sandboxFor(p.sub); if (sandbox?.tenantId===tenant) return sandbox.businessName; return s.data.merchants('TEST').find(m=>m.tenantId===tenant && p.scope.tenantIds.includes(tenant) && (p.scope.merchantIds==='*' || p.scope.merchantIds.includes(m.id)))?.displayName ?? ''; }));
+  r.use('/onboarding', onboardingRoutes(onboarding, webhookProcessor, (p,tenant) => { const sandbox=s.onboarding.sandboxFor(p.sub); if (sandbox?.tenantId===tenant) return sandbox.businessName; return s.data.merchants('TEST').find(m=>m.tenantId===tenant && p.scope.tenantIds.includes(tenant) && (p.scope.merchantIds==='*' || p.scope.merchantIds.includes(m.id)))?.displayName ?? ''; }));
+  if (paymentIntegration) r.use('/payment-integration', paymentIntegrationDashboardRoutes(paymentIntegration, s.data));
+  if (financeLedger) r.use('/finance', financeDashboardRoutes(financeLedger, s.data));
   return r;
 }
