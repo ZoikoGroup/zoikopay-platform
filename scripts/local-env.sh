@@ -65,5 +65,12 @@ export ZP_FINANCE_MTLS_ADDR="${ZP_FINANCE_MTLS_ADDR:-:8483}"
 export ZP_FINANCE_URL="${ZP_FINANCE_URL:-https://127.0.0.1:8483}"
 export ZP_VAULT_PUBLIC_URL="${ZP_VAULT_PUBLIC_URL:-http://127.0.0.1:8085}"
 export ZP_MOCKPSP_URL="${ZP_MOCKPSP_URL:-http://127.0.0.1:8090}"
+if [ "$svc" = governance ]; then
+  # Webhook dispatcher (OPEN_QUESTIONS Q45): off unless ZP_WEBHOOKS=on, TEST only.
+  # `make webhook-kek` creates the git-ignored key file; it is never printed.
+  export ZP_WEBHOOKS="${ZP_WEBHOOKS:-off}"
+  export ZP_WEBHOOK_KEK_FILE="${ZP_WEBHOOK_KEK_FILE:-$root/deploy/compose/webhook-kek.key}"
+  export ZP_WEBHOOK_KEK_ID="${ZP_WEBHOOK_KEK_ID:-local-1}"
+fi
 
 exec "$@"

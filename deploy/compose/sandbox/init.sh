@@ -11,7 +11,7 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT CREATE ON DATABASE zoikopay_sandbox TO zp_sandbox_owner;
 SQL
 case "$ZP_SANDBOX_KIND" in
- onboarding) files='/sandbox-sql/0001_onboarding_sandbox.sql'; schema=onboarding ;;
+ onboarding) files='/sandbox-sql/0001_onboarding_sandbox.sql /sandbox-sql/0003_screening.sql'; schema=onboarding ;;
  passkeys) files='/sandbox-sql/0001_passkeys.sql /sandbox-sql/0002_passkey_recovery.sql'; schema=zoiko_security ;;
  *) exit 1 ;;
 esac
@@ -30,3 +30,9 @@ if [ "$schema" = onboarding ]; then
 else
  psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c 'GRANT UPDATE, DELETE ON zoiko_security.ceremonies TO zp_sandbox_runtime; GRANT UPDATE, DELETE ON zoiko_security.passkeys TO zp_sandbox_runtime; GRANT UPDATE ON zoiko_security.recovery_codes TO zp_sandbox_runtime'
 fi
+
+# Ledger of applied files, so `make sandbox-upgrade` (upgrade.sh) adds only what is missing later.
+psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c 'CREATE SCHEMA sandbox_meta; REVOKE ALL ON SCHEMA sandbox_meta FROM PUBLIC; CREATE TABLE sandbox_meta.applied(file text PRIMARY KEY, sha256 text NOT NULL, how text NOT NULL, applied_at timestamptz NOT NULL DEFAULT clock_timestamp())'
+for file in $files; do
+ printf "INSERT INTO sandbox_meta.applied(file,sha256,how) VALUES(:'file',:'sum','init');\n" | psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v file="$(basename "$file")" -v sum="$(sha256sum "$file" | cut -d' ' -f1)"
+done

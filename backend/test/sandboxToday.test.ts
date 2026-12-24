@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerTestMerchant } from "../src/database/fixtures.js";
 import { midnight, safeTimeZone } from "../src/services/sandboxToday.js";
 import { makeTestApp } from "./helpers.js";
@@ -13,12 +13,17 @@ import { LOCAL_USERS } from "./memberships.js";
 const OWNER = LOCAL_USERS.find((u) => u.username === "merchant.owner")!.sub;
 let n = 0;
 
+// The test clock is the system date (only Date is faked), so the in-memory session store,
+// which checks cookie expiry against Date.now(), agrees with the app's clock on any real day.
+afterEach(() => { vi.useRealTimers(); });
+
 function setup(start: string) {
-  let clock = Date.parse(start);
-  const t = makeTestApp({ now: () => clock });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse(start));
+  const t = makeTestApp({ now: () => Date.now() });
   n += 1;
   const sandbox = { tenantId: `ten_today_${n}`, merchantId: `mer_today_${n}`, environment: "TEST" as const, businessName: `Today ${n}`,
-    products: [], createdAt: start, grantExpiresAt: new Date(clock + 90 * 86_400_000).toISOString() };
+    products: [], createdAt: start, grantExpiresAt: new Date(Date.parse(start) + 90 * 86_400_000).toISOString() };
   t.services.onboarding.rememberSandbox(OWNER, sandbox);
   const merchant = registerTestMerchant({ id: sandbox.merchantId, tenantId: sandbox.tenantId, legalEntityId: "cell_uk_01",
     displayName: sandbox.businessName, currencies: ["GBP"], environment: "TEST" });
@@ -33,7 +38,7 @@ function setup(start: string) {
     expect(paid.status).toBe(200);
   };
   const today = async (tz = "Europe/London") => request(t.app).get(`/api/v1/sandbox/today?tz=${encodeURIComponent(tz)}`).set("Cookie", cookie());
-  return { t, pay, today, merchant, setClock: (iso: string) => { clock = Date.parse(iso); } };
+  return { t, pay, today, merchant, setClock: (iso: string) => { vi.setSystemTime(Date.parse(iso)); } };
 }
 
 describe("Today on the TEST sandbox dashboard", () => {

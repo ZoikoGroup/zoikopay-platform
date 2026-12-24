@@ -14,6 +14,8 @@ import { DEFAULT_GOVERNANCE, type Governance } from './onboarding/verificationGa
 import { AppError } from './types/errors.js';
 import { PgRepository, loadOnboardingKey } from './onboarding/repository.js';
 import { OnboardingService } from './onboarding/service.js';
+import { SanctionsRuntime } from './onboarding/sanctions/runtime.js';
+import { ScreeningAlerts } from './onboarding/sanctions/alerts.js';
 import { MemoryWebhookStore, PgWebhookStore, VerificationEventProcessor } from './onboarding/webhookProcessor.js';
 import { kycWebhookRoutes } from './onboarding/webhookRoutes.js';
 import { PreferenceStore } from "./services/preferences.js";
@@ -44,6 +46,7 @@ import { checkoutPublicRoutes } from "./payments/routes.js";
 import { PaymentIntegrationService } from "./payments/store.js";
 import type { Services } from "./services/context.js";
 import { HealthMonitor } from "./services/health.js";
+import { webhooksBackendFor } from "./webhooks/backend.js";
 
 export const SESSION_COOKIE = "zp_console_sid";
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
@@ -81,7 +84,7 @@ export interface AppDeps {
   financeLedger?: FinanceLedgerService;
 }
 
-export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; cashfree?: CashfreeRuntime; trulioo?: TruliooRuntime; veriff?: VeriffRuntime; webhookProcessor?: VerificationEventProcessor; mockSimulation?: MockSimulationController; paymentIntegration: PaymentIntegrationService; financeLedger: FinanceLedgerService } {
+export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; sanctions?: SanctionsRuntime; cashfree?: CashfreeRuntime; trulioo?: TruliooRuntime; veriff?: VeriffRuntime; webhookProcessor?: VerificationEventProcessor; mockSimulation?: MockSimulationController; paymentIntegration: PaymentIntegrationService; financeLedger: FinanceLedgerService } {
   const { config, log } = deps;
   const accounts = deps.accounts ?? new KeycloakAccountAdmin(config);
   const now = deps.now ?? Date.now;
@@ -134,6 +137,10 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   }) : undefined);
   const trustedIssuers = deps.trustedSigningIssuers ?? loadTrustedSigningIssuers(process.env.ONBOARDING_TRUSTED_SIGNING_KEYS_FILE);
   const engine = deps.verificationEngine ?? new ConfigurableVerificationEngine({ governance });
+  // Self-hosted SANCTIONS screening against the official lists (Q44): TEST only, opt-in.
+  const sanctions = !config.production && repository && process.env.ONBOARDING_DATABASE_URL && process.env.ONBOARDING_SANCTIONS_SCREENING === 'enabled'
+    ? new SanctionsRuntime({ databaseUrl: process.env.ONBOARDING_DATABASE_URL, repo: repository, tenants: () => services.data.merchants('TEST').map(m => m.tenantId), sumsubConfigFile: process.env.ONBOARDING_SUMSUB_CONFIG_FILE, log, governance })
+    : undefined;
   const onboarding = deps.onboarding ?? (repository
     ? new OnboardingService(repository, async sub => {
       if(passkeys && (await passkeys.list(passkeyScope(config,sub,'TEST'))).length) return {methods:['webauthn-passwordless'],confirmed:true,accountUrl:config.oidc.issuer+'/account/'};
@@ -141,6 +148,7 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
       const methods = await accounts.securityMethods?.(sub) ?? [];
       return { methods, confirmed: methods.some(m => ['otp', 'webauthn', 'webauthn-passwordless'].includes(m)), accountUrl: config.oidc.issuer + '/account/' };
     }, undefined, verification, cashfree, governance, undefined, Boolean(mockSuite || deps.mockSimulation), trustedIssuers, engine) : undefined);
+  const screening = sanctions && onboarding ? new ScreeningAlerts(sanctions.records, sanctions.lists, onboarding, () => sanctions.dispatcher.refused, sanctions.screener.threshold) : undefined;
   if (onboarding instanceof OnboardingService) onboarding.useProviders({ veriff, orchestrator });
   const pgPaymentStore = !config.production && process.env.ONBOARDING_DATABASE_URL
     ? new PgPaymentStore(process.env.ONBOARDING_DATABASE_URL, onboardingKey ? Buffer.from(onboardingKey, 'hex') : undefined)
@@ -266,9 +274,10 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
 
   const financeLedger = deps.financeLedger ?? new FinanceLedgerService(createGoFinanceClientFromEnv());
   app.use("/auth", authRoutes(services, deps.idp, config, accounts));
-  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true, webhookProcessor, paymentIntegration, financeLedger));
+  const webhooks = webhooksBackendFor(config, deps.idp, now);
+  app.use("/api/v1", apiRoutes(services, health, onboarding, deps.legacyKycExercises === true, webhookProcessor, paymentIntegration, financeLedger, screening, webhooks));
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 
-  return { app, services, health, verification, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration, financeLedger, ...(mockSuite || deps.mockSimulation ? { mockSimulation: mockSuite?.controller ?? deps.mockSimulation } : {}) };
+  return { app, services, health, verification, sanctions, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration, financeLedger, ...(mockSuite || deps.mockSimulation ? { mockSimulation: mockSuite?.controller ?? deps.mockSimulation } : {}) };
 }

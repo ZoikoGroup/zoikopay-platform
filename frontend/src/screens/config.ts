@@ -9,7 +9,18 @@ export type Kind = "text" | "mono" | "money" | "status" | "date" | "list" | "map
 
 export interface Column { key: string; label: string; kind?: Kind }
 export interface Section { title: string; fields: Column[] }
-export interface ScreenLayout { columns: Column[]; sections: Section[]; recordNoun: string }
+/**
+ * Records of a screen that now live on their own console page: the screen
+ * hides them, their summary figures and its create button, and links there.
+ */
+export interface MovedRecords {
+  match: (fields: Record<string, unknown>) => boolean;
+  summary: string[];
+  text: string;
+  label: string;
+  to: string;
+}
+export interface ScreenLayout { columns: Column[]; sections: Section[]; recordNoun: string; moved?: MovedRecords }
 
 const S = (key: string, label: string, kind: Kind = "text"): Column => ({ key, label, kind });
 
@@ -111,6 +122,9 @@ export const LAYOUTS: Record<string, ScreenLayout> = {
   },
   "ZP-BRW-013": {
     recordNoun: "item",
+    // Webhook endpoints have their own page (Developers → Webhooks, OPEN_QUESTIONS Q45); the old records stay in the backend until ADR 0009.
+    moved: { match: (f) => f.kind === "Webhook endpoint", summary: ["Webhooks failing"], text: "Webhook endpoints, their deliveries and events have their own page.",
+      label: "Open Webhooks", to: "/developers?view=webhook-endpoints" },
     columns: [S("kind", "Kind"), S("merchant", "Merchant"), S("name", "Name"), S("value", "Value", "mono"), S("expires", "Expires", "mono")],
     sections: [
       { title: "Details", fields: [S("kind", "Kind"), S("merchant", "Merchant"), S("name", "Name"), S("value", "Value", "mono"), S("scopes", "Scopes / events / contents", "list"),

@@ -43,6 +43,12 @@ const (
 	Invitation    Prefix = "inv_"
 	AccessRequest Prefix = "acr_"
 	Membership    Prefix = "mbr_"
+	// Merchant webhooks (BC-09, OPEN_QUESTIONS Q45). Proposed, not yet frozen.
+	WebhookEndpoint Prefix = "we_"
+	SigningKey      Prefix = "kid_"
+	PublicEvent     Prefix = "evt_"
+	Delivery        Prefix = "dlv_"
+	DeliveryAttempt Prefix = "dlat_"
 	// Financial subledger, settlements, payouts, disputes & recon (Phase 3, BC-05/BC-06).
 	Beneficiary     Prefix = "ben_"
 	SettlementBatch Prefix = "stl_"

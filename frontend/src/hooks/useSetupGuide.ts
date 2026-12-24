@@ -21,7 +21,7 @@ export const STEPS: StepDef[] = [
   { key: "details", label: "Add your contact details", to: "/settings", permission: "overview.view" },
   { key: "bank", label: "Link a bank account", to: "/treasury?screen=ZP-STR-027&create=1", permission: "area.finance" },
   { key: "apikey", label: "Create an API key", to: "/workbench?screen=ZP-STR-034&create=1", permission: "area.developers" },
-  { key: "webhook", label: "Add a webhook endpoint", to: "/developers?screen=ZP-BRW-013&create=1", permission: "area.developers" },
+  { key: "webhook", label: "Add a webhook endpoint", to: "/developers?view=webhook-endpoints&add=1", permission: "area.developers" },
   { key: "product", label: "Create your first product", to: "/commerce?screen=ZP-COM-002&create=1", permission: "area.payment_operations" },
   { key: "payment", label: "Try a test payment", to: "/payments?screen=ZP-BRW-004", permission: "area.payment_operations" },
 ];
@@ -199,6 +199,26 @@ export function buildSetupGuide(input: GuideInput): SetupGuideModel {
   };
 }
 
+// ------------------------------------------------ progress made on the same page
+const PROGRESS = "zp:setup-progress";
+/**
+ * Tells every Setup guide view that a step may just have been done on this
+ * page (an endpoint added in Developers → Webhooks), so it reloads its ticks
+ * now instead of on the next page change.
+ */
+export function setupProgressChanged() {
+  window.dispatchEvent(new Event(PROGRESS));
+}
+function useProgressSignal(): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const on = () => setN((x) => x + 1);
+    window.addEventListener(PROGRESS, on);
+    return () => window.removeEventListener(PROGRESS, on);
+  }, []);
+  return n;
+}
+
 // ------------------------------------------------ choices kept in this browser
 const DONE_KEY = "zp.console.setupGuide";
 const HIDDEN_KEY = "zp.console.setupGuideHidden";
@@ -264,8 +284,10 @@ export function useSetupGuide() {
   const owner = me?.environment === "TEST" && !!me.personas.includes("MOWN");
   const onboarding = useOnboarding(owner);
   const mine = owner && onboarding.data?.sandbox ? onboarding.data : undefined;
-  // Loaded again on every page change, so a step done on the page just left shows as done everywhere.
-  const progress = useApi((signal) => api.setupProgress(signal), `setup-progress-${pathname}`);
+  // Loaded again on every page change, so a step done on the page just left shows as done everywhere,
+  // and when a page says a step was just done (setupProgressChanged).
+  const signal = useProgressSignal();
+  const progress = useApi((s) => api.setupProgress(s), `setup-progress-${pathname}-${signal}`);
   const prefs = useGuidePrefs();
   const business = useBusinessFlow(!!mine, !!mine?.verification);
   const name = mine ? mine.setup?.businessName ?? mine.sandbox?.businessName : undefined;

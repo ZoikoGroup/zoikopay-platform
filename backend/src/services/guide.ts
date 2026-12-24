@@ -49,8 +49,10 @@ export function guide(s: Services, ctx: CallContext): { steps: GuideStep[]; noti
         "fin.controller.a", "/treasury?screen=ZP-STR-027", "area.finance", changed("ZP-STR-027", (r) => r.status === "ACTIVE")),
       step("payout", "Pay out your balance", "merchant.finance requests a payout; fin.controller.a approves it and clicks “Simulate bank payment”.",
         "fin.controller.a", "/payouts", "area.payouts", changed("ZP-BRW-010", (r) => r.id.startsWith("po_new_") && r.status === "SUCCEEDED")),
-      step("webhook", "Add a webhook endpoint", "Developers → Webhooks → add an HTTPS endpoint, then watch Events arrive.",
-        "merchant.owner", "/developers?view=webhooks", "area.developers", changed("ZP-BRW-013", (r) => r.fields.kind === "Webhook endpoint")),
+      step("webhook", "Add a webhook endpoint", "Developers → Webhooks → add an HTTPS endpoint, send a test event, then see it under Events.",
+        "merchant.owner", "/developers?view=webhook-endpoints", "area.developers",
+        changed("ZP-BRW-013", (r) => r.fields.kind === "Webhook endpoint")
+          || s.audit.list({ action: "webhooks.createWebhookEndpoint", outcome: "SUCCEEDED" }).some((e) => e.environment === "TEST")),
       step("invoice", "Send and collect an invoice", "Create an invoice for a customer, finalise it and simulate a card payment.",
         "merchant.finance", "/commerce?screen=ZP-COM-005", "area.payment_operations", changed("ZP-COM-005", (r) => r.status === "PAID" && r.fields.source === "One-off invoice")),
       step("subscription", "Bill a subscription", "Create a subscription for a recurring product, then click “Simulate next billing”.",

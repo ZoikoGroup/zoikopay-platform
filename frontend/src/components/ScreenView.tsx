@@ -1,6 +1,6 @@
-import { Download, Search } from "lucide-react";
+import { ArrowRight, Download, Search } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useApi } from "../hooks/useApi";
 import { useDebounced } from "../hooks/ui";
 import { LAYOUTS, type Column } from "../screens/config";
@@ -194,8 +194,10 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
   const query = { status: status || undefined, q: dq || undefined };
   const res = useApi((s) => api.screen(screenId, query, s), `${screenId}${JSON.stringify(query)}`);
   // A server create form (TEST fixtures) wins over a browser-only local draft form.
-  const server = res.data?.create;
-  const createSpec: CreateSpec | undefined = server
+  const moved = layout?.moved;
+  // A screen whose records moved to their own page creates them there, not here.
+  const server = moved ? undefined : res.data?.create;
+  const createSpec: CreateSpec | undefined = moved ? undefined : server
     ? { label: server.label, prefix: screenId, status: "", fields: server.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, hint: f.hint })) }
     : CREATE_FORMS[screenId];
   const canCreate = !server || server.allowed;
@@ -213,7 +215,8 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
   });
   if (!layout) return null;
   const d = res.data;
-  const all = !d ? [] : d.items.map((r) => { const status = demoStatus(r.id, r.status); return status === r.status ? r : { ...r, status }; });
+  const hidden = new Set(moved && d ? d.items.filter((r) => moved.match(r.fields)).map((r) => r.id) : []);
+  const all = !d ? [] : d.items.filter((r) => !hidden.has(r.id)).map((r) => { const status = demoStatus(r.id, r.status); return status === r.status ? r : { ...r, status }; });
   const items = quick?.match ? all.filter(quick.match) : all;
   const shown = quick?.key === "top" ? [...items].sort(byTotalSpent) : items;
 
@@ -221,12 +224,18 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
     <div className="stack" style={{ gap: "var(--s-4)" }}>
       {d && (
         <div className="kpi-grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(170px, 1fr))` }}>
-          {d.summary.map((s) => (
+          {d.summary.filter((s) => !moved?.summary.includes(s.label)).map((s) => (
             <div key={s.label} className="card kpi" style={{ minHeight: 0 }}>
               <span className="eyebrow">{s.label}</span>
               <span className="kpi-value">{s.value}</span>
             </div>
           ))}
+        </div>
+      )}
+      {moved && (
+        <div className="banner" role="note">
+          <span>{moved.text}</span>
+          <Link className="btn btn-sm" to={moved.to}>{moved.label} <ArrowRight size={14} aria-hidden="true" /></Link>
         </div>
       )}
       {createSpec && !server && <DraftsTable screenId={screenId} columns={layout.columns} noun={layout.recordNoun} />}
@@ -290,7 +299,7 @@ export function ScreenView({ screenId, initialQuery = "" }: { screenId: string; 
         )}
         {d && <div className="table-foot"><span>{shown.length} {layout.recordNoun}{shown.length === 1 ? "" : "s"}</span><span>Actions are checked again by the server</span></div>}
       </div>
-      {open && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} onChanged={res.refetch} />}
+      {open && (!moved || (d && !hidden.has(open))) && <RecordDrawer screenId={screenId} id={open} onClose={() => setOpen(undefined)} onChanged={res.refetch} />}
       {creating && createSpec && <CreateDialog spec={createSpec} screenId={screenId} onClose={closeCreate} submit={saveOnServer} />}
       {secret && <RevealOnceDialog secret={secret} onClose={() => setSecret(undefined)} />}
     </div>

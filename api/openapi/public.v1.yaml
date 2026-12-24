@@ -35,6 +35,14 @@ tags:
       request and approve the four delegable personas (MOPS, MFIN, MDEV, MVIEW); maker,
       checker and member are three different people. A tenant the caller holds no grant
       in answers 404, like one that does not exist.
+  - name: webhooks
+    description: >-
+      Merchant webhooks (04-07; OPEN_QUESTIONS Q45, docs/plans/webhooks.md). Served by
+      deployable D4 governance. Not served through the gateway yet: it forwards these
+      routes only once ADR 0009 is accepted, and answers 404 until then. Managers are
+      mdev and mown (mown pending the lead, Q45 45.L8); anyone with the Developers area
+      may view. Signing secrets appear only in the createWebhookEndpoint and
+      rollWebhookSigningSecret responses.
 paths:
   /tenants/{tenant_id}/invitations:
     post:
@@ -391,6 +399,561 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+  /event_types:
+    get:
+      operationId: listWebhookEventTypes
+      tags: [webhooks]
+      summary: The webhook event catalog
+      description: >-
+        Every public event type an endpoint may listen to, with what it means and
+        what it does not mean (OPEN_QUESTIONS Q45 45.14; names pending 45.L1).
+        Types that are not available yet are listed with the reason. Not served
+        by the gateway until ADR 0009 is accepted.
+      responses:
+        '200':
+          description: The catalog.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEventTypeList'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/validate:
+    post:
+      operationId: validateWebhookEndpointUrl
+      tags: [webhooks]
+      summary: Check a URL before registering it
+      description: >-
+        Applies the registration checks (https only, no credentials or fragment,
+        allowed port, every resolved address public; 04-07 §8) without storing
+        anything. Managers only (mdev, mown; Q45 45.L8).
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookUrlCheckRequest'}
+      responses:
+        '200':
+          description: The result; allowed is false with a reason when the URL would be refused.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookUrlCheck'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints:
+    post:
+      operationId: createWebhookEndpoint
+      tags: [webhooks]
+      summary: Register a webhook endpoint
+      description: >-
+        Registers an endpoint in pending_verification and returns its first
+        signing secret. The secret is shown in this response only; a replay with
+        the same Idempotency-Key returns the endpoint without it. The endpoint
+        receives events once a test event is acknowledged (04-07 D7). Managers
+        only (mdev, mown; Q45 45.L8).
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookEndpointCreate'}
+      responses:
+        '201':
+          description: The endpoint and its first signing secret.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpointCreated'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    get:
+      operationId: listWebhookEndpoints
+      tags: [webhooks]
+      summary: The merchant's webhook endpoints
+      description: >-
+        Endpoints of the merchant in this environment, deleted ones included,
+        with the host only (never the full URL or a secret). Anyone with the
+        Developers area may view.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+      responses:
+        '200':
+          description: The endpoints.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpointList'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}:
+    get:
+      operationId: getWebhookEndpoint
+      tags: [webhooks]
+      summary: Retrieve a webhook endpoint
+      description: >-
+        The endpoint with its host and event types, never the full URL or a
+        secret. Anyone with the Developers area may view.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+      responses:
+        '200':
+          description: The endpoint.
+          headers:
+            ETag: {$ref: '#/components/headers/WebhookEndpointETag'}
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpoint'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: updateWebhookEndpoint
+      tags: [webhooks]
+      summary: Edit a webhook endpoint
+      description: >-
+        Changes the URL, description or event types. A new URL is checked like a
+        new endpoint's and must be verified again (a disabled endpoint stays
+        disabled). A deleted endpoint cannot be edited. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/WebhookEndpointIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookEndpointUpdate'}
+      responses:
+        '200':
+          description: The edited endpoint.
+          headers:
+            ETag: {$ref: '#/components/headers/WebhookEndpointETag'}
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpoint'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '428': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteWebhookEndpoint
+      tags: [webhooks]
+      summary: Delete a webhook endpoint
+      description: >-
+        Revokes the endpoint and its signing secrets; its deliveries and history
+        are kept. The caller confirms by naming the endpoint's host. Needs
+        step-up, which is not built yet (Q40), so LIVE answers 403. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/WebhookConfirmHost'
+      responses:
+        '200':
+          description: The deleted endpoint (status revoked).
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpoint'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/disable:
+    post:
+      operationId: disableWebhookEndpoint
+      tags: [webhooks]
+      summary: Pause an endpoint
+      description: >-
+        Stops sending; events for the endpoint are held and re-queued on enable
+        if they are under 24 hours old (Q45 45.16). Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The endpoint.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpoint'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/enable:
+    post:
+      operationId: enableWebhookEndpoint
+      tags: [webhooks]
+      summary: Resume a paused or suspended endpoint
+      description: >-
+        Resumes sending and re-queues held events under 24 hours old; older ones
+        are marked as given up (Q45 45.16). Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The endpoint.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEndpoint'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/test_events:
+    post:
+      operationId: sendWebhookTestEvent
+      tags: [webhooks]
+      summary: Send a test event
+      description: >-
+        Queues a signed test event. Its acknowledgement verifies a pending
+        endpoint (04-07 D7). Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The test event was queued.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookTestEvent'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets:
+    get:
+      operationId: listWebhookSigningSecrets
+      tags: [webhooks]
+      summary: The endpoint's signing secrets
+      description: Key IDs and states only; secret values are never returned here.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+      responses:
+        '200':
+          description: The signing secrets, oldest first.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookSigningSecretList'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: rollWebhookSigningSecret
+      tags: [webhooks]
+      summary: Roll the signing secret
+      description: >-
+        planned adds a next secret beside the active one; it becomes active when
+        a test signed with it is acknowledged, or it expires. emergency replaces
+        the secret at once and needs a reason (Q45 45.3). The secret is shown in
+        this response only. Needs step-up, not built yet (Q40), so LIVE answers
+        403. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookSecretRoll'}
+      responses:
+        '201':
+          description: The new signing secret.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookSigningSecretIssued'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/test_events:
+    post:
+      operationId: sendWebhookRollTestEvent
+      tags: [webhooks]
+      summary: Send a test event signed with the next secret
+      description: >-
+        Confirms a planned roll: when the endpoint acknowledges it, the next
+        secret becomes active and the old one is retired. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/WebhookSigningSecretId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The test event was queued.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookTestEvent'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/activate:
+    post:
+      operationId: activateWebhookSigningSecret
+      tags: [webhooks]
+      summary: Switch to the next secret now
+      description: >-
+        Only after a test signed with it was acknowledged; an active secret is
+        returned unchanged. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/WebhookSigningSecretId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The signing secret.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookSigningSecret'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/signing_secrets/{signing_secret_id}/revoke:
+    post:
+      operationId: revokeWebhookSigningSecret
+      tags: [webhooks]
+      summary: Cancel a next secret
+      description: >-
+        Revokes a next secret, cancelling the roll. The active secret cannot be
+        revoked here; use an emergency roll. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/WebhookSigningSecretId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The signing secret.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookSigningSecret'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_endpoints/{endpoint_id}/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      tags: [webhooks]
+      summary: The endpoint's deliveries
+      description: Newest first, without attempts.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEndpointId'
+        - $ref: '#/components/parameters/WebhookListLimit'
+        - $ref: '#/components/parameters/WebhookStartingAfter'
+      responses:
+        '200':
+          description: One page of deliveries.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookDeliveryList'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_deliveries/resend:
+    post:
+      operationId: resendWebhookDeliveries
+      tags: [webhooks]
+      summary: Resend an endpoint's events in a time range
+      description: >-
+        Sends each finished event delivery of the endpoint in the range again,
+        unchanged, up to the per-event cap and the bulk cap. Needs step-up, not
+        built yet (Q40), so LIVE answers 403. Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookBulkResendRequest'}
+      responses:
+        '202':
+          description: What was queued.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookBulkResend'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_deliveries/{delivery_id}:
+    get:
+      operationId: getWebhookDelivery
+      tags: [webhooks]
+      summary: Retrieve a delivery with its attempts
+      description: >-
+        The delivery and every attempt: signing secret ID, HTTP status or "no
+        answer", timing and outcome. Response bodies are not stored, only their
+        digest. Anyone with the Developers area may view.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+      responses:
+        '200':
+          description: The delivery.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookDelivery'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/webhook_deliveries/{delivery_id}/resend:
+    post:
+      operationId: resendWebhookDelivery
+      tags: [webhooks]
+      summary: Resend one delivery
+      description: >-
+        Sends a finished event delivery's event again, unchanged, as a new
+        delivery with its own 24-hour limit. The endpoint must be active.
+        Managers only.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The new delivery was queued.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookResend'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/events:
+    get:
+      operationId: listWebhookEvents
+      tags: [webhooks]
+      summary: The merchant's public events
+      description: >-
+        Newest first, including events no endpoint listens to and simulated
+        test events.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookListLimit'
+        - $ref: '#/components/parameters/WebhookStartingAfter'
+      responses:
+        '200':
+          description: One page of events.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEventList'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+  /merchants/{merchant_id}/events/{event_id}:
+    get:
+      operationId: getWebhookEvent
+      tags: [webhooks]
+      summary: Retrieve a public event
+      description: The exact body that is signed and sent, with its delivery count.
+      parameters:
+        - $ref: '#/components/parameters/MerchantId'
+        - $ref: '#/components/parameters/WebhookEventId'
+      responses:
+        '200':
+          description: The event.
+          headers:
+            X-Trace-Id: {$ref: '#/components/headers/TraceId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookEvent'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
 components:
   securitySchemes:
     bearer_token:
@@ -435,12 +998,63 @@ components:
       required: true
       description: The access request's ETag; a stale value gets 409 version_conflict.
       schema: {type: string}
+    WebhookEndpointId:
+      name: endpoint_id
+      in: path
+      required: true
+      description: Webhook endpoint id (we_...). An unknown or uncovered endpoint returns 404.
+      schema: {type: string}
+    WebhookDeliveryId:
+      name: delivery_id
+      in: path
+      required: true
+      description: Webhook delivery id (dlv_...). An unknown or uncovered delivery returns 404.
+      schema: {type: string}
+    WebhookEventId:
+      name: event_id
+      in: path
+      required: true
+      description: Public event id (evt_...). An unknown or uncovered event returns 404.
+      schema: {type: string}
+    WebhookSigningSecretId:
+      name: signing_secret_id
+      in: path
+      required: true
+      description: Signing secret id (kid_...), as in the ZoikoPay-Signature header.
+      schema: {type: string}
+    WebhookEndpointIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The endpoint's ETag; a stale value gets 409 version_conflict.
+      schema: {type: string}
+    WebhookConfirmHost:
+      name: confirm_host
+      in: query
+      required: true
+      description: The endpoint's host, typed by the person deleting it (case and surrounding spaces ignored).
+      schema: {type: string, minLength: 1, maxLength: 253}
+    WebhookListLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    WebhookStartingAfter:
+      name: starting_after
+      in: query
+      required: false
+      description: The last id of the previous page; the next page starts after it.
+      schema: {type: string}
   headers:
     TraceId:
       description: Server-generated trace ID of this request (Q37 37.1).
       schema: {type: string, pattern: '^[0-9a-f]{32}$'}
     ETag:
       description: Access request version, for If-Match on its decision.
+      schema: {type: string}
+    WebhookEndpointETag:
+      description: Endpoint version, for If-Match on updateWebhookEndpoint.
       schema: {type: string}
   responses:
     Problem:
@@ -700,3 +1314,354 @@ components:
         request_id: {type: string}
         trace_id: {type: string, pattern: '^[0-9a-f]{32}$'}
         retryable: {type: boolean}
+    WebhookEventTypeName:
+      type: string
+      description: A public event type (Q45 45.14; names pending 45.L1).
+      pattern: '^[a-z][a-z_]{0,47}(\.[a-z][a-z_]{0,47}){1,3}$'
+    WebhookEventType:
+      type: object
+      additionalProperties: false
+      required: [object, name, group, object_type, meaning, not_meaning, available, schema_version]
+      properties:
+        object: {type: string, enum: [webhook_event_type]}
+        name: {$ref: '#/components/schemas/WebhookEventTypeName'}
+        group: {type: string}
+        object_type: {type: string, description: 'The object in data.object, such as payment_intent.'}
+        meaning: {type: string}
+        not_meaning: {type: string, description: What the event must not be taken to mean.}
+        available: {type: boolean}
+        unavailable_reason: {type: string, description: Present when available is false.}
+        schema_version: {type: string, pattern: '^[0-9]{1,3}\.[0-9]{1,3}$'}
+      example:
+        object: webhook_event_type
+        name: payment_intent.outcome_unknown
+        group: Provider result
+        object_type: payment_intent
+        meaning: The provider's answer is not known yet.
+        not_meaning: Not a failure. Do not retry or cancel; wait or check the API.
+        available: true
+        schema_version: '1.0'
+    WebhookEventTypeList:
+      type: object
+      additionalProperties: false
+      required: [object, data]
+      properties:
+        object: {type: string, enum: [list]}
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookEventType'}
+    WebhookUrl:
+      type: string
+      minLength: 9
+      maxLength: 2048
+      pattern: '^https?://[^\s]+$'
+      description: >-
+        https only, with no user information or fragment, on an allowed port, and
+        every resolved address public (04-07 §8). http to localhost is accepted
+        only by a TEST deployment configured for local testing.
+    WebhookUrlCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: {$ref: '#/components/schemas/WebhookUrl'}
+    WebhookUrlCheck:
+      type: object
+      additionalProperties: false
+      required: [object, allowed]
+      properties:
+        object: {type: string, enum: [webhook_url_check]}
+        allowed: {type: boolean}
+        host: {type: string, description: The host that would be shown for the endpoint.}
+        reason: {type: string, description: Why the URL would be refused; present when allowed is false.}
+    WebhookEnabledEvents:
+      type: array
+      description: Public event types to send; only available types. Test events are sent regardless.
+      maxItems: 50
+      uniqueItems: true
+      items: {$ref: '#/components/schemas/WebhookEventTypeName'}
+    WebhookEndpointCreate:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: {$ref: '#/components/schemas/WebhookUrl'}
+        description: {type: string, maxLength: 200}
+        enabled_events: {$ref: '#/components/schemas/WebhookEnabledEvents'}
+      example:
+        url: https://hooks.example.com/zoikopay
+        description: Orders service
+        enabled_events: [payment_intent.capture_confirmed, payment_intent.outcome_unknown]
+    WebhookEndpointUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Fields to change; absent fields are kept. An empty description removes it.
+      properties:
+        url: {$ref: '#/components/schemas/WebhookUrl'}
+        description: {type: string, maxLength: 200}
+        enabled_events: {$ref: '#/components/schemas/WebhookEnabledEvents'}
+    WebhookEndpointStatus:
+      type: string
+      description: >-
+        pending_verification until a test event is acknowledged; disabled by the
+        merchant; suspended after repeated failures (Q45 45.L3); revoked once
+        deleted. Lower case on the wire (Q29).
+      enum: [pending_verification, active, disabled, suspended, revoked]
+    WebhookEndpoint:
+      type: object
+      additionalProperties: false
+      required: [id, object, merchant_id, environment, status, verified, url_host, enabled_events, api_version,
+        version, created_at, updated_at]
+      description: Never carries the full URL or a secret.
+      properties:
+        id: {type: string, pattern: '^we_[0-9a-f]{32}$'}
+        object: {type: string, enum: [webhook_endpoint]}
+        merchant_id: {type: string, pattern: '^mer_[0-9a-f]{32}$'}
+        environment: {type: string, enum: [test, live]}
+        status: {$ref: '#/components/schemas/WebhookEndpointStatus'}
+        verified: {type: boolean}
+        url_host: {type: string}
+        local_test: {type: boolean, description: True for an http://localhost TEST target.}
+        description: {type: string}
+        enabled_events:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookEventTypeName'}
+        api_version: {type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'}
+        version: {type: integer, format: int64, minimum: 1}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        verified_at: {type: string, format: date-time}
+        deleted_at: {type: string, format: date-time}
+      example:
+        id: we_0190f3a2b4c57d8e9f0a1b2c3d4e5f60
+        object: webhook_endpoint
+        merchant_id: mer_0190f3a2b4c57d8e9f0a1b2c3d4e5f61
+        environment: test
+        status: active
+        verified: true
+        url_host: hooks.example.com
+        description: Orders service
+        enabled_events: [payment_intent.capture_confirmed]
+        api_version: '2026-12-01'
+        version: 1
+        created_at: '2026-12-21T09:30:00Z'
+        updated_at: '2026-12-21T09:31:00Z'
+        verified_at: '2026-12-21T09:31:00Z'
+    WebhookEndpointList:
+      type: object
+      additionalProperties: false
+      required: [object, data]
+      properties:
+        object: {type: string, enum: [list]}
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookEndpoint'}
+    WebhookEndpointCreated:
+      type: object
+      additionalProperties: false
+      required: [object, endpoint]
+      properties:
+        object: {type: string, enum: [webhook_endpoint_created]}
+        endpoint: {$ref: '#/components/schemas/WebhookEndpoint'}
+        signing_secret:
+          $ref: '#/components/schemas/WebhookSigningSecretIssued'
+          description: Present in the first response only, not on an idempotent replay.
+    WebhookSigningSecretState:
+      type: string
+      description: next waits for a confirmed test; retired after a roll; revoked by delete, cancel or emergency roll.
+      enum: [next, active, retired, revoked]
+    WebhookSigningSecret:
+      type: object
+      additionalProperties: false
+      required: [id, object, state, created_at]
+      description: A signing secret's metadata; never its value.
+      properties:
+        id: {type: string, pattern: '^kid_[0-9a-f]{32}$'}
+        object: {type: string, enum: [webhook_signing_secret]}
+        state: {$ref: '#/components/schemas/WebhookSigningSecretState'}
+        created_at: {type: string, format: date-time}
+        activated_at: {type: string, format: date-time}
+        retired_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, description: When a next secret is revoked if not confirmed.}
+    WebhookSigningSecretList:
+      type: object
+      additionalProperties: false
+      required: [object, data]
+      properties:
+        object: {type: string, enum: [list]}
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookSigningSecret'}
+    WebhookSigningSecretIssued:
+      type: object
+      additionalProperties: false
+      required: [id, object, endpoint_id, state]
+      description: >-
+        A new signing secret. The value is returned once, in the first response;
+        an idempotent replay leaves it out. Zoiko Pay stores it encrypted and
+        never shows it again (Q45 45.12).
+      properties:
+        id: {type: string, pattern: '^kid_[0-9a-f]{32}$'}
+        object: {type: string, enum: [webhook_signing_secret]}
+        endpoint_id: {type: string, pattern: '^we_[0-9a-f]{32}$'}
+        state: {type: string, enum: [next, active]}
+        secret: {type: string, pattern: '^whsec_[A-Za-z0-9_-]{43}$'}
+    WebhookSecretRoll:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          description: planned keeps the active secret until the next one is confirmed; emergency replaces it at once.
+          enum: [planned, emergency]
+        reason: {type: string, minLength: 1, maxLength: 200, description: Required for an emergency roll; recorded in the audit log.}
+    WebhookTestEvent:
+      type: object
+      additionalProperties: false
+      required: [object, event_id, delivery_id]
+      properties:
+        object: {type: string, enum: [webhook_test_event]}
+        event_id: {type: string, pattern: '^evt_[0-9a-f]{32}$'}
+        delivery_id: {type: string, pattern: '^dlv_[0-9a-f]{32}$'}
+    WebhookDeliveryStatus:
+      type: string
+      description: >-
+        leased is being sent; exhausted gave up after the retries or the 24-hour
+        limit; quarantined stopped without a retry: the endpoint answered a 4xx
+        other than 408, 425 or 429, or a redirect (3xx, never followed), or the
+        send was blocked (a TLS failure, or an unsafe URL, DNS answer or
+        address); held waits for a paused endpoint (Q45 45.16).
+      enum: [queued, leased, acknowledged, retry_scheduled, quarantined, exhausted, held]
+    WebhookAttemptOutcome:
+      type: string
+      description: no_answer (a timeout or reset) is not a failure of the endpoint and is retried (04-07 §9).
+      enum: [acknowledged, retryable, no_answer, redirect_refused, rejected, egress_blocked]
+    WebhookAttempt:
+      type: object
+      additionalProperties: false
+      required: [id, object, attempt_number, started_at, finished_at, outcome]
+      properties:
+        id: {type: string, pattern: '^dlat_[0-9a-f]{32}$'}
+        object: {type: string, enum: [webhook_attempt]}
+        attempt_number: {type: integer, minimum: 1, maximum: 20}
+        signing_secret_id: {type: string, pattern: '^kid_[0-9a-f]{32}$'}
+        signed_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        outcome: {$ref: '#/components/schemas/WebhookAttemptOutcome'}
+        http_status: {type: integer, minimum: 100, maximum: 599}
+        transport_error: {type: string, enum: [timeout, connect, tls, unsafe]}
+        connected_ip: {type: string}
+    WebhookDelivery:
+      type: object
+      additionalProperties: false
+      required: [id, object, endpoint_id, event_id, kind, status, attempt_count, expires_at, created_at]
+      properties:
+        id: {type: string, pattern: '^dlv_[0-9a-f]{32}$'}
+        object: {type: string, enum: [webhook_delivery]}
+        endpoint_id: {type: string, pattern: '^we_[0-9a-f]{32}$'}
+        event_id: {type: string, pattern: '^evt_[0-9a-f]{32}$'}
+        event_type: {$ref: '#/components/schemas/WebhookEventTypeName'}
+        kind: {type: string, enum: [event, test, resend]}
+        resend_of: {type: string, pattern: '^dlv_[0-9a-f]{32}$'}
+        status: {$ref: '#/components/schemas/WebhookDeliveryStatus'}
+        attempt_count: {type: integer, minimum: 0, maximum: 20}
+        last_outcome: {$ref: '#/components/schemas/WebhookAttemptOutcome'}
+        next_attempt_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        attempts:
+          type: array
+          description: Present when one delivery is retrieved.
+          items: {$ref: '#/components/schemas/WebhookAttempt'}
+    WebhookDeliveryList:
+      type: object
+      additionalProperties: false
+      required: [object, data, has_more]
+      properties:
+        object: {type: string, enum: [list]}
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookDelivery'}
+        has_more: {type: boolean}
+    WebhookResend:
+      type: object
+      additionalProperties: false
+      required: [object, delivery_id, resend_of]
+      properties:
+        object: {type: string, enum: [webhook_resend]}
+        delivery_id: {type: string, pattern: '^dlv_[0-9a-f]{32}$'}
+        resend_of: {type: string, pattern: '^dlv_[0-9a-f]{32}$'}
+    WebhookBulkResendRequest:
+      type: object
+      additionalProperties: false
+      required: [endpoint_id, from, to]
+      properties:
+        endpoint_id: {type: string, pattern: '^we_[0-9a-f]{32}$'}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+    WebhookBulkResend:
+      type: object
+      additionalProperties: false
+      required: [object, queued, skipped]
+      properties:
+        object: {type: string, enum: [webhook_bulk_resend]}
+        queued:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookResend'}
+        skipped: {type: integer, minimum: 0, description: Deliveries in the range that reached the per-event resend cap.}
+    WebhookEvent:
+      type: object
+      additionalProperties: false
+      required: [id, object, type, schema_version, api_version, environment, simulated, occurred_at, created_at, body,
+        delivery_count]
+      properties:
+        id: {type: string, pattern: '^evt_[0-9a-f]{32}$'}
+        object: {type: string, enum: [event]}
+        type: {$ref: '#/components/schemas/WebhookEventTypeName'}
+        schema_version: {type: string, pattern: '^[0-9]{1,3}\.[0-9]{1,3}$'}
+        api_version: {type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'}
+        environment: {type: string, enum: [test, live]}
+        simulated: {type: boolean, description: True for test events.}
+        occurred_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        body:
+          type: object
+          description: >-
+            The exact JSON body that is signed and sent on every attempt and
+            resend: id, type, schema_version, api_version, occurred_at,
+            environment and data {object, id}. data.status is pending 45.L1.
+        delivery_count: {type: integer, minimum: 0}
+      example:
+        id: evt_0190f3a2b4c57d8e9f0a1b2c3d4e5f62
+        object: event
+        type: payment_intent.capture_confirmed
+        schema_version: '1.0'
+        api_version: '2026-12-01'
+        environment: test
+        simulated: false
+        occurred_at: '2026-12-21T09:30:00Z'
+        created_at: '2026-12-21T09:30:01Z'
+        body:
+          id: evt_0190f3a2b4c57d8e9f0a1b2c3d4e5f62
+          type: payment_intent.capture_confirmed
+          schema_version: '1.0'
+          api_version: '2026-12-01'
+          occurred_at: '2026-12-21T09:30:00Z'
+          environment: test
+          data: {object: payment_intent, id: pi_0190f3a2b4c57d8e9f0a1b2c3d4e5f63}
+        delivery_count: 1
+    WebhookEventList:
+      type: object
+      additionalProperties: false
+      required: [object, data, has_more]
+      properties:
+        object: {type: string, enum: [list]}
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/WebhookEvent'}
+        has_more: {type: boolean}

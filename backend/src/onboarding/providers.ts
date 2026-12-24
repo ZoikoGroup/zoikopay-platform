@@ -46,3 +46,10 @@ export const providerDependencies = Object.values(PROVIDERS).map(p => ({
     id: p.id, checks: p.checks, status: 'UNAVAILABLE' as const, configuration: p.status,
     reason: p.status === 'DEFERRED' ? 'Deferred: ' + p.blockers[0] : 'Not configured: authorised sandbox credentials (' + p.credentials.join(', ') + '), entitlements and approved test data required.',
 }));
+/**
+ * Screening ZoikoPay runs itself, so not a vendor in the coverage registry: the self-hosted TEST
+ * sanctions check (OPEN_QUESTIONS Q44, sanctions screening). Opt-in, and a possible match goes to a person.
+ */
+export const selfHostedScreeners = [
+    { id: 'ZOIKO_SANCTIONS', checks: ['SANCTIONS'], status: 'TEST_OPT_IN', reason: 'Self-hosted TEST screening against the official US OFAC, UK and UN sanctions lists. A possible match is reviewed by a person; nothing is rejected automatically.' },
+];

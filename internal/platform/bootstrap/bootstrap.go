@@ -1,6 +1,6 @@
 // Package bootstrap holds the shared start-up wiring for every ZoikoPay
 // binary: structured logging, signal handling, dependency connection with
-// retry, the HTTP listener and orderly shutdown.
+// retry, the HTTP listener, background workers and orderly shutdown.
 package bootstrap
 
 import (
@@ -29,6 +29,11 @@ type Service struct {
 	Dependencies func(log *slog.Logger) []health.Dependency
 	// Register mounts the binary's routes. It may be nil.
 	Register func(s *httpserver.Server, log *slog.Logger) error
+	// Workers returns the binary's background loops, built after the
+	// dependencies connect. They start after the routes are registered, stop
+	// when the service shuts down, and each adds a "worker:<name>" readiness
+	// check. It may be nil.
+	Workers func(log *slog.Logger) ([]Worker, error)
 	// Start launches an optional background worker after dependencies connect.
 	// It must exit promptly when ctx is canceled.
 	Start func(ctx context.Context, log *slog.Logger) error
@@ -67,6 +72,18 @@ func run(svc Service, log *slog.Logger) error {
 		return err
 	}
 
+	var workers []Worker
+	if svc.Workers != nil {
+		if workers, err = svc.Workers(log); err != nil {
+			return fmt.Errorf("workers: %w", err)
+		}
+	}
+	set, err := prepareWorkers(workers, time.Now)
+	if err != nil {
+		return err
+	}
+	checks = append(checks, set.checks...)
+
 	addr := os.Getenv("ZP_HTTP_ADDR")
 	if addr == "" {
 		addr = svc.DefaultAddr
@@ -77,8 +94,17 @@ func run(svc Service, log *slog.Logger) error {
 			return fmt.Errorf("register routes: %w", err)
 		}
 	}
+	// Workers and Start share runCtx: a Start that fails stops the listener and
+	// the workers, and a signal stops all three.
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
+
+	workerCtx, stopWorkers := context.WithCancel(runCtx)
+	set.start(workerCtx, log)
+	defer func() {
+		stopWorkers()
+		set.wait() // before the dependencies close
+	}()
 
 	var bgErr chan error
 	if svc.Start != nil {

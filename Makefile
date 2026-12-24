@@ -39,6 +39,11 @@ nuke: ## Stop the local stack and delete its volumes (all local data)
 ps: ## Show local stack status
 	$(COMPOSE) ps
 
+.PHONY: sandbox-upgrade
+sandbox-upgrade: ## Add new sandbox SQL files (backend/sql/sandbox) to existing onboarding/passkeys databases, keeping data
+	$(COMPOSE) exec -T onboarding-db sh -s < deploy/compose/sandbox/upgrade.sh
+	$(COMPOSE) exec -T passkeys-db sh -s < deploy/compose/sandbox/upgrade.sh
+
 ## ---- code generation -------------------------------------------------------
 
 # sqlc refuses a config with no modules, so it runs only once sqlc.yaml lists one.
@@ -77,6 +82,10 @@ seed-local: ## Local stack only: synthetic tenants, merchants, two owners and th
 .PHONY: e2e-auth
 e2e-auth: ## Authentication end-to-end check from a CLEAN local stack (deletes local data; synthetic only). See docs/runbooks/local-auth-e2e.md
 	bash scripts/e2e-auth.sh
+
+.PHONY: webhook-kek
+webhook-kek: ## Create the local webhook key-encryption key file (git-ignored, never printed, never overwritten; Q45)
+	scripts/webhook-kek.sh
 
 .PHONY: keycloak-email keycloak-email-test
 keycloak-email: ## Put Keycloak's email on deploy/compose/.env (Gmail or Mailpit), keeping accounts

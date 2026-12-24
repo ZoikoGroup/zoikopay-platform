@@ -11,7 +11,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
 
 export const SIGNATURE_HEADER = "ZoikoPay-Signature";
-/** Delay before each attempt: now, then 10 s, 1 min and 5 min later (TEST schedule, OPEN_QUESTIONS Q36). */
+/** Delay before each attempt: now, then 10 s, 1 min and 5 min later (TEST schedule, OPEN_QUESTIONS Q43). */
 export const DEFAULT_RETRY_DELAYS_MS = [0, 10_000, 60_000, 300_000];
 const TIMEOUT_MS = 10_000;
 

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FICTIONAL test data in the UK Sanctions List XML format (gov.uk format guide). Every name is invented. -->
+<Designations xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <DateGenerated>16/12/2026</DateGenerated>
+  <Designation>
+    <LastUpdated>04/08/2026</LastUpdated>
+    <DateDesignated>29/06/2012</DateDesignated>
+    <UniqueID>FIC0001</UniqueID>
+    <Names>
+      <Name>
+        <Name1>Zéphirine</Name1>
+        <Name6>OKONKWELE-DRAASMA</Name6>
+        <NameType>Primary Name</NameType>
+      </Name>
+      <Name>
+        <Name1>Zephirine</Name1>
+        <Name6>OKONKWELE DRAASMA</Name6>
+        <NameType>Primary name variation</NameType>
+      </Name>
+      <Name>
+        <Name1>Z&#233;phi</Name1>
+        <Name6>DRAASMA</Name6>
+        <NameType>Alias</NameType>
+        <AliasStrength>Low quality a.k.a</AliasStrength>
+      </Name>
+    </Names>
+    <RegimeName>The Fictional (Sanctions) Regulations 2026</RegimeName>
+    <IndividualEntityShip>Individual</IndividualEntityShip>
+    <DesignationSource>UK</DesignationSource>
+    <IndividualDetails>
+      <Individual>
+        <DOBs>
+          <DOB>dd/mm/1975</DOB>
+          <DOB>dd/04/1976</DOB>
+          <DOB>22/04/1976</DOB>
+        </DOBs>
+      </Individual>
+    </IndividualDetails>
+  </Designation>
+  <Designation>
+    <LastUpdated>04/08/2026</LastUpdated>
+    <DateDesignated>01/02/2020</DateDesignated>
+    <UniqueID>FIC0002</UniqueID>
+    <Names>
+      <Name>
+        <Name1>Abd</Name1>
+        <Name2>al</Name2>
+        <Name3>Rahman</Name3>
+        <Name6>VARDANEK</Name6>
+        <NameType>Primary Name</NameType>
+      </Name>
+    </Names>
+    <RegimeName>The Fictional (Sanctions) Regulations 2026</RegimeName>
+    <IndividualEntityShip>Individual</IndividualEntityShip>
+    <IndividualDetails>
+      <Individual>
+        <DOBs>
+          <DOB>1958</DOB>
+        </DOBs>
+      </Individual>
+    </IndividualDetails>
+  </Designation>
+  <Designation>
+    <LastUpdated>04/08/2026</LastUpdated>
+    <DateDesignated>01/02/2020</DateDesignated>
+    <UniqueID>FIC0003</UniqueID>
+    <Names>
+      <Name>
+        <Name6>Pellharrow Kestrelmoor Shipping Limited</Name6>
+        <NameType>Primary Name</NameType>
+      </Name>
+    </Names>
+    <RegimeName>The Fictional (Sanctions) Regulations 2026</RegimeName>
+    <IndividualEntityShip>Entity</IndividualEntityShip>
+  </Designation>
+  <Designation>
+    <LastUpdated>04/08/2026</LastUpdated>
+    <DateDesignated>01/02/2020</DateDesignated>
+    <UniqueID>FIC0004</UniqueID>
+    <Names>
+      <Name>
+        <Name6>YZERHOLT DAWN</Name6>
+        <NameType>Primary Name</NameType>
+      </Name>
+    </Names>
+    <RegimeName>The Fictional (Sanctions) Regulations 2026</RegimeName>
+    <IndividualEntityShip>Ship</IndividualEntityShip>
+  </Designation>
+</Designations>

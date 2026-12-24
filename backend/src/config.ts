@@ -33,6 +33,9 @@ export interface Config {
    * endpoints added in the console that have a signing secret. Always false in production.
    */
   webhookDelivery: boolean;
+  /** Merchant webhook screens (Q45 phase 3): TEST fixtures shaped like the OpenAPI contract,
+   *  the Go API through the gateway (needs ADR 0009), or off. */
+  webhooksBackend: "fixture" | "gateway" | "off";
 }
 
 const schema = z.object({
@@ -57,6 +60,8 @@ const schema = z.object({
   SOLO_APPROVAL_LIMIT: z.string().regex(/^\d{1,9}$/, "SOLO_APPROVAL_LIMIT must be a whole number").default("1000"),
   /** TEST only: "on" sends signed webhook events to endpoints added in the console; "off" only records them. */
   WEBHOOK_DELIVERY: z.enum(["on", "off"]).default("on"),
+  /** Merchant webhook screens (Q45 phase 3). Default: "fixture" in development, "off" in production. */
+  WEBHOOKS_BACKEND: z.enum(["fixture", "gateway", "off"]).optional(),
 });
 
 export function parseGoServices(raw: string): { name: string; baseUrl: string }[] {
@@ -93,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!gatewayUrl || (production && new URL(gatewayUrl).protocol !== "https:")) {
     throw new Error("GATEWAY_URL must be set to the gateway's https:// address outside local development");
   }
+  if (production && e.WEBHOOKS_BACKEND === "fixture") throw new Error("WEBHOOKS_BACKEND=fixture is TEST only");
   return {
     ...(e.OIDC_SECURITY_CLIENT_ID && e.OIDC_SECURITY_CLIENT_SECRET ? {accountAdmin:{clientId:e.OIDC_SECURITY_CLIENT_ID,clientSecret:e.OIDC_SECURITY_CLIENT_SECRET}} : {}),
     port: e.PORT,
@@ -108,6 +114,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataSource: e.DATA_SOURCE,
     soloApprovalLimitMinor: production ? 0 : Number(e.SOLO_APPROVAL_LIMIT) * 100,
     webhookDelivery: !production && e.WEBHOOK_DELIVERY === "on",
+    webhooksBackend: e.WEBHOOKS_BACKEND ?? (production ? "off" : "fixture"),
     ...(!production && e.TEST_STATE_FILE !== "off" ? { testStateFile: e.TEST_STATE_FILE ?? ".data/test-state.json" } : {}),
   };
 }

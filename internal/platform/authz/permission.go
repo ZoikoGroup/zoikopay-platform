@@ -18,6 +18,14 @@ type Permission string
 const (
 	// MerchantProfileRead: 02-02 §3 Merchant actions, "Scoped to own merchant".
 	MerchantProfileRead Permission = "MERCHANT.PROFILE.READ"
+	// WebhookConfigUpdate: 02-02 §3 manage webhook endpoints and their
+	// secrets. The register names MDEV only; MOWN is added pending the lead
+	// (OPEN_QUESTIONS Q45 45.8, 45.L8), because a sandbox made at Register has
+	// the owner role only.
+	WebhookConfigUpdate Permission = "WEBHOOK.CONFIG.UPDATE"
+	// WebhookConfigRead: view endpoints, deliveries and events. Everyone with
+	// the console's Developers area (Q45 45.8); not MVIEW.
+	WebhookConfigRead Permission = "WEBHOOK.CONFIG.READ"
 )
 
 // eligible lists the merchant personas that may hold each permission. Staff
@@ -25,6 +33,8 @@ const (
 // hold tenant grants (Q36 36.1). An unknown permission is allowed to no one.
 var eligible = map[Permission][]Persona{
 	MerchantProfileRead: {MOWN, MOPS, MFIN, MVIEW},
+	WebhookConfigUpdate: {MDEV, MOWN},
+	WebhookConfigRead:   {MDEV, MOWN, MOPS, MFIN},
 }
 
 // Covers reports whether any of the principal's grants covers a resource of

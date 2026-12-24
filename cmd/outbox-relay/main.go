@@ -1,5 +1,11 @@
 // Command outbox-relay is the polling relay that publishes committed outbox rows
 // from configured PostgreSQL schemas to their downstream consumers (ADR 0002).
+//
+// One worker claims each outbox row once. An event goes to its domain's HTTP
+// destination (ZP_OUTBOX_DESTINATIONS) and, for a domain with an intake in this
+// database, first into that intake: payment events reach the notify intake for
+// merchant webhooks (OPEN_QUESTIONS Q45 45.14) and the ledger from the same
+// publish.
 package main
 
 import (
@@ -34,7 +40,7 @@ func parseSchemas(raw string) []string {
 }
 
 func main() {
-	var pool *pgxpool.Pool
+	var pool *pgxpool.Pool // role zp_relay; set when the database connects
 	env := os.Getenv("ZP_ENVIRONMENT")
 	if env == "" {
 		env = "TEST"
@@ -46,6 +52,7 @@ func main() {
 	if destErr == nil {
 		publisher, destErr = assertionPublisher(destinations, env)
 	}
+	envErr := checkEnvironment(env)
 
 	pollInterval := time.Second
 	var intervalErr error
@@ -70,6 +77,9 @@ func main() {
 						if destErr != nil {
 							return nil, nil, fmt.Errorf("%w: %w", health.ErrConfig, destErr)
 						}
+						if envErr != nil {
+							return nil, nil, fmt.Errorf("%w: %w", health.ErrConfig, envErr)
+						}
 						if intervalErr != nil {
 							return nil, nil, intervalErr
 						}
@@ -80,12 +90,20 @@ func main() {
 			}
 		},
 		Start: func(ctx context.Context, log *slog.Logger) error {
+			var beginner db.Beginner
+			if pool != nil {
+				beginner = pool
+			}
+			pub, err := relayPublisher(log, beginner, env, destinations, publisher)
+			if err != nil {
+				return err
+			}
 			schemas := parseSchemas(os.Getenv("ZP_OUTBOX_SCHEMAS"))
 			log.Info("outbox relay loop started", "schemas", schemas, "interval", pollInterval, "destinations", len(destinations))
 			w := outbox.Worker{
-				Pool:      pool,
+				Pool:      beginner,
 				Schemas:   schemas,
-				Publisher: publisher,
+				Publisher: pub,
 				Interval:  pollInterval,
 				Log:       log,
 				Telemetry: telemetry.Default(),

@@ -17,13 +17,15 @@
     "test:e2e": "node --env-file-if-exists=.env scripts/e2e-auth.mjs",
     "test:ocr": "node --env-file-if-exists=.env --import tsx scripts/ocr/smoke_test.mts",
     "test:ocr:acceptance": "node --env-file-if-exists=.env --import tsx scripts/ocr/acceptance_test.mts",
-    "test:local-setup": "node --test scripts/local-onboarding-env.test.mjs"
+    "test:local-setup": "node --test scripts/local-onboarding-env.test.mjs",
+    "sanctions:refresh": "node node_modules/tsx/dist/cli.mjs scripts/sanctions-refresh.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.0",
     "express": "5.3.0",
     "express-rate-limit": "8.7.4",
     "express-session": "1.19.0",
+    "fast-xml-parser": "5.12.1",
     "helmet": "8.3.0",
     "openid-client": "6.8.9",
     "pg": "8.23.1",
@@ -38,12 +40,14 @@
     "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "ajv": "8.20.0",
     "eslint": "10.17.0",
     "globals": "17.14.0",
     "supertest": "7.3.2",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
-    "vitest": "5.1.0"
+    "vitest": "5.1.0",
+    "yaml": "2.9.1"
   }
 }

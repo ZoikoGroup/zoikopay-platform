@@ -21,7 +21,7 @@ import { hash } from './repository.js';
 import { decode, digest, scan } from './documents.js';
 import type { JobRecovery } from './verificationWorker.js';
 import { checkEvidence, type CheckEvidence, type OwnershipStructure } from './verificationEvidence.js';
-import { providerDependencies } from './providers.js';
+import { providerDependencies, selfHostedScreeners } from './providers.js';
 import { DEFAULT_GOVERNANCE, manualPolicyFor, requirementOf, restrictionRequiresEdd, type Governance } from './verificationGate.js';
 import { AADHAAR_UPLOAD_REFUSAL, NON_UPLOADABLE_TYPES, containsFullAadhaar, fullAadhaarPaths, providerOnlyEvidence } from './aadhaar.js';
 import {
@@ -90,6 +90,8 @@ export interface Application {
         attempts: number;
         recovery?: JobRecovery;
         reference?: string;
+        /** MANUAL_REVIEW only: the reviewer who cleared a possible sanctions match (Q44). */
+        clearedBy?: string;
         /** Latest provider evidence: per-field match outcomes and mismatch positions, never values. */
         evidence?: CheckEvidence;
         /** OWNERSHIP only: structure confirmed by a registry beneficial-owner source. Identities are checked separately. */
@@ -150,6 +152,7 @@ const mutable = (a: Application) => { if (!['DRAFT', 'INFORMATION_REQUIRED'].inc
     throw new AppError(409, 'INVALID_STATE', 'Request corrected information before changing this application'); };
 const version = (a: Application, b: Record<string, unknown>) => { if (b.version !== a.version)
     throw new AppError(409, 'STALE_VERSION', 'This application changed. Reload before saving.'); };
+type Check = Application['checks'][number];
 /** A manual result counts only under a current approved policy, with current clean evidence and a different confirmer. */
 export function manualResultValid(a: Application, c: Application['checks'][number], governance: Governance = DEFAULT_GOVERNANCE) {
     const m = c.manual, policy = manualPolicyFor(a.profile.country, c.kind, governance, requirementOf(c.slot, a.profile.entity));
@@ -157,7 +160,19 @@ export function manualResultValid(a: Application, c: Application['checks'][numbe
         && m.confirmedBy && m.confirmedBy !== m.by && m.confirmedBy !== a.owner && m.by !== a.owner && m.outcome === c.state
         && m.evidence.length > 0 && m.evidence.every(id => a.documents.some(d => d.id === id && d.active && d.scan === 'CLEAN' && !NON_UPLOADABLE_TYPES.includes(d.type))));
 }
-const authoritative = (a: Application, c: Application['checks'][number], g: Governance) => c.state === 'PASSED' && c.binding === a.binding && (c.source === 'PROVIDER_SANDBOX' ? Boolean(c.reference) : manualResultValid(a, c, g));
+/** Our self-hosted screener (Q44 sanctions screening, 44.2): a reviewer cleared a possible match. Four-eyes is sanctionsClearers. */
+const sanctionsCleared = (c: Check) => c.source === 'MANUAL_REVIEW' && c.kind === 'SANCTIONS' && Boolean(c.clearedBy) && Boolean(c.reference);
+/** A provider's result, a manual result under an approved policy, or for SANCTIONS a reviewer clearing a possible match. */
+const authoritative = (a: Application, c: Check, g: Governance) => c.state === 'PASSED' && c.binding === a.binding
+    && (c.source === 'PROVIDER_SANDBOX' ? Boolean(c.reference) : manualResultValid(a, c, g) || sanctionsCleared(c));
+/** Four-eyes: whoever cleared a sanctions match may not approve the same application. */
+export const sanctionsClearers = (a: Application) => a.checks.filter(c => c.source === 'MANUAL_REVIEW' && c.binding === a.binding && c.clearedBy).map(c => c.clearedBy as string);
+export const reviewReason = (reason: unknown): reason is string => typeof reason === 'string' && reason.trim().length >= 10 && reason.length <= 1000 && !/[0-9]{8,}|[A-Z]{5}[0-9]{4}[A-Z]/.test(reason);
+/** Approved by someone other than the owner, the recommender and whoever cleared a sanctions match. */
+function independentlyApproved(a: Application, governance: Governance = DEFAULT_GOVERNANCE) {
+    const clearers = sanctionsClearers(a);
+    return a.state === 'APPROVED' && !approvalIssues(a, governance) && a.decisions.some(d => d.action === 'approve' && d.binding === a.binding && d.actor !== a.owner && d.actor !== a.recommendation?.actor && !clearers.includes(d.actor));
+}
 /** Jurisdiction restrictions on the merchant country and every person's residence. */
 export function restrictionIssues(a: Application, governance: Governance = DEFAULT_GOVERNANCE) {
     const codes = [a.profile.country, ...a.profile.people.map(p => p.residenceCountry).filter((c): c is string => Boolean(c))];
@@ -180,7 +195,7 @@ export function approvalIssues(a: Application, governance: Governance = DEFAULT_
 }
 
 export function activationReadiness(a: Application, governance: Governance = DEFAULT_GOVERNANCE) {
-    const validApproval = a.state === 'APPROVED' && !approvalIssues(a, governance) && a.decisions.some(d => d.action === 'approve' && d.binding === a.binding && d.actor !== a.owner && d.actor !== a.recommendation?.actor);
+    const validApproval = independentlyApproved(a, governance);
     const hasSimulated = a.checks.some(c => c.simulated || c.mode === 'MOCK_SIMULATION') || Boolean(a.hostedSessions?.some(s => s.simulated || s.mode === 'MOCK_SIMULATION'));
     const approvedReason = hasSimulated
         ? 'Independent DEMO/simulated KYC review recorded (DEMO / NOT GOVERNMENT VERIFIED). Mock verification cannot activate real merchant accounts or payments.'
@@ -205,7 +220,7 @@ export class OnboardingService {
         checkScope(p, tenant);
         const records = this.repo.applicationPage ? (await this.repo.applicationPage(tenant, { owner: p.sub, legalEntityIds: p.scope.legalEntityIds, limit: 1 })).records : (await this.repo.list(tenant)).filter(a => a.owner === p.sub && p.scope.legalEntityIds.includes(a.legalEntity));
         const app = records[0];
-        const dashboardAllowed = Boolean(app && app.state === 'APPROVED' && !approvalIssues(app, this.governance) && app.decisions.some(d => d.action === 'approve' && d.binding === app.binding && d.actor !== app.owner && d.actor !== app.recommendation?.actor));
+        const dashboardAllowed = Boolean(app && independentlyApproved(app, this.governance));
         return { state: app?.state === 'APPROVED' && !dashboardAllowed ? 'REVERIFICATION_REQUIRED' : app?.state ?? 'NOT_STARTED', destination: dashboardAllowed ? '/' : '/merchants?screen=ZP-BRW-002' + (app ? '&application=' + app.id : ''), applicationId: app?.id, resumeStep: app?.state === 'INFORMATION_REQUIRED' && app.corrections?.length ? 'tax' : app?.step, dashboardAllowed, financialServicesEnabled: false as const, emailVerified: true, reason: app?.state === 'APPROVED' && !dashboardAllowed ? 'This stored approval requires current verification before dashboard access.' : app?.information };
     }
     async applicationPage(p: Principal, t: string, cursor?: string, state?: string) {
@@ -276,7 +291,7 @@ export class OnboardingService {
             profile.bank.account = profile.bank.account.replace(/.(?=.{4})/g, '•');
             profile.people = profile.people.map(x => ({ ...x, ssnLast4: x.ssnLast4 ? '••••' : x.ssnLast4, pan: x.pan.replace(/.(?=.{4})/g, '•'), identityReference: x.identityReference.replace(/.(?=.{4})/g, '•') }));
         }
-        return { ...a, verification: this.verificationSummary(a, configured), countryReadiness: { version: countryConfig(a.profile.country).version, collection: countryConfig(a.profile.country).collection, submission: supportsVerification(a.profile), provider: countryConfig(a.profile.country).provider, sources: countryConfig(a.profile.country).sources }, hostedSessions: (a.hostedSessions ?? []).map(({ captureUrl: _captureUrl, ...s }) => s), profile, documents: a.documents.map(({ content: _content, hash: _hash, ...d }) => d), requirements: requirements(a.profile).map(r => ({ ...r, reuseCandidates: a.documents.filter(d => d.active && d.scan === 'CLEAN' && !d.source && !NON_UPLOADABLE_TYPES.includes(d.type) && (!d.expiry || d.expiry > new Date().toISOString().slice(0, 10))).filter(d => { const from = requirements(a.profile).find(x => x.key === d.slot); return Boolean(from && reusable(a.profile, from, r)); }).map(d => ({ id: d.id, filename: d.filename, addressConfirmation: d.slot.startsWith('IDENTITY:') && r.key.startsWith('ADDRESS:') })) })), issues: issues(a.profile, true), providerDependencies, paymentEligibility: activationReadiness(a, this.governance), ...(reviewer(p) ? {} : { reviewAssignment: undefined, escalation: undefined, recommendation: undefined, hostedSessions: (a.hostedSessions ?? []).map(({ id, subject, state, createdAt, reason, simulated, mode }) => ({ id, subject, state, createdAt, reason, ...(simulated ? { simulated, mode } : {}) })), checks: a.checks.map(({ kind, state, source, reason, slot, simulated, mode }) => ({ kind, state, source, reason, slot, ...(simulated ? { simulated, mode } : {}) })), decisions: a.decisions.map(({ action, at }) => ({ action, at })) }) };
+        return { ...a, verification: this.verificationSummary(a, configured), countryReadiness: { version: countryConfig(a.profile.country).version, collection: countryConfig(a.profile.country).collection, submission: supportsVerification(a.profile), provider: countryConfig(a.profile.country).provider, sources: countryConfig(a.profile.country).sources }, hostedSessions: (a.hostedSessions ?? []).map(({ captureUrl: _captureUrl, ...s }) => s), profile, documents: a.documents.map(({ content: _content, hash: _hash, ...d }) => d), requirements: requirements(a.profile).map(r => ({ ...r, reuseCandidates: a.documents.filter(d => d.active && d.scan === 'CLEAN' && !d.source && !NON_UPLOADABLE_TYPES.includes(d.type) && (!d.expiry || d.expiry > new Date().toISOString().slice(0, 10))).filter(d => { const from = requirements(a.profile).find(x => x.key === d.slot); return Boolean(from && reusable(a.profile, from, r)); }).map(d => ({ id: d.id, filename: d.filename, addressConfirmation: d.slot.startsWith('IDENTITY:') && r.key.startsWith('ADDRESS:') })) })), issues: issues(a.profile, true), providerDependencies: [...providerDependencies, ...selfHostedScreeners], paymentEligibility: activationReadiness(a, this.governance), ...(reviewer(p) ? {} : { reviewAssignment: undefined, escalation: undefined, recommendation: undefined, hostedSessions: (a.hostedSessions ?? []).map(({ id, subject, state, createdAt, reason, simulated, mode }) => ({ id, subject, state, createdAt, reason, ...(simulated ? { simulated, mode } : {}) })), checks: a.checks.map(({ kind, state, source, reason, slot, simulated, mode }) => ({ kind, state, source, reason, slot, ...(simulated ? { simulated, mode } : {}) })), decisions: a.decisions.map(({ action, at }) => ({ action, at })) }) };
     }
     async command(p: Principal, t: string, id: string | undefined, action: string, b: Record<string, unknown>, key: string, request: string, registration?: { businessName: string }) {
         checkScope(p, t);
@@ -482,7 +497,7 @@ export class OnboardingService {
             else if (action === 'review') {
                 if (!reviewer(p) || p.sub === a.owner)
                     throw errors.forbidden('Independent compliance reviewer required.');
-                if (typeof b.reason !== 'string' || b.reason.trim().length < 10 || b.reason.length > 1000 || /[0-9]{8,}|[A-Z]{5}[0-9]{4}[A-Z]/.test(b.reason))
+                if (!reviewReason(b.reason))
                     throw invalid('Give a decision reason without sensitive identifiers (10–1000 characters).');
                 const decision = String(b.decision);
                 if (!['request_information', 'recommend', 'approve', 'reject', 'suspend', 'claim', 'note', 'escalate', 'resolve_escalation', 'manual_review', 'manual_review_confirm'].includes(decision))
@@ -550,6 +565,7 @@ export class OnboardingService {
                 }
                 if (decision === 'approve') {
                     if (!p.personas.includes('PCOMP')) throw errors.forbidden('Final approval requires compliance officer authority.');
+                    if (sanctionsClearers(a).includes(p.sub)) throw errors.forbidden('Whoever cleared a sanctions match cannot approve the same application.');
                     if (a.state !== 'UNDER_REVIEW' || a.recommendation?.actor === p.sub || approvalIssues(a, this.governance))
                         throw invalid(a.documents.some(d => d.active && d.fraudSignals && d.fraudSignals.status !== 'CLEAN') ? 'Suspicious or flagged document evidence requires investigation or corrected resubmission before approval.' : a.documents.some(d => d.active && !currentOcrMatches(a.profile,d)) ? 'Document extraction is unresolved. Request corrected or clearer evidence through the existing information-request flow; OCR cannot replace provider verification.' : 'Current authoritative checks and a different reviewer’s recommendation are required.');
                     a.state = 'APPROVED';
@@ -577,6 +593,35 @@ export class OnboardingService {
     async preview(p: Principal, t: string, id: string, did: string) { checkScope(p, t); const a = await this.repo.get(t, id); if (!a)
         throw errors.notFound(); access(p, a); const d = a.documents.find(d => d.id === did); if (!d || d.scan !== 'CLEAN' || !d.content || NON_UPLOADABLE_TYPES.includes(d.type))
         throw errors.notFound('Document'); return { mime: d.mime, content: d.content }; }
+    /**
+     * A reviewer's decision on a sanctions screening alert (Q44). Clearing passes only the SANCTIONS
+     * check the alert was raised for, as MANUAL_REVIEW; confirming fails it. Neither approves, rejects
+     * or suspends the application: those stay separate review decisions.
+     */
+    async screeningDecision(p: Principal, t: string, alert: { id: string; applicationId: string; runId: string; subject: string; purpose: string; checkId?: string }, decision: 'clear' | 'confirm', reason: unknown) {
+        checkScope(p, t);
+        if (!reviewer(p)) throw errors.forbidden('Independent compliance reviewer required.');
+        if (!reviewReason(reason)) throw invalid('Give a decision reason without sensitive identifiers (10–1000 characters).');
+        const key = hash(['screening.decision', t, alert.id, p.sub]);
+        const stable = key.slice(0, 8) + '-' + key.slice(8, 12) + '-4' + key.slice(13, 16) + '-8' + key.slice(17, 20) + '-' + key.slice(20, 32);
+        return this.repo.command(t, p.sub, stable, hash([decision, reason]), alert.applicationId, alert.id, async current => {
+            if (!current) throw errors.notFound('Application');
+            access(p, current);
+            if (current.owner === p.sub) throw errors.forbidden('Independent compliance reviewer required.');
+            const a = structuredClone(current);
+            a.version++;
+            a.updated = new Date().toISOString();
+            const check = a.checks.find(c => c.id === alert.checkId && c.kind === 'SANCTIONS' && c.binding === a.binding && c.state === 'PENDING');
+            if (check) {
+                check.state = decision === 'clear' ? 'PASSED' : 'FAILED';
+                check.source = 'MANUAL_REVIEW';
+                check.reference = 'zsa_' + alert.id;
+                check.reason = decision === 'clear' ? 'manual_review_cleared' : 'manual_review_confirmed_match';
+                if (decision === 'clear') check.clearedBy = p.sub;
+            }
+            return { app: a, event: { name: 'screening.alert.' + (decision === 'clear' ? 'cleared' : 'confirmed'), detail: { alertId: alert.id, runId: alert.runId, subject: alert.subject, purpose: alert.purpose, ...(alert.checkId ? { checkId: alert.checkId } : {}), checkUpdated: Boolean(check), reason, binding: a.binding ?? '' } } };
+        });
+    }
     /** Same response shape as before. Cashfree DigiLocker (India) is reported only when Sumsub is not configured. */
     async verificationAvailability() {
         const sumsub = await this.verification?.availability();
