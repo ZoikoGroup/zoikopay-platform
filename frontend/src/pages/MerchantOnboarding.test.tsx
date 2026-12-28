@@ -219,7 +219,7 @@ it('keeps home address before phone and retains country-specific identity requir
 });
 
 it('blocks unsupported country submission even with no returned field issues',async()=>{
- app.profile.country='US';app.issues=[];await open('review');
+ app.profile.country='CA';app.issues=[];await open('review');
  expect(screen.getByRole('button',{name:'Agree and submit'})).toBeDisabled();
  expect(screen.getByText(/Your draft is saved. Submission is unavailable/)).toBeVisible();
 });

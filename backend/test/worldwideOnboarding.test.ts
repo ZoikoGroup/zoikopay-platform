@@ -36,7 +36,7 @@ describe('worldwide country configuration', () => {
         for (const { code } of countries) {
             const c = countryConfig(code);
             expect(c.collection, code).toBe(true);
-            expect(c.submission, code).toBe(code === 'IN');
+            expect(c.submission, code).toBe(code === 'IN' || code === 'US');
             expect(c.identityTypes, code).toContain('PASSPORT');
             expect(c.identityTypes, code).toContain('OTHER');
             expect(countryTax(code).label, code).toBeTruthy();
@@ -106,7 +106,9 @@ describe('worldwide onboarding journey (draft, upload, resume, review; no simula
         expect(resumed?.step).toBe('documents'); expect(resumed?.profile.country).toBe(code);
         if (code === 'IN') return; // India's submission journey is covered by onboardingPersisted.test.ts.
         expect(supportsVerification(saved.profile)).toBe(false);
-        await expect(service.command(actor(), tenant, created.id, 'submit', { version: uploaded.version }, randomUUID(), 'submit')).rejects.toThrow(/draft saving only/);
+        // US submission is open in TEST (lead approved): an incomplete US draft is refused for its gaps, not as draft-only.
+        const submit = service.command(actor(), tenant, created.id, 'submit', { version: uploaded.version }, randomUUID(), 'submit');
+        if (code === 'US') await expect(submit).rejects.not.toThrow(/draft saving only/); else await expect(submit).rejects.toThrow(/draft saving only/);
         expect((await repo.get(tenant, created.id))?.state).toBe('DRAFT');
         expect(resumed?.checks ?? []).toEqual([]);
     });

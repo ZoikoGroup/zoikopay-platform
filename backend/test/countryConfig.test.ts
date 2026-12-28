@@ -9,7 +9,8 @@ describe('global collection policy',()=>{
  for(const country of ['US','GB','CA'])for(const entity of entityTypes)it(`${country} ${entity}: evidence is collection-only and cannot enable submission`,()=>{
   const p=profileSchema.parse({...blankProfile(),country,entity,bank:{holder:'Fictional',account:'12345678',ifsc:'',name:'Test bank'}});
   expect(requirements(p).length).toBeGreaterThan(0);expect(supportsVerification(p)).toBe(false);
-  expect(issues(p,true).some(i=>i.path==='country')).toBe(true);
+  // US submission is open in TEST (lead approved); GB and CA stay draft only.
+  expect(issues(p,true).some(i=>i.path==='country')).toBe(country!=='US');
   expect(requirements(p).every(r=>r.basis.endsWith(':DRAFT_COLLECTION'))).toBe(true);
   expect(requirements(p).some(r=>r.key.startsWith('PAN:'))).toBe(false);
  });

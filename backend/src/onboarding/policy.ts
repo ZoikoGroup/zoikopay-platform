@@ -111,7 +111,7 @@ export function issues(p: Profile, submission = false): Issue[] {
         });
         const value = p.taxIdentifiers?.[p.country] ?? '';
         if (value && !countryTax(p.country).pattern.test(value)) out.push({path:'taxIdentifiers.' + p.country,message:'Enter a valid ' + countryTax(p.country).label + '. Format is not verification.'});
-        if (submission) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
+        if (submission && !(p.country !== 'IN' && countryConfig(p.country).submission)) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
         return out;
     }
     const need = (v: unknown, path: string, message: string) => { if (submission && (!v || typeof v === 'string' && !v.trim()))

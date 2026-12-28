@@ -37,7 +37,7 @@ function setup() { const repo = new MemoryRepository(); const service = new Onbo
 async function create(s: OnboardingService, p = actor(), value = profile()) { return s.command(p, tenant, undefined, 'create', { profile: value }, randomUUID(), 'test-correlation'); }
 describe('persisted onboarding policy and integrity (test repository; no external verification)', () => {
     it.each(entityTypes)('%s retains its specific mandatory evidence and conditional GST', entity => { const p = profile(entity); expect(issues(p, true)).toEqual([]); const r = requirements(p); expect(r.some(x => x.key === 'BUSINESS:business')).toBe(entity !== 'INDIVIDUAL'); expect(r.some(x => x.key === 'BUSINESS_SECOND:business')).toBe(entity === 'SOLE_PROPRIETOR'); expect(r.some(x => x.key === 'CONSTITUTION:business')).toBe(['PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'].includes(entity)); expect(r.some(x => x.key === 'GST:business')).toBe(false); expect(requirements({ ...p, gstApplies: true }).some(x => x.key === 'GST:business')).toBe(true); });
-    it('accepts incomplete drafts but not incomplete submissions or unsupported jurisdictions', () => { const p = profile(); p.legalName = ''; p.pan = ''; p.people = []; expect(issues(p)).toEqual([]); expect(issues(p, true).length).toBeGreaterThan(0); const us = profileSchema.parse({ ...p, country: 'US' }); expect(issues(us)).toEqual([]); expect(issues(us,true).some(i=>i.path==='country')).toBe(true); });
+    it('accepts incomplete drafts but not incomplete submissions or unsupported jurisdictions', () => { const p = profile(); p.legalName = ''; p.pan = ''; p.people = []; expect(issues(p)).toEqual([]); expect(issues(p, true).length).toBeGreaterThan(0); const us = profileSchema.parse({ ...p, country: 'US' }); expect(issues(us)).toEqual([]); expect(issues(us,true).some(i=>i.path==='country')).toBe(false); const ca = profileSchema.parse({ ...p, country: 'CA' }); expect(issues(ca,true).some(i=>i.path==='country')).toBe(true); });
     it.each([['phone', '123'], ['pan', 'invalid'], ['website', 'http://insecure.test'], ['descriptor', '!!'], ['shortDescriptor', 'TOO-LONG-DESCRIPTOR']])('rejects invalid %s', (field, value) => { const p = { ...profile(), [field]: value }; expect(issues(p).some(x => x.path === field)).toBe(true); });
     it('rejects inconsistent ownership and missing structure-specific people', () => { const p = profile('COMPANY'); p.people.push({ ...p.people[0]!, id: randomUUID(), ownership: 1 }); expect(issues(p, true).some(x => x.path === 'people')).toBe(true); p.people = [{ ...p.people[0]!, roles: ['REPRESENTATIVE'], ownership: 0 }]; expect(issues(p, true).some(x => x.message.includes('directors'))).toBe(true); });
     it('never silently activates unsupported paid features', () => { expect(profileSchema.safeParse({ ...profile(), extras: { fraud: 'PRO', tax: true, climate: true } }).success).toBe(false); });
@@ -212,7 +212,8 @@ describe('country tax drafts fail closed', () => {
   expect((await repo.get(tenant,a.id))?.profile.taxIdentifiers?.[country]).toBe(identifier);
   expect(saved.profile.pan).toBe(''); expect(requirements(value).every(r=>r.basis==='GLOBAL_COLLECTION_1:DRAFT_COLLECTION')).toBe(true);
   expect(approvalIssues({...((await repo.get(tenant,a.id)) as Application),state:'APPROVED'})).toBe(true);
-  for(const action of ['submit','verify','review']) await expect(service.command(actor(),tenant,a.id,action,{version:saved.version},randomUUID(),'test')).rejects.toThrow(/draft saving only/);
+  // US submission is open in TEST (lead approved); the other countries stay draft only.
+  for(const action of ['submit','verify','review']) { const run=service.command(actor(),tenant,a.id,action,{version:saved.version},randomUUID(),'test'); if(country==='US') await expect(run).rejects.not.toThrow(/draft saving only/); else await expect(run).rejects.toThrow(/draft saving only/); }
  });
  it.each([['US','invalid'],['GB','123'],['CA','123']])('rejects invalid %s formats', (country,identifier)=>{
   const p=profileSchema.parse({...profile(),country,taxIdentifiers:{[country]:identifier}});
@@ -248,7 +249,8 @@ it('validates country-specific representative identity and declaration without a
  const p=profile();p.people[0]!.identityMethod='SSN_LAST4';p.people[0]!.ssnLast4='1234';
  expect(issues(p,true).some(i=>i.path.endsWith('.identityMethod'))).toBe(true);
  p.country='US';p.people[0]!.residenceCountry='US';
- expect(issues(p,true).some(i=>i.path==='country')).toBe(true);
+ expect(issues(p,true).some(i=>i.path==='country')).toBe(false);
+ expect(issues({...p,country:'CA'},true).some(i=>i.path==='country')).toBe(true);
  expect(profileSchema.safeParse({...p,people:[{...p.people[0],ssnLast4:'123456789'}]}).success).toBe(false);
  p.country='IN';p.people[0]!.identityMethod='GOVERNMENT_ID';p.people[0]!.residenceCountry='IN';p.people[0]!.owns25Percent=false;
  expect(issues(p,true).some(i=>i.path.endsWith('.ownership'))).toBe(true);
@@ -269,7 +271,8 @@ it.each(['US','GB','CA'])('collects %s fictional draft evidence without permitti
  const result=await service.command(actor(),tenant,a.id,'upload',{version:a.version,slot:'BANK:business',type:'BANK_STATEMENT',filename:'fictional.pdf',mime:'application/pdf',content:Buffer.from('%PDF-1.4 fictional global bank').toString('base64'),testDataOnly:true},randomUUID(),'global-upload');
  expect(result.documents[0]?.scan).toBe('CLEAN');expect((await repo.get(tenant,a.id))?.documents).toHaveLength(1);
  expect(result.checks).toHaveLength(0);expect(approvalIssues((await repo.get(tenant,a.id))!)).toBe(true);
- await expect(service.command(actor(),tenant,a.id,'submit',{version:result.version},randomUUID(),'submit')).rejects.toThrow(/draft saving only/);
+ const submit=service.command(actor(),tenant,a.id,'submit',{version:result.version},randomUUID(),'submit');
+ if(country==='US') await expect(submit).rejects.not.toThrow(/draft saving only/); else await expect(submit).rejects.toThrow(/draft saving only/);
 });
 
 describe('country-specific information and documents', () => {

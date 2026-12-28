@@ -333,7 +333,7 @@ export class OnboardingService {
                     if (d.active) { a.checks = []; a.binding = undefined; a.consent = undefined; a.recommendation = undefined; }
                     d.active = false; d.content = ''; aadhaarImagesErased++;
                 }
-            if (!supportsVerification(a.profile) && action !== 'save' && action !== 'notification_read' && !(a.profile.country !== 'IN' && countryConfig(a.profile.country).collection && ['upload','rescan','reuse'].includes(action))) throw invalid('This country supports draft saving only. Approved local policy and authorized verification access are required.');
+            if (!(supportsVerification(a.profile) || (a.profile.country !== 'IN' && countryConfig(a.profile.country).submission)) && action !== 'save' && action !== 'notification_read' && !(a.profile.country !== 'IN' && countryConfig(a.profile.country).collection && ['upload','rescan','reuse'].includes(action))) throw invalid('This country supports draft saving only. Approved local policy and authorized verification access are required.');
             if (action === 'save') {
                 mutable(a);
                 const parsed = profileSchema.safeParse(b.profile);
