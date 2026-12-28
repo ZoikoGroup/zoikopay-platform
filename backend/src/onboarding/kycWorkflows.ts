@@ -417,6 +417,8 @@ export function documentEvidenceSummary(app: Application) {
     scan: d.scan,
     ocrStatus: d.ocr?.status ?? 'UNAVAILABLE',
     ocrMatched: currentOcrMatches(app.profile, d),
+    /** US driving licence barcode comparison; null when not a US licence. */
+    barcodeStatus: d.barcode?.status ?? null,
     fraudStatus: d.fraudSignals?.status ?? 'UNCERTAIN',
     fraudSignals: d.fraudSignals?.signals ?? [],
     digestPrefix: d.hash.slice(0, 12),
@@ -424,8 +426,9 @@ export function documentEvidenceSummary(app: Application) {
   }));
   return {
     totalActive: items.length,
-    cleanCount: items.filter(i => i.scan === 'CLEAN' && i.ocrMatched && i.fraudStatus === 'CLEAN').length,
-    flaggedCount: items.filter(i => i.scan !== 'CLEAN' || !i.ocrMatched || i.fraudStatus !== 'CLEAN').length,
+    cleanCount: items.filter(i => i.scan === 'CLEAN' && i.ocrMatched && i.fraudStatus === 'CLEAN' && i.barcodeStatus !== 'MISMATCH').length,
+    flaggedCount: items.filter(i => i.scan !== 'CLEAN' || !i.ocrMatched || i.fraudStatus !== 'CLEAN' || i.barcodeStatus === 'MISMATCH').length,
+    licenceBarcodes: { checked: items.filter(i => i.barcodeStatus === 'MATCH' || i.barcodeStatus === 'MISMATCH').length, matched: items.filter(i => i.barcodeStatus === 'MATCH').length },
     items,
   };
 }

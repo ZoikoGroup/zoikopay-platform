@@ -163,6 +163,7 @@ interface App {
             totalActive: number;
             cleanCount: number;
             flaggedCount: number;
+            licenceBarcodes?: { checked: number; matched: number };
         };
     };
     paymentEligibility?: { kyc: string; reason: string; simulated?: boolean; mode?: 'SANDBOX' | 'MOCK_SIMULATION'; disclaimer?: string; capabilities: { capability: string; decision: string; activation: string }[] };
@@ -593,7 +594,7 @@ export function MerchantOnboarding({ applicationId, resumeStep, onApplicationCha
             {v.consents && <p data-testid="consent-workflow-status">Granular consents: {v.consents.allRequiredActive ? 'All required active' : 'Action / consent required'} ({v.consents.purposes.filter(p => p.status === 'ACTIVE').length}/{v.consents.purposes.length} active)</p>}
             {v.beneficialOwnership && <p data-testid="ubo-workflow-status">Beneficial ownership: <strong>{v.beneficialOwnership.status}</strong> · Declared {v.beneficialOwnership.totalDeclaredOwnership}% · {v.beneficialOwnership.note}</p>}
             {v.sanctions && <p data-testid="sanctions-workflow-status">Sanctions screening: <strong>{v.sanctions.status}</strong> · Screened subjects: {v.sanctions.screenedSubjects} · Pending review hits: {v.sanctions.pendingReviewHits}</p>}
-            {v.documentEvidence && <p data-testid="document-evidence-status">Document evidence: {v.documentEvidence.cleanCount}/{v.documentEvidence.totalActive} clean &amp; OCR-matched · Flagged: {v.documentEvidence.flaggedCount}</p>}
+            {v.documentEvidence && <p data-testid="document-evidence-status">Document evidence: {v.documentEvidence.cleanCount}/{v.documentEvidence.totalActive} clean &amp; OCR-matched · Flagged: {v.documentEvidence.flaggedCount}{v.documentEvidence.licenceBarcodes?.checked ? <> · Licence barcode: {v.documentEvidence.licenceBarcodes.matched === v.documentEvidence.licenceBarcodes.checked ? 'matched' : 'does not match'}</> : null}</p>}
             {allowReviewerActions && record && <div className="row">
                 <button type="button" className="btn" disabled={busy} onClick={() => void triggerWorkflowAction('/sanctions/screen', { version: record.version }, 'Sanctions screening workflow executed.')}>Run sanctions screening</button>
                 <button type="button" className="btn" disabled={busy} onClick={() => void triggerWorkflowAction('/registry-check', { version: record.version }, 'Official registry check executed.')}>Run official registry check</button>

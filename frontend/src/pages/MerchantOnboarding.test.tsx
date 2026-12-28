@@ -732,6 +732,7 @@ it('displays verification engine status, granular consents, beneficial ownership
         totalActive: 3,
         cleanCount: 3,
         flaggedCount: 0,
+        licenceBarcodes: { checked: 1, matched: 1 },
       },
     },
   } as unknown as typeof app;
@@ -753,6 +754,7 @@ it('displays verification engine status, granular consents, beneficial ownership
   expect(within(workflowPanel).getByTestId('ubo-workflow-status')).toHaveTextContent('NOT_VERIFIED');
   expect(within(workflowPanel).getByTestId('sanctions-workflow-status')).toHaveTextContent('NOT_VERIFIED');
   expect(within(workflowPanel).getByTestId('document-evidence-status')).toHaveTextContent('3/3 clean');
+  expect(within(workflowPanel).getByTestId('document-evidence-status')).toHaveTextContent('Licence barcode: matched');
   expect(within(workflowPanel).getByRole('button', { name: 'Run sanctions screening' })).toBeVisible();
   expect(within(workflowPanel).getByRole('button', { name: 'Run official registry check' })).toBeVisible();
 });

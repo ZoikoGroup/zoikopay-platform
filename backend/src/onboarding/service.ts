@@ -1,4 +1,5 @@
 import { assessOcr, currentOcrMatches, type OcrAssessment, type OcrEngine } from './ocr.js';
+import { assessLicenceBarcode, localBarcodeEngine, type BarcodeAssessment, type BarcodeEngine } from './licenceBarcode.js';
 import { inspectDocumentForensics, type DocumentFraudAssessment } from './documentFraud.js';
 import { localOcrEngine } from './ocrEngine.js';
 import { attemptMetrics, applicationLifecycle, type ApplicationLifecycle } from './verificationStatus.js';
@@ -57,6 +58,8 @@ export interface Evidence {
     content: string;
     scan: 'CLEAN' | 'INFECTED' | 'UNAVAILABLE';
     ocr?: OcrAssessment;
+    /** US driving licence barcode comparison (outcomes only, never values). */
+    barcode?: BarcodeAssessment;
     fraudSignals?: DocumentFraudAssessment;
     active: boolean;
     source?: string;
@@ -188,7 +191,7 @@ export function approvalIssues(a: Application, governance: Governance = DEFAULT_
     const missingChecks = required.some(r => r.checks.some(kind => !a.checks.some(c => c.slot === r.key && c.kind === kind && authoritative(a, c, governance))));
     const restricted = restrictionIssues(a, governance);
     const consentExpiry = Date.parse(a.consent?.expiresAt ?? '');
-    const unsafeEvidence = a.documents.some(d => d.active && (NON_UPLOADABLE_TYPES.includes(d.type) || !currentOcrMatches(a.profile, d) || (d.fraudSignals !== undefined && d.fraudSignals.status !== 'CLEAN')));
+    const unsafeEvidence = a.documents.some(d => d.active && (NON_UPLOADABLE_TYPES.includes(d.type) || !currentOcrMatches(a.profile, d) || d.barcode?.status === 'MISMATCH' || (d.fraudSignals !== undefined && d.fraudSignals.status !== 'CLEAN')));
     const sanctionsIssues = (a.sanctionsScreenings ?? []).some(r => r.binding === a.binding && (r.outcome === 'CONFIRMED_HIT' || r.reviewDecision === 'CONFIRM_HIT' || (r.outcome === 'POTENTIAL_MATCH' && !(r.reviewDecision === 'DISMISS_FALSE_POSITIVE' && r.confirmedBy))));
     const consentBlocked = !hasActiveConsentFor(a, 'IDENTITY_VERIFICATION') || !hasActiveConsentFor(a, 'SANCTIONS_SCREENING');
     return issues(a.profile, true).length > 0 || missingEvidence || unsafeEvidence || missingChecks || restricted.blocked || restricted.eddMissing || sanctionsIssues || consentBlocked || !a.checks.length || a.checks.some(c => !authoritative(a, c, governance)) || !a.consent?.external || !Number.isFinite(consentExpiry) || consentExpiry <= Date.now() || a.binding !== hash([a.profile, a.documents.filter(d => d.active).map(d => [d.id, d.hash]), a.consent]) || !a.recommendation || a.recommendation.actor === a.owner || a.recommendation.binding !== a.binding;
@@ -209,6 +212,8 @@ export class OnboardingService {
         confirmed: boolean;
         accountUrl: string;
     }>, private scanner = scan, private verification?: VerificationRuntime, private cashfree?: CashfreeRuntime, private governance: Governance = DEFAULT_GOVERNANCE, private ocr: OcrEngine = localOcrEngine(), private mockMode = false, private trustedIssuers: ReadonlyMap<string, TrustedSigningIssuer> = new Map(), private engine: ConfigurableVerificationEngine = new ConfigurableVerificationEngine({ governance })) { }
+    /** Local US driving licence barcode reader; undefined when the local OCR Python is not configured. */
+    barcodeEngine: BarcodeEngine | undefined = localBarcodeEngine();
     async list(p: Principal, t: string) { checkScope(p, t); return (await this.repo.list(t)).filter(a => p.scope.legalEntityIds.includes(a.legalEntity) && (reviewer(p) || a.owner === p.sub)).map(a => ({ id: a.id, legalName: a.profile.legalName, draftName:a.draftName, state: a.state, version: a.version, updated: a.updated })); }
     async openRegistration(p: Principal, t: string) {
         checkScope(p,t);
@@ -406,6 +411,7 @@ export class OnboardingService {
                 this.invalidate(a, r.key);
                 const doc: Evidence = { id: randomUUID(), slot: r.key, type: b.type, filename: b.filename, mime: b.mime, hash: h, content: b.content, scan: scanning, active: true, expiry, issued, version: a.version };
                 doc.ocr = await assessOcr(this.ocr,a.profile,doc);
+                doc.barcode = await assessLicenceBarcode(this.barcodeEngine, a.profile, doc);
                 if (doc.ocr.status === 'PRIVACY_BLOCK') throw invalid('This document contains prohibited identity information. Mask it or choose another permitted document.');
                 doc.fraudSignals = inspectDocumentForensics(b.mime, bytes, { duplicateAcrossApplications });
                 a.documents.push(doc);
@@ -419,6 +425,7 @@ export class OnboardingService {
                 const rescanBytes = decode(d.mime, d.content);
                 d.scan = await this.scanner(d.mime, rescanBytes);
                 d.ocr = await assessOcr(this.ocr,a.profile,d);
+                d.barcode = await assessLicenceBarcode(this.barcodeEngine, a.profile, d);
                 if (d.ocr.status === 'PRIVACY_BLOCK') { d.active = false; d.content = ''; }
                 else { d.fraudSignals = inspectDocumentForensics(d.mime, rescanBytes, { duplicateAcrossApplications: d.fraudSignals?.signals.includes('duplicate_document_across_applications') }); }
                 a.checks = [];
