@@ -1,15 +1,29 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { z } from 'zod';
 
+/**
+ * Local Windows development only (never production): Windows has no POSIX permission bits or owner ids,
+ * its absolute paths start with a drive letter, and O_NOFOLLOW does not exist there. Mac, Linux and
+ * production keep the strict rules unchanged.
+ */
+export const windowsDevelopment = (platform: string = process.platform, env: string | undefined = process.env.NODE_ENV) => platform === 'win32' && env !== 'production';
+/** An absolute path: POSIX everywhere, a drive-letter path only in local Windows development. */
+export const absolutePrivatePath = (path: string, windows = windowsDevelopment()) => path.startsWith('/') || (windows && /^[A-Za-z]:[\\/]/.test(path));
+/** Owner-only permission bits; Windows development has none to check. */
+const privateMode = (mode: number) => windowsDevelopment() || (mode & 0o077) === 0;
+/** Windows ignores O_NOFOLLOW, so a link is refused before opening. */
+async function refuseWindowsLink(path: string) { if (windowsDevelopment() && (await lstat(path)).isSymbolicLink()) throw new Error('Private file must not be a link'); }
+
 /** Read only private service-owned credentials. Values must never enter API responses or logs. */
 export async function privateCredential(path: string): Promise<string> {
-    if (!path.startsWith('/')) throw new Error('Absolute provider credential path required');
+    if (!absolutePrivatePath(path)) throw new Error('Absolute provider credential path required');
+    await refuseWindowsLink(path);
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
         const stat = await file.stat();
-        if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()) || stat.size > 8192)
+        if (!stat.isFile() || !privateMode(stat.mode) || (process.getuid && stat.uid !== process.getuid()) || stat.size > 8192)
             throw new Error('Provider credential must be a private service-owned regular file');
         const buffer = Buffer.alloc(8193);
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
@@ -22,11 +36,12 @@ export async function privateCredential(path: string): Promise<string> {
 
 /** Read a private, service-owned JSON configuration file (multi-line allowed). Same ownership and mode rules as credentials. */
 export async function privateConfigFile(path: string, limit = 65536): Promise<unknown> {
-    if (!path.startsWith('/')) throw new Error('Absolute configuration path required');
+    if (!absolutePrivatePath(path)) throw new Error('Absolute configuration path required');
+    await refuseWindowsLink(path);
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
         const stat = await file.stat();
-        if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()) || stat.size > limit)
+        if (!stat.isFile() || !privateMode(stat.mode) || (process.getuid && stat.uid !== process.getuid()) || stat.size > limit)
             throw new Error('Configuration must be a private service-owned regular file');
         const buffer = Buffer.alloc(limit + 1);
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);

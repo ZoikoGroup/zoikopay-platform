@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { authenticateSumsubCallback, sumsubHeaders, sumsubSandboxRequest } from '../src/onboarding/providerSecurity.js';
+import { absolutePrivatePath, authenticateSumsubCallback, sumsubHeaders, sumsubSandboxRequest, windowsDevelopment } from '../src/onboarding/providerSecurity.js';
 const secret = 'fictional-sandbox-secret-only';
 const raw = Buffer.from(JSON.stringify({ applicantId: 'fictional', externalUserId: 'job-1', type: 'applicantReviewed', sandboxMode: true, reviewResult: { reviewAnswer: 'GREEN' } }));
 const headers = (body = raw) => ({ 'x-payload-digest-alg': 'HMAC_SHA256_HEX', 'x-payload-digest': createHmac('sha256', secret).update(body).digest('hex') });
@@ -43,7 +43,29 @@ it('reads private credentials and rejects symlinks and permissive files', async 
     try {
         const file = join(dir, 'secret'); await writeFile(file, secret, { mode: 0o600 });
         await expect(privateCredential(file)).resolves.toBe(secret);
-        await symlink(file, join(dir, 'link')); await expect(privateCredential(join(dir, 'link'))).rejects.toThrow();
-        await chmod(file, 0o644); await expect(privateCredential(file)).rejects.toThrow('private');
+        // Windows may refuse to create links without developer mode; any link that exists is refused.
+        const linked = await symlink(file, join(dir, 'link')).then(() => true, (e: NodeJS.ErrnoException) => { if (process.platform === 'win32' && e.code === 'EPERM') return false; throw e; });
+        if (linked) await expect(privateCredential(join(dir, 'link'))).rejects.toThrow();
+        // Windows has no POSIX permission bits, so local Windows development cannot check them.
+        if (!windowsDevelopment()) { await chmod(file, 0o644); await expect(privateCredential(file)).rejects.toThrow('private'); }
     } finally { await rm(dir, { recursive: true }); }
+});
+
+describe('private file paths on local Windows development', () => {
+    it('relaxes only on Windows outside production', () => {
+        expect(windowsDevelopment('win32', 'development')).toBe(true);
+        expect(windowsDevelopment('win32', undefined)).toBe(true);
+        expect(windowsDevelopment('win32', 'production')).toBe(false);
+        expect(windowsDevelopment('linux', 'development')).toBe(false);
+        expect(windowsDevelopment('darwin', 'test')).toBe(false);
+    });
+    it('accepts drive-letter paths only there, and POSIX paths everywhere', () => {
+        expect(absolutePrivatePath('/run/secrets/config.json', false)).toBe(true);
+        expect(absolutePrivatePath('C:\\Users\\dev\\config.json', true)).toBe(true);
+        expect(absolutePrivatePath('C:/Users/dev/config.json', true)).toBe(true);
+        expect(absolutePrivatePath('C:\\Users\\dev\\config.json', false)).toBe(false);
+        expect(absolutePrivatePath('config.json', true)).toBe(false);
+        expect(absolutePrivatePath('..\\config.json', true)).toBe(false);
+        expect(absolutePrivatePath('\\\\server\\share\\config.json', true)).toBe(false);
+    });
 });

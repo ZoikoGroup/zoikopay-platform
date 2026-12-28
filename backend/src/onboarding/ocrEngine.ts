@@ -1,4 +1,5 @@
 /** Local subprocess only. Cloud credentials and document egress are deliberately unsupported. */
+// PYTHONUTF8: model files are UTF-8, and Windows Python otherwise reads them in its legacy code page. SYSTEMROOT: Windows Python needs it to start.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, writeFile, readFile, rm, lstat } from 'node:fs/promises';
@@ -26,7 +27,7 @@ export function localOcrEngine(configFile = process.env.ONBOARDING_OCR_CONFIG_FI
    dir = await mkdtemp(join(tmpdir(),'zoiko-ocr-')); const input = join(dir, mime === 'application/pdf' ? 'input.pdf' : mime === 'image/png' ? 'input.png' : 'input.jpg');
    await writeFile(input,bytes,{mode:0o600});
    await writeFile(join(dir,'request.json'),JSON.stringify({input,output:join(dir,'result.json'),language,...model}),{mode:0o600});
-   await exec(c.python,[fileURLToPath(new URL('../../scripts/ocr/paddle_worker.py',import.meta.url)),join(dir,'request.json')],{timeout:45000,killSignal:'SIGKILL',maxBuffer:65536,env:{PATH:process.env.PATH,HOME:dir,TMPDIR:dir,PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1'},windowsHide:true});
+   await exec(c.python,[fileURLToPath(new URL('../../scripts/ocr/paddle_worker.py',import.meta.url)),join(dir,'request.json')],{timeout:45000,killSignal:'SIGKILL',maxBuffer:65536,env:{PATH:process.env.PATH,HOME:dir,TMPDIR:dir,PYTHONUTF8:'1',...(process.platform==='win32'&&process.env.SYSTEMROOT?{SYSTEMROOT:process.env.SYSTEMROOT}:{}),PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1'},windowsHide:true});
    const stat = await lstat(join(dir,'result.json')); if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 2097152) return undefined;
    const result = ocrOutput.parse(JSON.parse(await readFile(join(dir,'result.json'),'utf8')));
    return result.language === language ? result : undefined;
