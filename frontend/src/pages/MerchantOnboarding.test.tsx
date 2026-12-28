@@ -53,6 +53,18 @@ it('searches the existing category catalogue without inventing eligibility', asy
     expect(screen.getByRole('button', { name: 'Software' })).toBeVisible(); expect(screen.queryByRole('button', { name: 'Clothing and accessories' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Regulated activities' })).toBeNull();
 });
+it('lets the owner confirm simulated TEST micro-deposits on the status page', async () => {
+    app.state = 'VERIFICATION_PENDING';
+    Object.assign(app, { microDeposits: { id: 'd1', amounts: [32, 45], accountLast4: '6789', attempts: 0, simulated: true } });
+    vi.mocked(request).mockResolvedValue({ data: structuredClone(app), meta: {} } as never);
+    mount(); fireEvent.click(await screen.findByRole('button', { name: 'Untitled draft · VERIFICATION PENDING' }));
+    expect(await screen.findByRole('heading', { name: 'Confirm your bank account' })).toBeVisible();
+    expect(screen.getByTestId('simulated-statement')).toHaveTextContent('ZOIKOPAY VERIFY $0.32');
+    fireEvent.change(screen.getByLabelText(/First deposit/), { target: { value: '0.45' } });
+    fireEvent.change(screen.getByLabelText(/Second deposit/), { target: { value: '0.32' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm deposits' }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('POST', expect.stringContaining('/deposits_confirm'), { version: 1, amounts: [45, 32] }, undefined, expect.anything()));
+});
 it('keeps unavailable hosted verification disabled for submitted applications', async () => {
     app.state = 'VERIFICATION_PENDING'; const original = vi.mocked(http.get).getMockImplementation();
     vi.mocked(http.get).mockImplementation(async path => path.includes('/providers?') ? { data: { configured: false, biometricCapture: false, reason: 'Authorised provider access unavailable.' }, meta: {} } as never : original!(path));

@@ -1,4 +1,5 @@
 import { assessOcr, currentOcrMatches, type OcrAssessment, type OcrEngine } from './ocr.js';
+import { confirmDeposits, type MicroDeposits } from './bank/microDeposits.js';
 import { assessLicenceBarcode, localBarcodeEngine, type BarcodeAssessment, type BarcodeEngine } from './licenceBarcode.js';
 import { inspectDocumentForensics, type DocumentFraudAssessment } from './documentFraud.js';
 import { localOcrEngine } from './ocrEngine.js';
@@ -69,6 +70,8 @@ export interface Evidence {
 }
 export interface Application {
     draftName?: string;
+    /** Simulated TEST micro-deposits for the US business bank account (bank/microDeposits.ts). */
+    microDeposits?: MicroDeposits;
     id: string;
     tenant: string;
     legalEntity: string;
@@ -494,6 +497,13 @@ export class OnboardingService {
                     retries: 0,
                 };
                 detail = { policy: POLICY, terms: TERMS, binding: a.binding, securityMethods: security.methods };
+            }
+            else if (action === 'deposits_confirm') {
+                // The owner types the two simulated deposit amounts (cents). A wrong pair is recorded, not thrown, so attempts count.
+                if (p.sub !== a.owner || !['VERIFICATION_PENDING', 'UNDER_REVIEW'].includes(a.state)) throw errors.forbidden();
+                const result = confirmDeposits(a, b.amounts, Date.now());
+                if (result === 'INVALID') throw invalid('Enter the two deposit amounts in cents (1 to 99) for the current deposits.');
+                detail = { depositsId: a.microDeposits?.id, result, attempts: a.microDeposits?.attempts };
             }
             else if (action === 'notification_read') {
                 const notification = a.notifications?.find(n => n.id === b.notification);
