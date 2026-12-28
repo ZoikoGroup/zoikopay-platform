@@ -52,4 +52,5 @@ export const providerDependencies = Object.values(PROVIDERS).map(p => ({
  */
 export const selfHostedScreeners = [
     { id: 'ZOIKO_SANCTIONS', checks: ['SANCTIONS'], status: 'TEST_OPT_IN', reason: 'Self-hosted TEST screening against the official US OFAC, UK and UN sanctions lists. A possible match is reviewed by a person; nothing is rejected automatically.' },
+    { id: 'ZOIKO_ADDRESS', checks: ['ADDRESS'], status: 'TEST_OPT_IN', reason: 'Self-hosted TEST address check for US applications against the free US Census Bureau geocoder. No match is reviewed by a person; nothing is rejected automatically.' },
 ];

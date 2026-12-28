@@ -15,7 +15,7 @@ if (!config.production) {
 
 // An invalid governance file stops startup: compliance settings are never silently replaced by guesses.
 const governance = config.production ? undefined : await loadGovernance(process.env.ONBOARDING_GOVERNANCE_FILE);
-const { app, health, verification, sanctions, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration } = createApp({ config, log, idp: new KeycloakProvider(config), governance });
+const { app, health, verification, sanctions, addressCheck, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration } = createApp({ config, log, idp: new KeycloakProvider(config), governance });
 if (!config.production) {
   const defaultTenants = [
     'ten_019a0000000170008000000000000001',
@@ -33,6 +33,7 @@ trulioo?.startRecovery();
 veriff?.startRecovery();
 if (process.env.ONBOARDING_WEBHOOK_AUTO_RECOVERY !== 'false') webhookProcessor?.startRecovery();
 void sanctions?.start().catch((err: unknown) => log.error({ err }, "sanctions screening did not start"));
+addressCheck?.start();
 
 const server = app.listen(config.port, () => {
   log.info({ port: config.port, publicOrigin: config.publicOrigin, dataSource: config.dataSource }, "console backend listening");
@@ -43,6 +44,7 @@ function shutdown(signal: string) {
   health.stop();
   verification?.stopRecovery();
   void sanctions?.stop();
+  addressCheck?.stop();
   cashfree?.stopRecovery();
   trulioo?.stopRecovery();
   veriff?.stopRecovery();

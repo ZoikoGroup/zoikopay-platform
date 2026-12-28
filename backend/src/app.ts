@@ -16,6 +16,7 @@ import { PgRepository, loadOnboardingKey } from './onboarding/repository.js';
 import { OnboardingService } from './onboarding/service.js';
 import { SanctionsRuntime } from './onboarding/sanctions/runtime.js';
 import { ScreeningAlerts } from './onboarding/sanctions/alerts.js';
+import { AddressCheckRuntime } from './onboarding/address/census.js';
 import { MemoryWebhookStore, PgWebhookStore, VerificationEventProcessor } from './onboarding/webhookProcessor.js';
 import { kycWebhookRoutes } from './onboarding/webhookRoutes.js';
 import { PreferenceStore } from "./services/preferences.js";
@@ -84,7 +85,7 @@ export interface AppDeps {
   financeLedger?: FinanceLedgerService;
 }
 
-export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; sanctions?: SanctionsRuntime; cashfree?: CashfreeRuntime; trulioo?: TruliooRuntime; veriff?: VeriffRuntime; webhookProcessor?: VerificationEventProcessor; mockSimulation?: MockSimulationController; paymentIntegration: PaymentIntegrationService; financeLedger: FinanceLedgerService } {
+export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; sanctions?: SanctionsRuntime; addressCheck?: AddressCheckRuntime; cashfree?: CashfreeRuntime; trulioo?: TruliooRuntime; veriff?: VeriffRuntime; webhookProcessor?: VerificationEventProcessor; mockSimulation?: MockSimulationController; paymentIntegration: PaymentIntegrationService; financeLedger: FinanceLedgerService } {
   const { config, log } = deps;
   const accounts = deps.accounts ?? new KeycloakAccountAdmin(config);
   const now = deps.now ?? Date.now;
@@ -140,6 +141,10 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   // Self-hosted SANCTIONS screening against the official lists (Q44): TEST only, opt-in.
   const sanctions = !config.production && repository && process.env.ONBOARDING_DATABASE_URL && process.env.ONBOARDING_SANCTIONS_SCREENING === 'enabled'
     ? new SanctionsRuntime({ databaseUrl: process.env.ONBOARDING_DATABASE_URL, repo: repository, tenants: () => services.data.merchants('TEST').map(m => m.tenantId), sumsubConfigFile: process.env.ONBOARDING_SUMSUB_CONFIG_FILE, log, governance })
+    : undefined;
+  // Free TEST address check for US applications against the US Census geocoder: TEST only, opt-in.
+  const addressCheck = !config.production && repository && process.env.ONBOARDING_ADDRESS_CHECK === 'enabled'
+    ? new AddressCheckRuntime(repository, () => services.data.merchants('TEST').map(m => m.tenantId), log, governance)
     : undefined;
   const onboarding = deps.onboarding ?? (repository
     ? new OnboardingService(repository, async sub => {
@@ -279,5 +284,5 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 
-  return { app, services, health, verification, sanctions, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration, financeLedger, ...(mockSuite || deps.mockSimulation ? { mockSimulation: mockSuite?.controller ?? deps.mockSimulation } : {}) };
+  return { app, services, health, verification, sanctions, addressCheck, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration, financeLedger, ...(mockSuite || deps.mockSimulation ? { mockSimulation: mockSuite?.controller ?? deps.mockSimulation } : {}) };
 }
