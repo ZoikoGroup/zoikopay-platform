@@ -112,7 +112,7 @@ it('keeps owner validation expansion and its errors reachable with the keyboard'
     expect(pan).toHaveAttribute('aria-invalid', 'true');
     const errorId = pan.getAttribute('aria-describedby');
     expect(errorId).toBeTruthy();
-    expect(document.getElementById(errorId ?? '')).toBeVisible();
+    expect(document.getElementById((errorId ?? '').split(' ').find(id => id.endsWith('-error')) ?? '')).toBeVisible();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     pan.focus(); await user.keyboard('ABCPV1234D');
     expect(pan).toHaveValue('ABCPV1234D');
@@ -167,9 +167,30 @@ it.each([['US','Employer Identification Number (EIN)','12-3456789'],['GB','Uniqu
  expect(screen.getByText(/Draft only/)).toBeVisible();
 });
 
+/** Types into the Business location box and clicks the named country in its list. */
+function pickCountry(name: string|RegExp, typed = typeof name === 'string' ? name : '') {
+ const location = screen.getByRole('combobox', { name: 'Business location' });
+ fireEvent.focus(location); fireEvent.change(location, { target: { value: typed } });
+ fireEvent.click(within(screen.getByRole('listbox', { name: 'Business location' })).getByRole('option', { name: typeof name === 'string' ? new RegExp(`\\s${name}$`) : name }));
+ return location;
+}
+
+it('lets the business country be typed into the Business location box or picked from its list',async()=>{
+ await open(); const location=screen.getByRole('combobox',{name:'Business location'});
+ expect(location).toHaveValue('🇮🇳 India');
+ fireEvent.focus(location); fireEvent.change(location,{target:{value:'usa'}});
+ expect(within(screen.getByRole('listbox',{name:'Business location'})).getAllByRole('option')[0]).toHaveTextContent('United States');
+ fireEvent.keyDown(location,{key:'Enter'});
+ expect(location).toHaveValue('🇺🇸 United States'); expect(screen.queryByRole('listbox')).toBeNull();
+ pickCountry(/United Kingdom/, 'uk');
+ expect(location).toHaveValue('🇬🇧 United Kingdom');
+ fireEvent.focus(location); fireEvent.change(location,{target:{value:'zzzz'}}); expect(screen.getByText(/No country matches/)).toBeVisible();
+ fireEvent.keyDown(location,{key:'Escape'}); expect(location).toHaveValue('🇬🇧 United Kingdom');
+});
+
 it('offers all countries and continues to a country-specific tax draft',async()=>{
- await open(); const location=screen.getByLabelText('Business location'); expect(within(location).getAllByRole('option')).toHaveLength(249);
- fireEvent.change(location,{target:{value:'US'}});fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+ await open(); fireEvent.focus(screen.getByRole('combobox',{name:'Business location'})); expect(within(screen.getByRole('listbox',{name:'Business location'})).getAllByRole('option')).toHaveLength(249);
+ pickCountry('United States');fireEvent.click(screen.getByRole('button',{name:'Continue'}));
  expect(await screen.findByRole('heading',{name:'Business tax records'})).toBeVisible();
  expect(screen.getByLabelText('Employer Identification Number (EIN) (Optional)')).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'Continue'}));
@@ -365,11 +386,11 @@ describe('country-specific fields', () => {
  it('clears India-only details when the business country changes and keeps them if the change is cancelled', async () => {
   app.profile = { ...blankProfile(), pan: 'ABCPV1234D', gstApplies: true, gstin: '36ABCPV1234D1Z5', bank: { holder: 'Fictional', account: '123456789012', ifsc: 'ABCD0123456' } };
   await open();
-  const location = screen.getByLabelText('Business location');
   vi.mocked(window.confirm).mockReturnValueOnce(false);
-  fireEvent.change(location, { target: { value: 'GB' } });
-  expect(location).toHaveValue('IN');
-  fireEvent.change(location, { target: { value: 'GB' } });
+  const location = pickCountry('United Kingdom');
+  expect(location).toHaveValue('🇮🇳 India');
+  pickCountry('United Kingdom');
+  expect(location).toHaveValue('🇬🇧 United Kingdom');
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await waitFor(() => expect(app.profile.country).toBe('GB'));
   expect([app.profile.pan, app.profile.gstin, app.profile.gstApplies, app.profile.bank.ifsc, app.profile.bank.account]).toEqual(['', '', false, '', '']);

@@ -12,7 +12,9 @@ export {
 } from '../../../backend/src/onboarding/policy';
 export { recommendedFraudTier } from '../../../backend/src/onboarding/fraudRecommendation';
 export { countries } from '../../../backend/src/onboarding/countries';
-export { countryConfig } from '../../../backend/src/onboarding/countryConfig';
+export { countryConfig, ibanCountry } from '../../../backend/src/onboarding/countryConfig';
+export { IBAN, VERIFIED } from '../../../backend/src/onboarding/countryRegistry';
+export { BUSINESS_PAN_STATUS, PAN_FORMAT, gstinCheckCharacter } from '../../../backend/src/onboarding/indiaIdentifiers';
 export { countryTax, countryRegistration } from '../../../backend/src/onboarding/countryTax';
 export { callingCodes, subdivisions, usesSsn } from '../../../backend/src/onboarding/representative';
 export {
