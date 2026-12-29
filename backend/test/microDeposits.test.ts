@@ -1,4 +1,4 @@
-// ZOIKO_MICRODEPOSIT: simulated TEST micro-deposits for US business bank accounts, through the verification worker.
+// ZOIKO_MICRODEPOSIT: simulated TEST micro-deposits for US and UK business bank accounts, through the verification worker.
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DEPOSIT_ATTEMPTS, MicroDepositRuntime, confirmDeposits, depositGate, depositInputs, depositsDue, newDeposits } from '../src/onboarding/bank/microDeposits.js';
@@ -53,7 +53,8 @@ describe('micro-deposit amounts and attempts', () => {
         expect(depositInputs(app, app.checks.find(c => c.kind === 'SANCTIONS')!)).toBeUndefined();
         const gate = depositGate();
         expect(gate(app, bank, 'ZOIKO_MICRODEPOSIT')).toEqual({ allowed: true });
-        expect(gate({ ...app, profile: { ...app.profile, country: 'GB' } }, bank, 'ZOIKO_MICRODEPOSIT').allowed).toBe(false);
+        expect(gate({ ...app, profile: { ...app.profile, country: 'GB' } }, bank, 'ZOIKO_MICRODEPOSIT').allowed).toBe(true);
+        expect(gate({ ...app, profile: { ...app.profile, country: 'CA' } }, bank, 'ZOIKO_MICRODEPOSIT').allowed).toBe(false);
     });
 });
 
@@ -89,7 +90,14 @@ describe('ZOIKO_MICRODEPOSIT through the verification worker', () => {
             expect(memory.app(app.id)!.microDeposits).toBeUndefined();
         }
         const { app, memory, runtime } = setup();
-        await memory.repo.command(app.tenant, 'test', randomUUID(), 'gb', app.id, 'gb', async current => ({ app: { ...current!, profile: { ...current!.profile, country: 'GB' } }, event: { name: 'test', detail: {} } }));
+        await memory.repo.command(app.tenant, 'test', randomUUID(), 'ca', app.id, 'ca', async current => ({ app: { ...current!, profile: { ...current!.profile, country: 'CA' } }, event: { name: 'test', detail: {} } }));
         expect(await runtime.sweep()).toEqual({ sent: 0, verified: 0, failed: 0 });
+    });
+
+    it('sends simulated deposits to a UK business account too', async () => {
+        const { app, memory, runtime } = setup();
+        await memory.repo.command(app.tenant, 'test', randomUUID(), 'gb', app.id, 'gb', async current => ({ app: { ...current!, profile: { ...current!.profile, country: 'GB', bank: { ...current!.profile.bank, account: '12345678', sortCode: '123456' } } }, event: { name: 'test', detail: {} } }));
+        expect(await runtime.sweep()).toEqual({ sent: 1, verified: 0, failed: 0 });
+        expect(memory.app(app.id)!.microDeposits).toMatchObject({ amounts: [32, 45], accountLast4: '5678', simulated: true });
     });
 });

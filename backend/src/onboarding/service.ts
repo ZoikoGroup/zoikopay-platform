@@ -70,7 +70,7 @@ export interface Evidence {
 }
 export interface Application {
     draftName?: string;
-    /** Simulated TEST micro-deposits for the US business bank account (bank/microDeposits.ts). */
+    /** Simulated TEST micro-deposits for the US or UK business bank account (bank/microDeposits.ts). */
     microDeposits?: MicroDeposits;
     id: string;
     tenant: string;

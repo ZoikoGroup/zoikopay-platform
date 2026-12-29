@@ -9,7 +9,14 @@ describe('micro-deposit panel', () => {
         expect(depositCents('0.32')).toBe(32);
         expect(depositCents('.05')).toBe(5);
         expect(depositCents('$0.45')).toBe(45);
+        expect(depositCents('£0.45')).toBe(45);
         for (const bad of ['32', '0.3', '1.00', '0.00', 'abc', '']) expect(depositCents(bad)).toBeUndefined();
+    });
+
+    it('shows UK deposits in pounds', () => {
+        render(<MicroDepositPanel deposits={deposits()} country="GB" busy={false} onConfirm={vi.fn()} />);
+        expect(screen.getByTestId('simulated-statement')).toHaveTextContent('£0.32');
+        expect(screen.getByTestId('simulated-statement')).not.toHaveTextContent('$');
     });
 
     it('shows the simulated statement and sends the typed amounts', () => {

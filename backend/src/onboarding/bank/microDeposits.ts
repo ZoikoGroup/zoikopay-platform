@@ -1,5 +1,5 @@
 /**
- * ZOIKO_MICRODEPOSIT: simulated micro-deposit bank account ownership check for US applications (TEST only).
+ * ZOIKO_MICRODEPOSIT: simulated micro-deposit bank account ownership check for US and UK applications (TEST only).
  * Off unless ONBOARDING_MICRODEPOSITS=enabled, never built in production (app.ts).
  *
  * After submission two small amounts (1-99 cents) are "sent" to the business bank account. No money moves:
@@ -18,6 +18,8 @@ import { stableUuid, tenantApplications, type Logger } from '../sanctions/dispat
 export const DEPOSIT_PROVIDER_ID = 'ZOIKO_MICRODEPOSIT';
 export const DEPOSIT_ACTOR = 'zoiko-microdeposits';
 export const DEPOSIT_ATTEMPTS = 3;
+/** Countries with simulated deposits: US (cents) and GB (pence). */
+export const DEPOSIT_COUNTRIES = ['US', 'GB'];
 export const DEPOSIT_SWEEP_INTERVAL_MS = 60_000;
 const IN_REVIEW = ['VERIFICATION_PENDING', 'UNDER_REVIEW'];
 const SLOT = 'BANK:business';
@@ -41,7 +43,7 @@ const bankCheck = (app: Application) => app.checks.find(c => c.kind === 'BANK' &
 /** Deposits for the current submission are due when the BANK check is still open and none were sent for this binding. */
 export function depositsDue(app: Application) {
     const check = bankCheck(app);
-    return app.profile.country === 'US' && Boolean(app.binding) && Boolean(check) && check?.state !== 'PASSED' && check?.state !== 'FAILED' && app.microDeposits?.binding !== app.binding;
+    return DEPOSIT_COUNTRIES.includes(app.profile.country) && Boolean(app.binding) && Boolean(check) && check?.state !== 'PASSED' && check?.state !== 'FAILED' && app.microDeposits?.binding !== app.binding;
 }
 
 /** Two distinct simulated amounts between 1 and 99 cents. */
@@ -73,7 +75,7 @@ export function depositInputs(app: Application, check: Check): Readonly<Record<s
 export function depositGate(governance: Governance = DEFAULT_GOVERNANCE) {
     return (app: Application, check: Check, provider: string): GateResult => {
         if (provider !== DEPOSIT_PROVIDER_ID || check.kind !== 'BANK' || check.slot !== SLOT) return { allowed: false, reason: 'provider_not_eligible_for_check' };
-        if (app.profile.country !== 'US') return { allowed: false, reason: 'country_not_covered' };
+        if (!DEPOSIT_COUNTRIES.includes(app.profile.country)) return { allowed: false, reason: 'country_not_covered' };
         if (governance.restrictions[app.profile.country]?.level === 'BLOCK_VERIFICATION') return { allowed: false, reason: 'jurisdiction_blocked' };
         return { allowed: true };
     };
@@ -96,7 +98,7 @@ export class MicroDepositAdapter implements VerificationAdapter {
 
 export interface DepositSweepResult { sent: number; verified: number; failed: number }
 
-/** Every minute: sends simulated deposits for newly submitted US applications and passes confirmed ones through the worker. */
+/** Every minute: sends simulated deposits for newly submitted US and UK applications and passes confirmed ones through the worker. */
 export class MicroDepositRuntime {
     private worker: VerificationWorker;
     private timer?: ReturnType<typeof setInterval>;
@@ -138,7 +140,7 @@ export class MicroDepositRuntime {
         for (const tenant of new Set(await this.tenants())) {
             try {
                 for await (const app of tenantApplications(this.repo, tenant, this.pageSize)) {
-                    if (!IN_REVIEW.includes(app.state) || app.profile.country !== 'US' || !app.binding || !app.consent?.external || Date.parse(app.consent.expiresAt) <= this.now()) continue;
+                    if (!IN_REVIEW.includes(app.state) || !DEPOSIT_COUNTRIES.includes(app.profile.country) || !app.binding || !app.consent?.external || Date.parse(app.consent.expiresAt) <= this.now()) continue;
                     try {
                         if (depositsDue(app)) { await this.send(tenant, app); sent++; continue; }
                         const check = bankCheck(app);
