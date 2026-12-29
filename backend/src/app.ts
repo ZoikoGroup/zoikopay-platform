@@ -18,6 +18,8 @@ import { SanctionsRuntime } from './onboarding/sanctions/runtime.js';
 import { ScreeningAlerts } from './onboarding/sanctions/alerts.js';
 import { AddressCheckRuntime } from './onboarding/address/census.js';
 import { MicroDepositRuntime } from './onboarding/bank/microDeposits.js';
+import { CompaniesHouseAdapter, CompaniesHouseRuntime, COMPANIES_HOUSE_URL } from './onboarding/companiesHouse.js';
+import { privateCredential } from './onboarding/providerSecurity.js';
 import { MemoryWebhookStore, PgWebhookStore, VerificationEventProcessor } from './onboarding/webhookProcessor.js';
 import { kycWebhookRoutes } from './onboarding/webhookRoutes.js';
 import { PreferenceStore } from "./services/preferences.js";
@@ -86,7 +88,7 @@ export interface AppDeps {
   financeLedger?: FinanceLedgerService;
 }
 
-export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; sanctions?: SanctionsRuntime; addressCheck?: AddressCheckRuntime; microDeposits?: MicroDepositRuntime; cashfree?: CashfreeRuntime; trulioo?: TruliooRuntime; veriff?: VeriffRuntime; webhookProcessor?: VerificationEventProcessor; mockSimulation?: MockSimulationController; paymentIntegration: PaymentIntegrationService; financeLedger: FinanceLedgerService } {
+export function createApp(deps: AppDeps): { app: Express; services: Services; health: HealthMonitor; verification?: VerificationRuntime; sanctions?: SanctionsRuntime; addressCheck?: AddressCheckRuntime; microDeposits?: MicroDepositRuntime; companiesHouse?: CompaniesHouseRuntime; cashfree?: CashfreeRuntime; trulioo?: TruliooRuntime; veriff?: VeriffRuntime; webhookProcessor?: VerificationEventProcessor; mockSimulation?: MockSimulationController; paymentIntegration: PaymentIntegrationService; financeLedger: FinanceLedgerService } {
   const { config, log } = deps;
   const accounts = deps.accounts ?? new KeycloakAccountAdmin(config);
   const now = deps.now ?? Date.now;
@@ -150,6 +152,11 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   // Simulated TEST micro-deposits for US bank accounts: TEST only, opt-in, never real money.
   const microDeposits = !config.production && repository && process.env.ONBOARDING_MICRODEPOSITS === 'enabled'
     ? new MicroDepositRuntime(repository, () => services.data.merchants('TEST').map(m => m.tenantId), log, governance)
+    : undefined;
+  // Free TEST business and ownership check for UK companies against Companies House: TEST only, opt-in (private key file).
+  const companiesHouseKey = process.env.ONBOARDING_COMPANIES_HOUSE_KEY_FILE;
+  const companiesHouse = !config.production && repository && companiesHouseKey
+    ? new CompaniesHouseRuntime(repository, () => services.data.merchants('TEST').map(m => m.tenantId), new CompaniesHouseAdapter(() => privateCredential(companiesHouseKey), fetch, Date.now, process.env.ONBOARDING_COMPANIES_HOUSE_URL || COMPANIES_HOUSE_URL), log, governance)
     : undefined;
   const onboarding = deps.onboarding ?? (repository
     ? new OnboardingService(repository, async sub => {
@@ -289,5 +296,5 @@ export function createApp(deps: AppDeps): { app: Express; services: Services; he
   app.use(notFoundRoute);
   app.use(errorHandler(log));
 
-  return { app, services, health, verification, sanctions, addressCheck, microDeposits, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration, financeLedger, ...(mockSuite || deps.mockSimulation ? { mockSimulation: mockSuite?.controller ?? deps.mockSimulation } : {}) };
+  return { app, services, health, verification, sanctions, addressCheck, microDeposits, companiesHouse, cashfree, trulioo, veriff, webhookProcessor, paymentIntegration, financeLedger, ...(mockSuite || deps.mockSimulation ? { mockSimulation: mockSuite?.controller ?? deps.mockSimulation } : {}) };
 }
