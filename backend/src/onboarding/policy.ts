@@ -1,5 +1,6 @@
 import { countryConfig, bankValue, validAba, validIban } from './countryConfig.js';
 import { usesSsn } from './representative.js';
+import { ageOn, usAddressIssues, validEin, validUsPhone } from './usRules.js';
 import { countryTax, countryRegistration } from './countryTax.js';
 import { countries } from './countries.js';
 import { z } from 'zod';
@@ -77,6 +78,23 @@ export interface Issue {
     path: string;
     message: string;
 }
+/** Free, offline US checks: EIN prefix, state and ZIP, US phone numbers, SSN last four, adults only. Format is not verification. */
+function usIssues(p: Profile): Issue[] {
+    const out: Issue[] = [];
+    const ein = p.taxIdentifiers?.US ?? '';
+    if (ein && /^\d{2}-?\d{7}$/.test(ein) && !validEin(ein)) out.push({ path: 'taxIdentifiers.US', message: 'This EIN starts with a number the IRS does not use. Check the EIN on your IRS letter.' });
+    out.push(...usAddressIssues(p.address, 'address'), ...usAddressIssues(p.operatingAddress, 'operatingAddress'), ...usAddressIssues(p.support.address, 'support.address'));
+    const usPhone = (v: string | undefined, path: string) => { if (v && v.startsWith('+1') && !validUsPhone(v)) out.push({ path, message: 'Enter a US phone number as +1 and 10 digits, for example +12025550143.' }); };
+    usPhone(p.phone, 'phone'); usPhone(p.support.phone, 'support.phone');
+    const today = new Date().toISOString().slice(0, 10);
+    p.people.forEach((person, i) => {
+        if ((person.residenceCountry ?? p.country) === 'US') out.push(...usAddressIssues(person.address, `people.${i}.address`));
+        usPhone(person.phone, `people.${i}.phone`);
+        if (person.identityMethod === 'SSN_LAST4' && person.ssnLast4 === '0000') out.push({ path: `people.${i}.ssnLast4`, message: 'An SSN never ends in 0000. Check the last four digits.' });
+        if (person.dob && /^\d{4}-\d{2}-\d{2}$/.test(person.dob) && person.dob < today && ageOn(person.dob, today) < 18) out.push({ path: `people.${i}.dob`, message: 'This person must be at least 18 years old.' });
+    });
+    return out;
+}
 export function issues(p: Profile, submission = false): Issue[] {
     const out: Issue[] = [];
     if(p.bank.routingCountry && p.bank.routingCountry!==p.country)out.push({path:'bank.routingCountry',message:'Confirm settlement details for the selected business country. Cross-country settlement requires an approved provider route.'});
@@ -111,6 +129,7 @@ export function issues(p: Profile, submission = false): Issue[] {
         });
         const value = p.taxIdentifiers?.[p.country] ?? '';
         if (value && !countryTax(p.country).pattern.test(value)) out.push({path:'taxIdentifiers.' + p.country,message:'Enter a valid ' + countryTax(p.country).label + '. Format is not verification.'});
+        if (p.country === 'US') out.push(...usIssues(p));
         if (submission && !(p.country !== 'IN' && countryConfig(p.country).submission)) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
         return out;
     }
