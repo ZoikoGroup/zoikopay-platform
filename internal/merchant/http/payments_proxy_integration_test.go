@@ -198,3 +198,71 @@ func TestMandatesThroughGateway(t *testing.T) {
 		}
 	})
 }
+
+// TestPaymentsUseTheMerchantsOwnTenant: the tenant a payment call is authorized and signed for is the
+// tenant of the merchant's stored record, never the tenant of a grant elsewhere (03-05 §2.2, AUTHZ-005,
+// AUTHZ-007; 02-02 AT-007). One person owns every merchant of tenant A and only views merchant M of
+// tenant B. Before the fix, the proxy paired M with the owner grant of A: the viewer could pay, confirm
+// and refund on M, and D2 received tenant A with merchant M.
+func TestPaymentsUseTheMerchantsOwnTenant(t *testing.T) {
+	d2, proxy := startFakeD2(t, "TEST")
+	g := setup(t, func(o *options) { o.execution = proxy })
+	// Grants are read in tenant order. The fault needed the owner grant first, so A is the lower tenant ID.
+	t1, t2 := g.tenant("Synthetic Tenant One"), g.tenant("Synthetic Tenant Two")
+	tenantA, tenantB := min(t1, t2), max(t1, t2)
+	merA := g.merchant(tenantA, "TEST", "A Shop")
+	merM := g.merchant(tenantB, "TEST", "M Shop")
+	const person = "00000000-0000-4000-8000-0000000000d1" // MOWN in tenant A (every merchant); MVIEW on M in B only
+	ownerGrant := g.grant(person, tenantA, "", "MOWN")
+	viewerGrant := g.grant(person, tenantB, merM, "MVIEW")
+	tok := g.token(person)
+	pi := "pi_0196f30000007000800000000000000b"
+	pay := `{"amount_minor":"1500","currency":"GBP","payment_method":"pm_synthetic"}`
+	refund := `{"amount_minor":"500"}`
+
+	t.Run("the viewer of M cannot pay, confirm or refund on M with the owner grant of tenant A", func(t *testing.T) {
+		before := d2.count()
+		wantProblem(t, "pay on M", g.call(http.MethodPost, "/v1/payment_intents", tok, merM, "k-pay-m", pay), http.StatusForbidden, "permission_denied")
+		wantProblem(t, "confirm on M", g.call(http.MethodPost, "/v1/payment_intents/"+pi+"/confirm", tok, merM, "k-confirm-m", ""), http.StatusForbidden, "permission_denied")
+		wantProblem(t, "refund on M", g.call(http.MethodPost, "/v1/payment_intents/"+pi+"/refunds", tok, merM, "k-refund-m", refund), http.StatusForbidden, "permission_denied")
+		if n := d2.count() - before; n != 0 {
+			t.Fatalf("%d refused payment calls reached D2", n)
+		}
+	})
+
+	t.Run("a read on M is signed for tenant B with the viewer grant", func(t *testing.T) {
+		if rec := g.call(http.MethodGet, "/v1/payment_intents/"+pi, tok, merM, "", ""); rec.Code != http.StatusOK {
+			t.Fatalf("read on M: status %d %s", rec.Code, rec.Body)
+		}
+		if c := d2.last(t).Claims; c.TenantID != tenantB || c.MerchantID != merM || c.GrantVersion != viewerGrant {
+			t.Fatalf("read on M signed for tenant %s, merchant %s, grant %s; want %s, %s, %s",
+				c.TenantID, c.MerchantID, c.GrantVersion, tenantB, merM, viewerGrant)
+		}
+	})
+
+	t.Run("the owner still pays and refunds on A's own merchant, signed for tenant A", func(t *testing.T) {
+		for _, step := range []struct{ what, path, key, body string }{
+			{"pay", "/v1/payment_intents", "k-pay-a", pay},
+			{"refund", "/v1/payment_intents/" + pi + "/refunds", "k-refund-a", refund},
+		} {
+			if rec := g.call(http.MethodPost, step.path, tok, merA, step.key, step.body); rec.Code != http.StatusOK {
+				t.Fatalf("%s on A: status %d %s", step.what, rec.Code, rec.Body)
+			}
+			if c := d2.last(t).Claims; c.TenantID != tenantA || c.MerchantID != merA || c.GrantVersion != ownerGrant {
+				t.Fatalf("%s on A signed for tenant %s, merchant %s, grant %s; want %s, %s, %s",
+					step.what, c.TenantID, c.MerchantID, c.GrantVersion, tenantA, merA, ownerGrant)
+			}
+		}
+	})
+
+	t.Run("the refused refund is audited under M's own tenant", func(t *testing.T) {
+		var tenant *string
+		if err := g.su.QueryRow(t.Context(), `SELECT tenant_id FROM governance.audit_events
+			WHERE action = 'createRefund' AND http_status = 403 ORDER BY occurred_at_utc DESC LIMIT 1`).Scan(&tenant); err != nil {
+			t.Fatal(err)
+		}
+		if tenant == nil || *tenant != tenantB {
+			t.Errorf("refused refund on M audited under tenant %v; want %s", tenant, tenantB)
+		}
+	})
+}

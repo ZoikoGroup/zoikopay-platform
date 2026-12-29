@@ -5,6 +5,7 @@ import (
 	"io"
 	stdhttp "net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,39 +75,40 @@ func (h *Handler) testOnly(action string, next stdhttp.HandlerFunc) stdhttp.Hand
 	}
 }
 
-func resolveMerchantScope(p authz.Principal, requestedMerchant string) (tenantID, merchantID, grantVersion string, ok bool) {
-	grants := p.Grants()
-	if requestedMerchant != "" {
-		for _, g := range grants {
-			if g.MerchantID == requestedMerchant || (g.MerchantID == "" && g.TenantID != "") {
-				return g.TenantID, requestedMerchant, g.ID, true
-			}
+// requestedMerchant names the merchant a payment call is for: the X-Zoiko-Merchant-Id header or, without
+// it, the one merchant that the principal's merchant grants name. It never picks a tenant. The tenant
+// comes from the merchant's stored record (03-05 §2.2, AUTHZ-005; OPEN_QUESTIONS Q46).
+func requestedMerchant(p authz.Principal, header string) (string, bool) {
+	if header != "" {
+		return header, true
+	}
+	merchant := ""
+	for _, g := range p.Grants() {
+		if g.MerchantID == "" {
+			continue
 		}
-		return "", "", "", false
-	}
-	var candidateMerchant, candidateTenant, candidateGrant string
-	for _, g := range grants {
-		if g.MerchantID != "" {
-			if candidateMerchant == "" {
-				candidateMerchant, candidateTenant, candidateGrant = g.MerchantID, g.TenantID, g.ID
-			} else if candidateMerchant != g.MerchantID {
-				return "", "", "", false
-			}
+		if merchant != "" && merchant != g.MerchantID {
+			return "", false // several merchants: the caller must name one
 		}
+		merchant = g.MerchantID
 	}
-	if candidateMerchant != "" {
-		return candidateTenant, candidateMerchant, candidateGrant, true
-	}
-	return "", "", "", false
+	return merchant, merchant != ""
 }
 
-func holdsAny(p authz.Principal, tenantID, merchantID string, allowed []authz.Persona) bool {
-	for _, persona := range allowed {
-		if p.Holds(persona, tenantID, merchantID) {
-			return true
+// paymentGrant returns the first grant (in resolver order) that lets the principal take a payment action
+// on merchantID, where tenantID is that merchant's stored tenant. Only a grant in that tenant counts, either
+// tenant-wide or for that merchant, so a grant in another tenant is never borrowed (02-02 AT-007, AUTHZ-007).
+// Its ID is the grant version D2 receives (36.9).
+func paymentGrant(p authz.Principal, tenantID, merchantID string, allowed []authz.Persona) (authz.Grant, bool) {
+	if tenantID == "" || merchantID == "" {
+		return authz.Grant{}, false
+	}
+	for _, g := range p.Grants() {
+		if g.TenantID == tenantID && (g.MerchantID == "" || g.MerchantID == merchantID) && slices.Contains(allowed, g.Persona) {
+			return g, true
 		}
 	}
-	return false
+	return authz.Grant{}, false
 }
 
 func (h *Handler) proxyToD2(action, resType string, allowed []authz.Persona) stdhttp.HandlerFunc {
@@ -118,15 +120,17 @@ func (h *Handler) proxyToD2(action, resType string, allowed []authz.Persona) std
 			return
 		}
 		reqMerch := strings.TrimSpace(r.Header.Get("X-Zoiko-Merchant-Id"))
-		tenantID, merchantID, grantID, ok := resolveMerchantScope(p, reqMerch)
+		merchantID, ok := requestedMerchant(p, reqMerch)
 		if !ok {
 			audit.Describe(ctx, action, resType, reqMerch, "")
 			httpauth.WriteProblem(w, r, apierror.New(apierror.ResourceNotFound, detailNotFound))
 			return
 		}
-		// Confirm the merchant exists in this tenant under RLS before forwarding.
-		if _, err := h.merchants.Get(ctx, p, merchantID); err != nil {
-			audit.Describe(ctx, action, resType, merchantID, tenantID)
+		// The merchant's stored record, read under RLS only in tenants whose grants cover it, decides the
+		// tenant. A 404 is audited with no tenant; a 403 names the caller's own tenant (Q38 38.10).
+		rec, err := h.merchants.Get(ctx, p, merchantID)
+		if err != nil {
+			audit.Describe(ctx, action, resType, merchantID, rec.TenantID)
 			switch {
 			case errors.Is(err, app.ErrNotFound):
 				httpauth.WriteProblem(w, r, apierror.New(apierror.ResourceNotFound, detailNotFound))
@@ -137,7 +141,9 @@ func (h *Handler) proxyToD2(action, resType string, allowed []authz.Persona) std
 			}
 			return
 		}
-		if !holdsAny(p, tenantID, merchantID, allowed) {
+		tenantID := rec.TenantID
+		grant, ok := paymentGrant(p, tenantID, merchantID, allowed)
+		if !ok {
 			audit.Describe(ctx, action, resType, merchantID, tenantID)
 			httpauth.WriteProblem(w, r, apierror.New(apierror.PermissionDenied, "Your role does not permit this payment action."))
 			return
@@ -165,7 +171,7 @@ func (h *Handler) proxyToD2(action, resType string, allowed []authz.Persona) std
 			LegalEntityID: h.execProxy.LegalEntityID,
 			PrincipalID:   p.Identity.Subject,
 			ClientID:      h.execProxy.ClientID,
-			GrantVersion:  grantID,
+			GrantVersion:  grant.ID,
 			RequestID:     reqID,
 			CorrelationID: corrID,
 		})
