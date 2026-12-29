@@ -57,6 +57,17 @@ describe('Sumsub phase 2: screening and linked individuals', () => {
         expect(beneficiaryTypes(p(['OWNER'], 30))).toEqual(['shareholder', 'ubo']);
         expect(beneficiaryTypes(p(['TRUSTEE']))).toEqual([]);
     });
+    it('leaves a possible sanctions match from another screening for a person to review', async () => {
+        const s = fixture(); withDirector(s);
+        const app = structuredClone(s.get());
+        const sanctions = app.checks.find(c => c.kind === 'SANCTIONS')!;
+        Object.assign(sanctions, { state: 'PENDING', source: 'PROVIDER_SANDBOX', reference: 'zsr_fictional-run', reason: 'possible_match' });
+        s.set(app);
+        const person = await s.runtime.start('fictional', s.id, 'owner', personBody(s), randomUUID()); s.advance();
+        await s.runtime.refresh('fictional', s.id, person.sessionId);
+        expect(s.get().checks.find(c => c.kind === 'IDENTITY')?.state).toBe('PASSED');
+        expect(s.get().checks.find(c => c.kind === 'SANCTIONS')).toMatchObject({ state: 'PENDING', reference: 'zsr_fictional-run', reason: 'possible_match' });
+    });
     it('passes OWNERSHIP only after business and every linked individual are verified', async () => {
         const s = fixture(); withDirector(s);
         const business = await s.start(); s.advance(); await s.runtime.refresh('fictional', s.id, business.sessionId);

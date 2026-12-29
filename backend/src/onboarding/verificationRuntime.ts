@@ -204,6 +204,8 @@ export class VerificationRuntime {
                     if (!gate.allowed) { c.reason = 'provider_gate_' + gate.reason; continue; }
                     // A decision already recorded by another provider or session stands.
                     if (['PASSED', 'FAILED'].includes(c.state) && c.reference && c.reference !== result.applicantId) continue;
+                    // A possible sanctions match from another screening waits for a person; a later clear result never overrides it.
+                    if (c.kind === 'SANCTIONS' && c.state === 'PENDING' && c.reference && c.reference !== result.applicantId) continue;
                     // Registry v3: the business registry check belongs to Trulioo while it still has the turn.
                     if (configured && c.kind === 'BUSINESS') {
                         const plan = routePlan(app.profile.country, 'BUSINESS', requirementOf(c.slot, app.profile.entity), this.governance.restrictions);
