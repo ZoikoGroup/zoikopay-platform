@@ -274,3 +274,4 @@
 .onboarding-shell > .onboarding-error,.onboarding-shell > [role=status]{scroll-margin-top:140px}
 /* Simulated TEST micro-deposits on the status page. */
 .onboarding-deposits{border:1px solid var(--line,#dce4df);border-radius:10px;padding:20px;margin:16px 0}.onboarding-deposits .row{gap:16px}
+.reviewer-checks{margin:16px 0}.reviewer-checks .table{width:100%}.reviewer-check-result{font-weight:600}.reviewer-check-result.good{color:var(--brand)}.reviewer-check-result.bad{color:var(--red)}.reviewer-check-result.warn{color:#8a4f00}.reviewer-check-result.muted{color:var(--text-2)}
