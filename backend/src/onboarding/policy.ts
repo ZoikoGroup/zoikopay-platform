@@ -1,6 +1,7 @@
 import { countryConfig, bankValue, validAba, validIban } from './countryConfig.js';
 import { usesSsn } from './representative.js';
 import { ageOn, usAddressIssues, validEin, validUsPhone } from './usRules.js';
+import { isAdult, ukLicenceIssues, validUkPassport, validUkPhone, validUkPostcode } from './ukRules.js';
 import { countryTax, countryRegistration } from './countryTax.js';
 import { countries } from './countries.js';
 import { z } from 'zod';
@@ -95,6 +96,29 @@ function usIssues(p: Profile): Issue[] {
     });
     return out;
 }
+/**
+ * Free, offline UK checks: postcodes, +44 phone numbers, adults only, and at submission the passport or driving licence
+ * number against the name and date of birth (so a draft that changes country stays saveable). Format is not verification.
+ */
+function ukIssues(p: Profile, submission: boolean): Issue[] {
+    const out: Issue[] = [];
+    const postcode = (a: { postal?: string } | null | undefined, path: string) => { const v = (a?.postal ?? '').trim(); if (v && !validUkPostcode(v)) out.push({ path: path + '.postal', message: 'Enter a UK postcode, for example CB1 2JW.' }); };
+    postcode(p.address, 'address'); postcode(p.operatingAddress, 'operatingAddress'); postcode(p.support.address, 'support.address');
+    const ukPhone = (v: string | undefined, path: string) => { if (v && v.startsWith('+44') && !validUkPhone(v)) out.push({ path, message: 'Enter a UK phone number as +44 without the first 0, for example +441223555012.' }); };
+    ukPhone(p.phone, 'phone'); ukPhone(p.support.phone, 'support.phone');
+    const today = new Date().toISOString().slice(0, 10);
+    p.people.forEach((person, i) => {
+        const resident = (person.residenceCountry ?? p.country) === 'GB';
+        if (resident) postcode(person.address, `people.${i}.address`);
+        ukPhone(person.phone, `people.${i}.phone`);
+        if (person.dob && !isAdult(person.dob, today)) out.push({ path: `people.${i}.dob`, message: 'This person must be at least 18 years old.' });
+        const ref = person.identityReference ?? '';
+        if (!submission) return;
+        if (resident && ref && person.identityType === 'PASSPORT' && !validUkPassport(ref)) out.push({ path: `people.${i}.identityReference`, message: 'Enter the 9-digit UK passport number.' });
+        if (resident && ref && person.identityType === 'DRIVING_LICENSE') out.push(...ukLicenceIssues(ref, person.name, person.dob ?? '', `people.${i}.identityReference`));
+    });
+    return out;
+}
 export function issues(p: Profile, submission = false): Issue[] {
     const out: Issue[] = [];
     if(p.bank.routingCountry && p.bank.routingCountry!==p.country)out.push({path:'bank.routingCountry',message:'Confirm settlement details for the selected business country. Cross-country settlement requires an approved provider route.'});
@@ -130,6 +154,7 @@ export function issues(p: Profile, submission = false): Issue[] {
         const value = p.taxIdentifiers?.[p.country] ?? '';
         if (value && !countryTax(p.country).pattern.test(value)) out.push({path:'taxIdentifiers.' + p.country,message:'Enter a valid ' + countryTax(p.country).label + '. Format is not verification.'});
         if (p.country === 'US') out.push(...usIssues(p));
+        if (p.country === 'GB') out.push(...ukIssues(p, submission));
         if (submission && !(p.country !== 'IN' && countryConfig(p.country).submission)) out.push({path:p.country === 'IN' ? 'businessStructure' : 'country',message:'This country and business structure support draft saving only. An approved local policy and authorized verification providers are required before submission.'});
         return out;
     }
