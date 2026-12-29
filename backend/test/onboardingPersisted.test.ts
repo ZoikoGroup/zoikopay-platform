@@ -212,8 +212,8 @@ describe('country tax drafts fail closed', () => {
   expect((await repo.get(tenant,a.id))?.profile.taxIdentifiers?.[country]).toBe(identifier);
   expect(saved.profile.pan).toBe(''); expect(requirements(value).every(r=>r.basis==='GLOBAL_COLLECTION_1:DRAFT_COLLECTION')).toBe(true);
   expect(approvalIssues({...((await repo.get(tenant,a.id)) as Application),state:'APPROVED'})).toBe(true);
-  // US submission is open in TEST (lead approved); the other countries stay draft only.
-  for(const action of ['submit','verify','review']) { const run=service.command(actor(),tenant,a.id,action,{version:saved.version},randomUUID(),'test'); if(country==='US') await expect(run).rejects.not.toThrow(/draft saving only/); else await expect(run).rejects.toThrow(/draft saving only/); }
+  // US and GB submission is open in TEST (lead approved); the other countries stay draft only.
+  for(const action of ['submit','verify','review']) { const run=service.command(actor(),tenant,a.id,action,{version:saved.version},randomUUID(),'test'); if(country==='US'||country==='GB') await expect(run).rejects.not.toThrow(/draft saving only/); else await expect(run).rejects.toThrow(/draft saving only/); }
  });
  it.each([['US','invalid'],['GB','123'],['CA','123']])('rejects invalid %s formats', (country,identifier)=>{
   const p=profileSchema.parse({...profile(),country,taxIdentifiers:{[country]:identifier}});
@@ -272,7 +272,7 @@ it.each(['US','GB','CA'])('collects %s fictional draft evidence without permitti
  expect(result.documents[0]?.scan).toBe('CLEAN');expect((await repo.get(tenant,a.id))?.documents).toHaveLength(1);
  expect(result.checks).toHaveLength(0);expect(approvalIssues((await repo.get(tenant,a.id))!)).toBe(true);
  const submit=service.command(actor(),tenant,a.id,'submit',{version:result.version},randomUUID(),'submit');
- if(country==='US') await expect(submit).rejects.not.toThrow(/draft saving only/); else await expect(submit).rejects.toThrow(/draft saving only/);
+ if(country==='US'||country==='GB') await expect(submit).rejects.not.toThrow(/draft saving only/); else await expect(submit).rejects.toThrow(/draft saving only/);
 });
 
 describe('country-specific information and documents', () => {
