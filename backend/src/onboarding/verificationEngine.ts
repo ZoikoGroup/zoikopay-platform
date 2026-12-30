@@ -301,8 +301,10 @@ export class ConfigurableVerificationEngine {
     const blocked = this.governance.restrictions[app.profile.country]?.level === 'BLOCK_VERIFICATION';
     const evaluations = app.checks.map(c => this.normalizeEngineStatus(app, c, configured));
     const draftOnly = !this.isSubmissionAllowed(app.profile);
-    const registryConfigured = this.hasRegistryAdapter(app.profile.country);
-    const sanctionsConfigured = this.hasSanctionsAdapter();
+    // A free built-in screener (ZOIKO_SANCTIONS) or registry check (ZOIKO_COMPANIES_HOUSE) that ran for this version also counts.
+    const ranWith = (kind: string, provider: string) => app.checks.some(c => c.binding === app.binding && c.kind === kind && providerOf(app, c) === provider);
+    const registryConfigured = this.hasRegistryAdapter(app.profile.country) || ranWith('BUSINESS', 'ZOIKO_COMPANIES_HOUSE');
+    const sanctionsConfigured = this.hasSanctionsAdapter() || ranWith('SANCTIONS', 'ZOIKO_SANCTIONS');
     const overallStatus: EngineCheckStatus = blocked
       ? 'BLOCKED'
       : evaluations.some(e => e.status === 'FAILED')

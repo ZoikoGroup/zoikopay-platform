@@ -176,7 +176,8 @@ it.each([['US','Employer Identification Number (EIN)','12-3456789'],['GB','Uniqu
  await waitFor(()=>expect(app.profile.taxIdentifiers?.[country]).toBe(value));
  expect(app.profile.pan).toBe('');
  cleanup(); await open('tax'); expect(screen.getByLabelText(label+' (Optional)')).toHaveValue(value);
- expect(screen.getByText(/Draft only/)).toBeVisible();
+ // US and GB accept TEST submissions, so the draft-only notice is only for countries that cannot submit yet.
+ if (['US','GB'].includes(country)) expect(screen.queryByText(/Draft only/)).toBeNull(); else expect(screen.getByText(/Draft only/)).toBeVisible();
 });
 
 /** Types into the Business location box and clicks the named country in its list. */
