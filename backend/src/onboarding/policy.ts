@@ -11,8 +11,10 @@ export const POLICY = 'IN_SANDBOX_ONBOARDING_1';
 export const TERMS = 'ZOIKO_SANDBOX_TERMS_1';
 export const entityTypes = ['INDIVIDUAL', 'SOLE_PROPRIETOR', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST'] as const;
 const text = (n = 500) => z.string().trim().max(n).default('');
+/** ID numbers: stray spaces, dots or dashes typed at either end are removed ("D1234567." → "D1234567"); inner characters are kept. */
+const idText = () => z.string().max(100).transform(v => v.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).default('');
 const address = z.object({ line1: text(), line2: text(), city: text(100), region: text(100), postal: text(20) }).strict();
-export const personSchema = z.object({ id: z.string().uuid(), name: text(150), residenceCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid residence country').optional(), phoneCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid phone country').optional(), identityMethod: z.enum(['GOVERNMENT_ID','SSN_LAST4']).optional(), ssnLast4: z.string().regex(/^$|^[0-9]{4}$/, 'Enter exactly four digits').optional(), owns25Percent: z.boolean().optional(), onlyOwner25Percent: z.boolean().optional(), nameParts: z.object({ first: text(150), last: text(150) }).strict().optional(), email: text(254), phone: text(30), title: text(100), dob: text(10), address, pan: text(30), identityType: z.enum(['PASSPORT', 'NATIONAL_ID', 'DRIVING_LICENSE', 'VOTER_ID', 'AADHAAR', 'OTHER']).default('OTHER'), identityReference: text(100), ownership: z.number().min(0).max(100).default(0), roles: z.array(z.enum(['REPRESENTATIVE', 'OWNER', 'DIRECTOR', 'PARTNER', 'TRUSTEE', 'SETTLOR', 'BENEFICIARY', 'CONTROLLER'])).max(7) }).strict();
+export const personSchema = z.object({ id: z.string().uuid(), name: text(150), residenceCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid residence country').optional(), phoneCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid phone country').optional(), identityMethod: z.enum(['GOVERNMENT_ID','SSN_LAST4']).optional(), ssnLast4: z.string().regex(/^$|^[0-9]{4}$/, 'Enter exactly four digits').optional(), owns25Percent: z.boolean().optional(), onlyOwner25Percent: z.boolean().optional(), nameParts: z.object({ first: text(150), last: text(150) }).strict().optional(), email: text(254), phone: text(30), title: text(100), dob: text(10), address, pan: text(30), identityType: z.enum(['PASSPORT', 'NATIONAL_ID', 'DRIVING_LICENSE', 'VOTER_ID', 'AADHAAR', 'OTHER']).default('OTHER'), identityReference: idText(), ownership: z.number().min(0).max(100).default(0), roles: z.array(z.enum(['REPRESENTATIVE', 'OWNER', 'DIRECTOR', 'PARTNER', 'TRUSTEE', 'SETTLOR', 'BENEFICIARY', 'CONTROLLER'])).max(7) }).strict();
 export const profileSchema = z.object({ country: z.string().refine(code => countries.some(c => c.code === code), 'Choose a valid country'), taxIdentifiers: z.record(z.string().refine(code => countries.some(c => c.code === code), 'Invalid tax jurisdiction'), z.string().trim().max(100).refine(value => !Array.from(value).some(char => char.charCodeAt(0) < 32), 'Invalid tax reference')).optional(), entity: z.enum(entityTypes), businessStructure: z.enum(['SINGLE_MEMBER_LLC','MULTI_MEMBER_LLC','PARTNERSHIP','PRIVATE_CORPORATION']).optional(), legalName: text(150), publicName: text(150), pan: text(30), gstApplies: z.boolean(), gstin: text(30), registration: text(100), address, operatingAddress: address.nullable(), phone: text(30), website: text(2048), category: z.enum(['', 'SOFTWARE', 'CLOTHING', 'CONSULTING', 'RETAIL', 'DIGITAL', 'FOOD', 'PROFESSIONAL', 'REGULATED']), description: text(2000), people: z.array(personSchema).max(30), support: z.object({ email: text(254), phone: text(30), website: text(2048), address: address.nullable(), showPhone: z.boolean() }).strict(), descriptor: text(22), shortDescriptor: text(10), bank: z.object({ holder: text(150), account: text(30), ifsc: text(20), name: text(150).optional(), routingCountry: z.string().refine(c => countries.some(x => x.code === c), 'Choose a valid bank country').optional(), aba: text(9).optional(), sortCode: text(6).optional(), institution: text(3).optional(), transit: text(5).optional(), iban: text(34).optional(), bic: text(11).optional(), local: z.record(z.string().regex(/^[a-z][A-Za-z]{1,19}$/), text(40)).optional() }).strict(), capabilities: z.array(z.enum(['CARD_PAYMENTS', 'WEB_CHECKOUT', 'CROSS_BORDER'])).max(3), pep: z.boolean().nullable(), complexOwnership: z.boolean().nullable(), sourceOfFunds: text(2000), beneficiaryClass: text(2000), extraPreferences: z.object({ fraud: z.enum(['BASELINE','STANDARD','PLUS','PRO']).optional(), taxCategory: z.enum(['','Software','Clothing and accessories','Consulting services','Retail','Digital products','Food and drink','Professional services']).optional(), climateBasisPoints: z.union([z.literal(0),z.literal(50),z.literal(100),z.literal(150)]).optional(), deferClimate: z.boolean().optional(), thresholdMinor: z.string().regex(/^\d{0,15}$/).optional() }).strict().optional(), extras: z.object({ fraud: z.literal('BASELINE'), tax: z.literal(false), climate: z.literal(false) }).strict() }).strict();
 export type Profile = z.infer<typeof profileSchema>;
 export interface Requirement {
@@ -80,6 +82,20 @@ export interface Issue {
     message: string;
 }
 /** Free, offline US checks: EIN prefix, state and ZIP, US phone numbers, SSN last four, adults only. Format is not verification. */
+/** Words people type into a box they meant to leave empty ("leave empty", "N/A", "none"…). They break address matching. */
+const PLACEHOLDER = /^(leave\s+(it\s+)?(this\s+)?(empty|blank)|empty|blank|n\s*\/?\s*a|none|nil|null|not\s+applicable|-+|\.+)$/i;
+export function placeholderIssues(p: Profile): Issue[] {
+    const out: Issue[] = [];
+    const scan = (a: Record<string, unknown> | null | undefined, path: string) => {
+        for (const key of ['line1', 'line2', 'city', 'region', 'postal']) {
+            const v = typeof a?.[key] === 'string' ? (a[key] as string).trim() : '';
+            if (v && PLACEHOLDER.test(v)) out.push({ path: `${path}.${key}`, message: key === 'line2' ? `Leave this box empty instead of typing "${v}".` : `Enter the real value instead of "${v}".` });
+        }
+    };
+    scan(p.address, 'address'); scan(p.operatingAddress, 'operatingAddress'); scan(p.support.address, 'support.address');
+    p.people.forEach((person, i) => scan(person.address, `people.${i}.address`));
+    return out;
+}
 function usIssues(p: Profile): Issue[] {
     const out: Issue[] = [];
     const ein = p.taxIdentifiers?.US ?? '';
@@ -121,6 +137,7 @@ function ukIssues(p: Profile, submission: boolean): Issue[] {
 }
 export function issues(p: Profile, submission = false): Issue[] {
     const out: Issue[] = [];
+    out.push(...placeholderIssues(p));
     if(p.bank.routingCountry && p.bank.routingCountry!==p.country)out.push({path:'bank.routingCountry',message:'Confirm settlement details for the selected business country. Cross-country settlement requires an approved provider route.'});
     p.people.forEach((person,i) => {
         const residence = person.residenceCountry ?? p.country;
