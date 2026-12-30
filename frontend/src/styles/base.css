@@ -89,9 +89,10 @@ button:disabled {
   border-radius: var(--radius-sm);
 }
 
+/* Selected text shows in blue on every page, box and input, so people can see what they are copying. */
 ::selection {
-  background: var(--white);
-  color: var(--black);
+  background: #1662d1;
+  color: #ffffff;
 }
 
 .num,
